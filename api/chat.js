@@ -96,6 +96,8 @@ export default async function handler(req, res) {
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
@@ -105,13 +107,17 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const message = (body.message || '').toString().slice(0, 8000);
+    const rawMessage = (body.message || '').toString();
+    if (rawMessage.length > 8000) {
+      res.status(413).json({ error: 'Message is too long.' });
+      return;
+    }
+    const message = rawMessage.slice(0, 8000);
     const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
     if (!message.trim()) {
       res.status(400).json({ error: 'Missing message' });
       return;
     }
-
     const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
     const messages = [
       { role: 'system', content: PROJECT_KNOWLEDGE },
@@ -121,7 +127,11 @@ export default async function handler(req, res) {
       { role: 'user', content: message }
     ];
 
-    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    let r;
+    try {
+      r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -132,8 +142,12 @@ export default async function handler(req, res) {
         messages,
         temperature: 0.2,
         max_tokens: 900
-      })
-    });
+      }),
+      signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -157,6 +171,10 @@ export default async function handler(req, res) {
 
     res.status(200).json({ reply, actions, model });
   } catch (err) {
+    if (err?.name === 'AbortError') {
+      res.status(504).json({ error: 'AI provider timed out.' });
+      return;
+    }
     res.status(500).json({ error: err?.message || 'Server error' });
   }
 }
