@@ -1,6 +1,9 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Flipbook Studio</title>
 <meta name="claude:search" content="A browser 2D animation studio with a choice of canvas sizes including 1080p, vertical 9:16 and square. Draw frame by frame on layers with brush, eraser, fill and shapes, use onion skin, set frame holds and FPS, play the loop and export a WebM clip or PNG. Includes full-speed MP4 export, saving and opening whole projects as one file, reference image tracing, burned-in captions, an image and prop library with a stamp tool for icons, characters and silhouettes, a lip-sync helper that picks mouth shapes from the dialogue track, a keyframed camera with pans and zooms, held background layers, copying a layer across a frame range, a lasso that cuts part of a drawing onto its own layer, per-track sound delay, a dialogue track, a music track and a sound-effects track and any number of sound-effect clips placed on individual frames per scene, frame-range export, non-destructive rotate, scale and move that never blur a drawing, motion tweening of a layer, multiple scenes with film preview and one-click film export, a move tool, zoom and pan, frame copy and paste, an audio track, MP4 or WebM export with sound, and automatic saving in the browser. Similar to a flipbook or simple Animate/Krita timeline.">
+<meta name="description" content="A browser-based frame-by-frame 2D animation and flipbook studio.">
+<meta name="theme-color" content="#1b2026">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
@@ -62,6 +65,10 @@ h4{margin:4px 0 0;font-size:13px;font-weight:600}#tw input,#tw select,#sdl input
 #aiBar{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line);background:var(--panel)}
 #aiIn{flex:1;background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:12px}
 #aiSend{background:#1f6feb;color:#fff;border-color:#1f6feb;font-weight:700}
+#aiBtn{position:sticky;right:12px;z-index:2;box-shadow:-10px 0 12px var(--panel)}
+#emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:280px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);color:var(--mu);text-align:center;pointer-events:none;box-shadow:0 8px 24px #0002;transition:opacity .15s ease}
+#emptyHint strong{display:block;margin-bottom:2px;color:var(--tx)}
+#emptyHint.hidden{opacity:0}
 </style><script>
 "use strict";
 var Mp4Muxer = (() => {
@@ -1937,7 +1944,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 <div id="app">
 <header><b>Flipbook Studio</b><button id="undo">Undo</button><button id="redo">Redo</button><button id="exw">Export clip</button><button id="exp">Frame PNG</button><select id="sc" style="width:110px"></select><button id="sa">+ Scene</button><button id="sdp">Copy scene</button><button id="sl">Scene ◀</button><button id="sr">Scene ▶</button><button id="sd">Delete scene</button><button id="pf">Preview film</button><button id="ef">Export film</button><button id="fit">Fit</button><select id="cs" style="width:190px" title="Canvas size for a new project"><option value="960x540">960 × 540 (16:9)</option><option value="1280x720">1280 × 720 HD</option><option value="1920x1080">1920 × 1080 Full HD (heavy)</option><option value="540x960">540 × 960 vertical 9:16</option><option value="720x1280">720 × 1280 vertical HD</option><option value="1080x1920">1080 × 1920 vertical (heavy)</option><option value="1080x1080">1080 × 1080 square</option></select><button id="csb">New at size</button><span id="csi" style="color:var(--mu)"></span><button id="psv">Save project</button><button id="pop">Open project</button><input type="file" id="pif" accept=".json,application/json" hidden><button id="nw">New</button><button id="th">Theme</button><button id="aiBtn" style="margin-left:auto;background:#1f6feb;color:#fff;border-color:#1f6feb;font-weight:700">AI</button></header>
 <nav id="tools"></nav>
-<main id="stage"><div id="wrap"><canvas id="cv" width="960" height="540"></canvas></div></main>
+<main id="stage"><div id="wrap"><canvas id="cv" width="960" height="540"></canvas><div id="emptyHint" aria-hidden="true"><strong>Start your first drawing</strong>Choose a tool, pick a color, then draw on the canvas.</div></div></main>
 <aside id="side"><h4>Layers</h4><div id="lys" style="display:flex;flex-direction:column;gap:4px"></div>
 <div style="display:flex;gap:4px;flex-wrap:wrap"><button id="la">Add</button><button id="lr">+ Rig</button><button id="ld">Delete</button><button id="lu">Up</button><button id="lo">Down</button><button id="lm">Merge down</button><button id="lcp">Copy to range</button><button id="lrt" title="Remove the move, rotate and scale from this layer in this frame">Reset transform</button></div>
 <h4>Light table</h4><label>Onion frames<select id="on"><option>0</option><option selected>1</option><option>2</option><option>3</option></select></label>
@@ -1964,8 +1971,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 <button id="fa">New frame</button><button id="fd">Duplicate</button><button id="fx">Delete</button><button id="fc">Copy</button><button id="fp">Paste</button><button id="ab">Dialogue</button><button id="ab2">Music</button><input type="file" id="au2" accept="audio/*" hidden><button id="ab3">Fx track</button><button id="fxa" title="Add a sound effect that starts at the current frame">+ Effect here</button><button id="fxr" title="Remove the effects that start at this frame">− Effect</button><input type="file" id="fxf" accept="audio/*" multiple hidden><input type="file" id="au3" accept="audio/*" hidden><label style="flex-direction:row;align-items:center;gap:4px">Fx vol<input type="range" id="fv" min="0" max="100" value="70" style="width:70px"></label><label style="flex-direction:row;align-items:center;gap:4px">Music vol<input type="range" id="mv" min="0" max="100" value="40" style="width:70px"></label><label style="flex-direction:row;align-items:center;gap:4px">From<input type="number" id="rf" min="1" placeholder="1"></label><label style="flex-direction:row;align-items:center;gap:4px">To<input type="number" id="rt" min="1" placeholder="end"></label><input type="file" id="au" accept="audio/*" hidden><button id="fl">Move ◀</button><button id="fr2">Move ▶</button><button id="h1">Hold +</button><button id="h0">Hold −</button><span id="info" style="color:var(--mu)"></span></div>
 <div id="tl"></div></section></div>
 
-<div id="aiPanel">
-  <div id="aiHead"><div><b>AI Assistant</b><div><span>Knows this app • drawing & animation help</span></div></div><button id="aiClose">Close</button></div>
+<div id="aiPanel" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
+  <div id="aiHead"><div><b id="aiTitle">AI Assistant</b><div><span>Knows this app • drawing & animation help</span></div></div><button id="aiClose">Close</button></div>
   <div id="aiLog"></div>
   <div id="aiChips">
     <button data-q="How do I draw?">How to draw</button>
@@ -2000,6 +2007,7 @@ $('tools').innerHTML=TOOLS.map(t=>`<button class="tb" data-t="${t[0]}">${t[1]}<i
 $('col').oninput=e=>color=e.target.value;$('sz').oninput=e=>{size=+e.target.value;$('szv').textContent=size};$('sm').oninput=e=>smooth=e.target.value/100;
 function setTool(t){tool=t;requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
+function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
 function drawRig(c,pose,opts={}){
   const j=pose.j,sw=pose.width||6,sc=pose.scale||1;
   const stretch=pose.stretch||1;
@@ -2323,7 +2331,7 @@ function redoF(){const h=redo.pop();if(!h)return;if('rig' in h){const curPose=ri
 $('undo').onclick=undo;$('redo').onclick=redoF;
 const pt=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};
 let drw=null;
-cv.onpointerdown=e=>{if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();if(!LM[cur.l].v){flash('Layer is hidden');return}cv.setPointerCapture(e.pointerId);const p=pt(e);
+cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();if(!LM[cur.l].v){flash('Layer is hidden');return}cv.setPointerCapture(e.pointerId);const p=pt(e);
   // Rig layer interaction
   if(isRig(cur.l)){
     const pose=getEditPose(); const hit=rigHit(pose,p);
@@ -2781,8 +2789,13 @@ fillSC();render();buildTL();buildLY();load();
 
     const pending = addMsg('Thinking...','bot');
     try{
-      const r = await fetch('/api/chat', {
+      const controller = new AbortController();
+      const timeout = setTimeout(()=>controller.abort(),30000);
+      let r;
+      try{
+        r = await fetch('/api/chat', {
         method:'POST', headers:{'Content-Type':'application/json'},
+        signal:controller.signal,
         body: JSON.stringify({
           message: s,
           history: history.slice(-10),
@@ -2791,7 +2804,10 @@ fillSC();render();buildTL();buildLY();load();
             supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','caption','play','stop']
           }
         })
-      });
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       const data = await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(data?.error || ('API error ' + r.status));
       let reply = (data && data.reply) ? String(data.reply) : '';
@@ -2818,6 +2834,7 @@ fillSC();render();buildTL();buildLY();load();
 
   btn.onclick=()=>{panel.classList.toggle('show'); if(panel.classList.contains('show')){ input.focus(); if(!panel.dataset.init){ panel.dataset.init='1'; addMsg("Hi - I'm the Flipbook Studio AI assistant (QA + animation helper).\n\nI can:\n- Explain features and where to click\n- Check if a feature exists (and suggest workaround if not)\n- Review project/code behavior as QA\n- Create rig animations from commands/presets (wave, punch, kick, jump, walk)\n\nTry: \"Create a punch animation\" or \"Make a stickman wave 16 frames\"."); } } };
   close.onclick=()=>panel.classList.remove('show');
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('show')){panel.classList.remove('show');btn.focus()}});
   send.onclick=()=>ask(input.value);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); ask(input.value);}});
   panel.querySelectorAll('#aiChips button[data-q]').forEach(b=>b.onclick=()=>ask(b.dataset.q));
