@@ -132,15 +132,15 @@ export default async function handler(req, res) {
       res.status(400).json({ error: 'Missing message' });
       return;
     }
-    // Active model fallback chain (all supported on Groq free tier per 2026 docs)
-    // Tries openai/gpt-oss-20b first (fastest), then qwen/qwen3.8-27b (JSON + tool use), then openai/gpt-oss-120b (heavy reasoning)
-    // Visitors may override via GROQ_MODEL env var, but the fallback chain is tried in order
-    const ACTIVE_MODELS = [
+    // Active model fallback chain (Groq). Override with GROQ_MODEL env var (single model) if needed.
+    const envModel = (process.env.GROQ_MODEL || '').trim();
+    const ACTIVE_MODELS = envModel ? [envModel] : [
       'openai/gpt-oss-20b',
-      'qwen/qwen3.8-27b',
-      'openai/gpt-oss-120b'
+      'qwen/qwen3-32b',
+      'llama-3.3-70b-versatile',
+      'gemma2-9b-it'
     ];
-    const model = ACTIVE_MODELS[0]; // default first active model; overridden below per-request
+    const model = ACTIVE_MODELS[0];
     const messages = [
       { role: 'system', content: directorMode ? DIRECTOR_SYSTEM_PROMPT : PROJECT_KNOWLEDGE },
       ...history
@@ -149,32 +149,52 @@ export default async function handler(req, res) {
       { role: 'user', content: message }
     ];
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
-    let r;
-    try {
-      r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.2,
-        max_tokens: directorMode ? 1800 : 900
-      }),
-      signal: controller.signal
-      });
-    } finally {
+    let lastErr = null;
+    let data = null;
+    let usedModel = model;
+    for (const tryModel of ACTIVE_MODELS) {
+      usedModel = tryModel;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 60000);
+      let r;
+      try {
+        r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: tryModel,
+            messages,
+            temperature: 0.2,
+            max_tokens: directorMode ? 1800 : 900
+          }),
+          signal: controller.signal
+        });
+      } catch (err) {
+        clearTimeout(timeout);
+        lastErr = err;
+        continue;
+      }
       clearTimeout(timeout);
+      data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const errMsg = data?.error?.message || data?.error || `Groq API error (${r.status})`;
+        lastErr = new Error(errMsg);
+        // try next model on model-not-found/decommissioned errors; otherwise stop
+        const msg = String(errMsg).toLowerCase();
+        if (msg.includes('model') && (msg.includes('not exist') || msg.includes('decommission') || msg.includes('not found') || msg.includes('does not exist') || msg.includes('not supported'))) {
+          continue;
+        }
+        res.status(r.status).json({ error: errMsg, model: tryModel });
+        return;
+      }
+      lastErr = null;
+      break;
     }
-
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const err = data?.error?.message || data?.error || `Groq API error (${r.status})`;
-      res.status(r.status).json({ error: err });
+    if (lastErr) {
+      res.status(502).json({ error: lastErr.message || 'All AI models failed. Please check your Groq API key and model access.', modelsTried: ACTIVE_MODELS });
       return;
     }
 
@@ -183,9 +203,9 @@ export default async function handler(req, res) {
       try {
         const plan = JSON.parse(content);
         if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps)) throw new Error('Invalid plan shape.');
-        res.status(200).json({ plan, model });
+        res.status(200).json({ plan, model: usedModel });
       } catch (_) {
-        res.status(502).json({ error: 'AI returned an invalid director plan. Please try again.' });
+        res.status(502).json({ error: 'AI returned an invalid director plan. Please try again.', raw: content.slice(0, 500) });
       }
       return;
     }
@@ -201,7 +221,7 @@ export default async function handler(req, res) {
       // not JSON; return plain text
     }
 
-    res.status(200).json({ reply, actions, model });
+    res.status(200).json({ reply, actions, model: usedModel });
   } catch (err) {
     if (err?.name === 'AbortError') {
       res.status(504).json({ error: 'AI provider timed out.' });
