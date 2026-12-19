@@ -55,7 +55,7 @@ vercel dev
 
 Online AI asks each visitor for their own Groq API key. The key is held in memory for the current tab only and sent to `/api/chat` in an authorization header; the serverless function forwards it to Groq and does not store it. The app does not use a shared server-side Groq key, so visitors use their own Groq account and are responsible for its usage. Use HTTPS when deploying.
 
-`GROQ_MODEL` is optional and defaults to `llama-3.3-70b-versatile`.
+`GROQ_MODEL` is optional. Without it, the API tries its built-in Groq model fallback chain; setting it selects only that model.
 
 ## Deploy (Vercel)
 
