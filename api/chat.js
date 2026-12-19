@@ -1,5 +1,4 @@
-// Vercel Serverless Function - Groq proxy for Flipbook Studio AI Assistant
-// Set GROQ_API_KEY in Vercel Environment Variables.
+// Vercel Serverless Function - Groq proxy for Flipbook Studio AI Assistant.
 
 const PROJECT_KNOWLEDGE = `
 You are the built-in AI assistant for "Flipbook Studio" (single-file HTML app: Flipbook Studio.html).
@@ -45,7 +44,7 @@ KNOWN ISSUES / QA NOTES (be honest)
 - Beam tool is simple (drag start/end, uses beam length setting on release) and stores beam in flashes; preview exists while dragging.
 - Some features are implemented in a compact single-file style; there may be edge cases when switching scenes/layers/frames.
 - Browser-only app; no real backend except this AI proxy endpoint.
-- Security: API key must stay server-side in GROQ_API_KEY (never in HTML). User messages/project context are sent to Groq when AI is used.
+- Security: the visitor supplies their own Groq API key; it is sent in the request authorization header and is never stored by this app. User messages/project context are sent to Groq when AI is used.
 
 ACTION MODE (important)
 When the user asks to create/generate/perform an animation or app action, return a JSON object ONLY (no markdown fences) with this shape:
@@ -101,9 +100,10 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    res.status(500).json({ error: 'Missing GROQ_API_KEY environment variable on server.' });
+  const authorization = req.headers?.authorization || req.headers?.Authorization || '';
+  const apiKey = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
+  if (!apiKey || apiKey.length > 512) {
+    res.status(401).json({ error: 'Enter a valid Groq API key to use online AI.' });
     return;
   }
 

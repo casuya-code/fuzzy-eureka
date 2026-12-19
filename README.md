@@ -44,27 +44,23 @@ The AI panel will still work for local commands/actions when possible, but Groq-
 ### Option B: Full local dev with Vercel (recommended)
 1. Install Vercel CLI.
 2. Create a `.env` file from `.env.example`.
-3. Set `GROQ_API_KEY`.
-4. Run:
+3. Run:
 
 ```bash
 vercel dev
 ```
 
-## Environment variables
+## Online AI
 
-Set these in Vercel Project Settings (or local `.env` for `vercel dev`):
+Online AI asks each visitor for their own Groq API key. The key is held in memory for the current tab only and sent to `/api/chat` in an authorization header; the serverless function forwards it to Groq and does not store it. The app does not use a shared server-side Groq key, so visitors use their own Groq account and are responsible for its usage. Use HTTPS when deploying.
 
-- `GROQ_API_KEY` (required for Groq AI responses)
-- `GROQ_MODEL` (optional, defaults to `llama-3.3-70b-versatile`)
-
-**Security:** never put API keys in frontend JS/HTML. The browser calls `/api/chat`; the serverless function calls Groq.
+`GROQ_MODEL` is optional and defaults to `llama-3.3-70b-versatile`.
 
 ## Deploy (Vercel)
 
 1. Push this repo to GitHub.
 2. Import the repo in Vercel.
-3. Add `GROQ_API_KEY` (and optional `GROQ_MODEL`) in Environment Variables.
+3. Optionally add `GROQ_MODEL` in Environment Variables.
 4. Deploy.
 
 No build step is required.
