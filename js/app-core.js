@@ -1040,6 +1040,23 @@ fillSC();render();buildTL();buildLY();load();
 
 /* Mobile UI enhancements */
 (function(){
+  function setupPanelToggle(){
+    const btn=document.getElementById('panelBtn');
+    const app=document.getElementById('app');
+    if(!btn||!app) return;
+    const apply=(hidden)=>{
+      app.classList.toggle('side-hidden', !!hidden);
+      btn.classList.toggle('on', !hidden);
+      btn.textContent = hidden ? 'Show Panel' : 'Panel';
+    };
+    let hidden = window.innerWidth <= 900 ? true : false;
+    apply(hidden);
+    btn.addEventListener('click',()=>{ hidden=!hidden; apply(hidden); });
+    window.addEventListener('resize',()=>{
+      // keep user choice, but ensure layout sane
+      if(window.innerWidth>900 && hidden===false) apply(false);
+    });
+  }
   function setupMobilePanel(){
     const side=document.getElementById('side'); if(!side) return;
     const hs=[...side.querySelectorAll('h4')];
@@ -1070,5 +1087,6 @@ fillSC();render();buildTL();buildLY();load();
       window.addEventListener('resize',()=>{ if(window.innerWidth>900){ wrap.style.display='contents'; h.style.opacity=''; wrap.dataset.collapsed='0'; } });
     });
   }
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', setupMobilePanel); else setupMobilePanel();
+  function init(){ setupPanelToggle(); setupMobilePanel(); }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
