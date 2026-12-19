@@ -912,7 +912,25 @@ function addWindowAt(x=W*0.55,y=H*0.38,w=320,h=200,title='Window'){
   s.strokeStyle='rgba(255,255,255,0.10)'; s.lineWidth=1*K; s.strokeRect(rx+10*K, ry+40*K, ww-20*K, hh-50*K);
   s.restore(); save(); render();
 }
+function addPopupAt(x=W*0.52,y=H*0.42,w=280,h=140,title='Error',message='Something went wrong.'){
+  if(pre())return; const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
+  commit(); const s=lay().getContext('2d'); const K=Math.min(W,H)/540;
+  const ww=Math.max(180,w*K), hh=Math.max(110,h*K), rx=x-ww/2, ry=y-hh/2, r=10*K;
+  s.save();
+  s.shadowColor='rgba(0,0,0,.35)'; s.shadowBlur=18*K; s.shadowOffsetY=6*K;
+  s.fillStyle='rgba(36,30,32,0.96)'; s.strokeStyle='rgba(255,120,120,0.35)'; s.lineWidth=2*K;
+  roundRect(s,rx,ry,ww,hh,r); s.fill(); s.shadowColor='transparent'; s.stroke();
+  s.save(); roundRect(s,rx,ry,ww,28*K,r); s.clip(); s.fillStyle='rgba(255,90,90,0.18)'; s.fillRect(rx,ry,ww,28*K); s.restore();
+  s.fillStyle='#ffd7d7'; s.font=`${12*K}px "IBM Plex Sans",system-ui,sans-serif`; s.textBaseline='middle'; s.fillText(String(title||'Error'), rx+14*K, ry+14*K);
+  s.fillStyle='#fff'; s.font=`${13*K}px "IBM Plex Sans",system-ui,sans-serif`; s.fillText(String(message||'Something went wrong.'), rx+16*K, ry+58*K);
+  // button
+  const bw=72*K,bh=26*K,bx=rx+ww-bw-16*K,by=ry+hh-bh-14*K;
+  s.fillStyle='#3a3f46'; s.strokeStyle='rgba(255,255,255,.2)'; roundRect(s,bx,by,bw,bh,6*K); s.fill(); s.stroke();
+  s.fillStyle='#fff'; s.font=`${12*K}px "IBM Plex Sans",system-ui,sans-serif`; s.textAlign='center'; s.textBaseline='middle'; s.fillText('OK', bx+bw/2, by+bh/2+1);
+  s.restore(); save(); render();
+}
 $('addWin').onclick=()=>addWindowAt();
+$('addPopup').onclick=()=>addPopupAt();
 $('shake').onclick=()=>{if(pre())return;const base=camAt(cur.f)||{x:W/2,y:H/2,z:1};const mag=Math.max(8,Math.round(Math.min(W,H)*0.012));
   const seq=[{dx:-mag,dy:0},{dx:mag,dy:0},{dx:0,dy:0}];
   for(let i=0;i<seq.length;i++){const fi=cur.f+i; while(frames.length<=fi)frames.push(newFrame());
