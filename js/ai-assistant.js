@@ -215,6 +215,7 @@
       else if(t==='shake'){ $('shake').click(); results.push('shake added'); }
       else if(t==='flash'){ $('flashBtn').click(); results.push('flash added'); }
       else if(t==='debris'){ if(a.angle!=null) $('dda').value=+a.angle; if(a.spread!=null) $('dds').value=+a.spread; $('dda').dispatchEvent(new Event('input')); $('dds').dispatchEvent(new Event('input')); $('debris').click(); results.push('debris added'); }
+      else if(t==='add_window' || t==='addwindow'){ const x=(+a.x)||W*0.55, y=(+a.y)||H*0.38; if(typeof addWindowAt==='function') addWindowAt(x,y,+a.w||320,+a.h||200,String(a.title||'Window')); else { results.push('add_window unavailable'); break; } results.push('window added'); }
       else if(t==='caption'){ $('cpt').value=String(a.text||''); $('cpn').value=Math.max(1,+a.frames||24); $('cpa').click(); results.push('caption added'); }
       else if(t==='play'){ const b=$('pl')||$('play'); if(b && !b.classList.contains('on')) b.click(); results.push('play'); }
       else if(t==='stop'){ if(playing) stop(); results.push('stop'); }
@@ -335,7 +336,7 @@
           history: history.slice(-10),
           actionSchema: {
             note:'Return JSON with {"reply":"...","actions":[...]} when user asks to create/generate/do animation actions. Actions are optional.',
-            supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','motion_path','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','caption','play','stop']
+            supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','motion_path','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','add_window','caption','play','stop']
           }
         })
         });
