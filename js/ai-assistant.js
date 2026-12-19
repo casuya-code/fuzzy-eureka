@@ -315,7 +315,7 @@
   }
 
   async function ask(q){
-    const s=(q||'').trim(); if(!s) return;
+    let s=(q||'').trim(); if(!s){ addMsg('Please enter a message.'); return; }
     addMsg(s,'user'); input.value='';
     const localAction = tryLocalActionCommand(s);
     if(localAction){ addMsg(localAction,'bot'); addSuggestions(suggestionsFor(s, localAction)); return; }
