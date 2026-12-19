@@ -1,0 +1,9 @@
+{
+  "name": "flipbook-studio",
+  "private": true,
+  "scripts": {
+    "check": "npm run check:js && npm run check:html-sync",
+    "check:js": "node --check js/app-core.js && node --check js/ai-assistant.js && node --check js/ava-engine.js && node --check js/vendor-mp4muxer.js && node --check api/chat.js",
+    "check:html-sync": "node scripts/check-html-sync.js"
+  }
+}

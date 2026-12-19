@@ -76,17 +76,16 @@ No build step is required.
 - It cannot generate arbitrary drawings/images from text; it can create rig/motion actions and guide manual drawing.
 
 ## Development notes
-
 - `index.html` and `Flipbook Studio.html` are kept in sync intentionally.
 - Keep the app Vercel-friendly (static frontend + `api/` serverless functions).
-- Before committing JS changes, run:
+- Before committing, run:
 
 ```bash
-node --check js/app-core.js
-node --check js/ai-assistant.js
-node --check js/ava-engine.js
-node --check api/chat.js
+npm run check
 ```
+
+CI checks JavaScript syntax and confirms that both HTML entry files are identical.
+For contribution workflow and smoke-test guidance, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

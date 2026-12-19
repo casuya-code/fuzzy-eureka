@@ -1,5 +1,8 @@
 ﻿# Dependencies / local tooling
 node_modules/
+coverage/
+dist/
+build/
 
 # Environment / secrets
 .env

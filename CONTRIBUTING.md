@@ -8,13 +8,10 @@
 
 ## Local checks
 
-Run syntax checks before committing:
+Run the repository checks before committing:
 
 ```bash
-node --check js/app-core.js
-node --check js/ai-assistant.js
-node --check js/ava-engine.js
-node --check api/chat.js
+npm run check
 ```
 
 ## Manual smoke test (recommended)
