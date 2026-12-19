@@ -1044,7 +1044,7 @@ rec.stop();adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopF
 show(v,'Clip recorded at '+fps+' FPS.',{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'clip'})};
 $('th').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme=='dark':!matchMedia('(prefers-color-scheme:light)').matches;r.dataset.theme=d?'light':'dark'};
 /* keys */
-addEventListener('keydown',e=>{if((e.target.tagName=='INPUT'&&e.target.type!='range'&&e.target.type!='checkbox')||e.target.tagName=='SELECT')return;const k=e.key.toLowerCase();
+addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const k=e.key.toLowerCase();
 if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();e.shiftKey?redoF():undo();return}
 if((e.ctrlKey||e.metaKey)&&k=='y'){e.preventDefault();redoF();return}
 if((e.ctrlKey||e.metaKey)&&k=='c'){$('fc').click();return}if((e.ctrlKey||e.metaKey)&&k=='v'){$('fp').click();return}
