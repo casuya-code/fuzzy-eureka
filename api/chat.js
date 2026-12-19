@@ -133,7 +133,8 @@ export default async function handler(req, res) {
       return;
     }
     // Use a model that's widely available on Groq free tier; visitors with their own key may override via GROQ_MODEL env if desired
-    const model = process.env.GROQ_MODEL || 'llama3-70b-8192';
+    // Use a model that's currently available on Groq free tier
+    const model = process.env.GROQ_MODEL || 'mixtral-8x7b-32768';
     const messages = [
       { role: 'system', content: directorMode ? DIRECTOR_SYSTEM_PROMPT : PROJECT_KNOWLEDGE },
       ...history
