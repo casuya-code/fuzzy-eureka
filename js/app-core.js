@@ -1037,3 +1037,38 @@ new ResizeObserver(fitWrap).observe($('stage'));addEventListener('resize',fitWra
 {const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()}}
 setSize(W,H);
 fillSC();render();buildTL();buildLY();load();
+
+/* Mobile UI enhancements */
+(function(){
+  function setupMobilePanel(){
+    const side=document.getElementById('side'); if(!side) return;
+    const hs=[...side.querySelectorAll('h4')];
+    hs.forEach((h,i)=>{
+      if(h.dataset.mob==='1') return;
+      h.dataset.mob='1';
+      h.style.cursor='pointer';
+      h.style.userSelect='none';
+      h.title='Tap to collapse/expand section';
+      const wrap=document.createElement('div');
+      wrap.className='side-sec';
+      wrap.style.display='contents';
+      let n=h.nextSibling;
+      const nodes=[];
+      while(n && !(n.nodeType===1 && n.tagName==='H4')){ const next=n.nextSibling; nodes.push(n); n=next; }
+      h.after(wrap);
+      nodes.forEach(node=>wrap.appendChild(node));
+      const toggle=()=>{
+        if(window.innerWidth>900){ wrap.style.display='contents'; h.style.opacity=''; return; }
+        const collapsed=wrap.dataset.collapsed==='1';
+        wrap.dataset.collapsed=collapsed?'0':'1';
+        wrap.style.display=collapsed?'contents':'none';
+        h.style.opacity=collapsed?'':'0.75';
+      };
+      h.addEventListener('click',()=>{ if(window.innerWidth<=900){ const collapsed=wrap.dataset.collapsed==='1'; wrap.dataset.collapsed=collapsed?'0':'1'; wrap.style.display=collapsed?'contents':'none'; h.style.opacity=collapsed?'':'0.75'; }});
+      // collapse some sections by default on small screens
+      if(i>2 && window.innerWidth<=900){ wrap.dataset.collapsed='1'; wrap.style.display='none'; h.style.opacity='0.75'; }
+      window.addEventListener('resize',()=>{ if(window.innerWidth>900){ wrap.style.display='contents'; h.style.opacity=''; wrap.dataset.collapsed='0'; } });
+    });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', setupMobilePanel); else setupMobilePanel();
+})();
