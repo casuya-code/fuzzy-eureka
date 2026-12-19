@@ -309,6 +309,29 @@ const nv=(id,d)=>{const v=parseFloat($(id).value);return isNaN(v)?d:v};
 $('cks').onclick=()=>{if(pre())return;const k={f:cur.f,x:nv('cmx',W/2),y:nv('cmy',H/2),z:Math.min(8,Math.max(.2,nv('cmz',100)/100)),a:nv('cma',0),e:+$('ce').value||1};CAM=CAM.filter(q=>q.f!=k.f);CAM.push(k);CAM.sort((a,b)=>a.f-b.f);sync()};
 $('ckr').onclick=()=>{if(pre())return;CAM=CAM.filter(q=>q.f!=cur.f);sync()};
 $('ckc').onclick=()=>{if(pre())return;CAM=[];sync()};
+function drawEasePreview(){
+  const c=$('easePreview'); if(!c) return;
+  const x=c.getContext('2d'), w=c.width,h=c.height, pad=10;
+  x.clearRect(0,0,w,h);
+  x.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--panel2')||'#2c353f';
+  x.fillRect(0,0,w,h);
+  const m=+($('ce')?$('ce').value:1);
+  const ease=(t)=> m===1? t*t*(3-2*t) : m===2? 1-(1-t)*(1-t) : m===3? (t<1?0:1) : t;
+  x.strokeStyle='rgba(127,127,127,.25)'; x.lineWidth=1;
+  x.beginPath(); x.moveTo(pad,h-pad); x.lineTo(w-pad,h-pad); x.lineTo(w-pad,pad); x.stroke();
+  x.strokeStyle='#4fb0ff'; x.lineWidth=2; x.beginPath();
+  for(let i=0;i<=100;i++){
+    const t=i/100; const y=ease(t);
+    const px=pad + t*(w-pad*2);
+    const py=(h-pad) - y*(h-pad*2);
+    if(i===0) x.moveTo(px,py); else x.lineTo(px,py);
+  }
+  x.stroke();
+  const labels={0:'Linear',1:'Ease in-out',2:'Ease out',3:'Step'};
+  const lab=$('easeLabel'); if(lab) lab.textContent='Easing preview: '+(labels[m]||m);
+}
+if($('ce')) $('ce').addEventListener('change', drawEasePreview);
+setTimeout(drawEasePreview,0);
 function tkb(){if(pre())return;const L=+$('tl').value;if(L<1||L>LM.length)return flash('Invalid layer'); const c=frames[cur.f]&&frames[cur.f].c[L];if(!c)return flash('No layer at this frame'); const t=c._t||[1,0,0,1,0,0]; TK[L]=TK[L]||[]; TK[L].push({f:cur.f,...t}); TK[L].sort((a,b)=>a.f-b.f); save(); flash('Keyframe set at frame '+(cur.f+1)); sync()};
 function tkr(){if(pre())return;const L=+$('tl').value;if(L<1||L>LM.length)return flash('Invalid layer'); TK[L]=TK[L]||[]; TK[L]=TK[L].filter(q=>q.f!=cur.f); save(); flash('Keyframe removed'); sync()};
 function tkc(){if(pre())return;TK={}; save(); flash('All keyframes cleared'); sync()};
