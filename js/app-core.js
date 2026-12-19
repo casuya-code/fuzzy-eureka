@@ -1015,6 +1015,53 @@ const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.st
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
 if(file){const bt=document.createElement('button');bt.textContent='Save file';bt.onclick=async()=>{const dl=await useDL();if(!dl){p.textContent='Saving files is not available in this view. Right-click or long-press to save.';return}try{await dl.save({filename:file.n.includes('.')?file.n:file.n+(file.b.type.includes('mp4')?'.mp4':'.webm'),data:file.b});p.textContent='Saved.'}catch(e){p.textContent=e&&e.code=='declined'?'Save cancelled.':'Could not save: '+((e&&e.message)||'error')}};mb.append(bt)}
 modal.style.display='flex'}
+function crc32(u8){let c=~0;for(let i=0;i<u8.length;i++){c^=u8[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return (~c)>>>0;}
+function makeZip(files){ // files: [{name,data:Uint8Array}]
+  const enc=s=>new TextEncoder().encode(s); let local=[], central=[], offset=0;
+  for(const f of files){
+    const name=enc(f.name), data=f.data, crc=crc32(data);
+    const lh=new Uint8Array(30+name.length); const dv=new DataView(lh.buffer);
+    dv.setUint32(0,0x04034b50,true); dv.setUint16(4,20,true); dv.setUint16(6,0,true); dv.setUint16(8,0,true);
+    dv.setUint16(10,0,true); dv.setUint16(12,0,true); dv.setUint32(14,crc,true);
+    dv.setUint32(18,data.length,true); dv.setUint32(22,data.length,true); dv.setUint16(26,name.length,true); dv.setUint16(28,0,true);
+    lh.set(name,30); local.push(lh,data);
+    const ch=new Uint8Array(46+name.length); const cv=new DataView(ch.buffer);
+    cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true); cv.setUint16(8,0,true); cv.setUint16(10,0,true);
+    cv.setUint16(12,0,true); cv.setUint16(14,0,true); cv.setUint32(16,crc,true);
+    cv.setUint32(20,data.length,true); cv.setUint32(24,data.length,true); cv.setUint16(28,name.length,true); cv.setUint16(30,0,true);
+    cv.setUint16(32,0,true); cv.setUint16(34,0,true); cv.setUint16(36,0,true); cv.setUint32(38,0,true); cv.setUint32(42,offset,true);
+    ch.set(name,46); central.push(ch);
+    offset += lh.length + data.length;
+  }
+  const centralSize=central.reduce((n,p)=>n+p.length,0);
+  const end=new Uint8Array(22); const ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true); ev.setUint16(4,0,true); ev.setUint16(6,0,true); ev.setUint16(8,files.length,true); ev.setUint16(10,files.length,true);
+  ev.setUint32(12,centralSize,true); ev.setUint32(16,offset,true); ev.setUint16(20,0,true);
+  return new Blob([...local,...central,end], {type:'application/zip'});
+}
+$('exseq').onclick=async()=>{
+  if(busy) return; if(playing)stop(); commit(); busy=true; $('exseq').disabled=true;
+  try{
+  const a=LO(), b=HI(); const count=Math.max(1,b-a+1);
+  const alpha=$('expAlpha')&&$('expAlpha').checked;
+  const tmp=mk(), tx=tmp.getContext('2d'); const files=[]; const pad=Math.max(3,String(b+1).length);
+  $('info').textContent='Exporting PNG sequence...';
+  for(let i=0;i<count;i++){
+    const fi=a+i; const fr=frames[fi]; if(!fr) continue;
+    tx.setTransform(1,0,0,1,0,0); tx.clearRect(0,0,W,H);
+    camDraw(tx,fr,alpha?'transparent':bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
+    const blob = await new Promise(r=>tmp.toBlob(r,'image/png'));
+    if(!blob) continue;
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    files.push({name:`frame_${String(fi+1).padStart(pad,'0')}.png`, data:buf});
+    if(i%5===0){ $('info').textContent=`Exporting PNG sequence ${i+1}/${count}...`; await new Promise(r=>setTimeout(r,0)); }
+  }
+  const zip=makeZip(files);
+  const im=document.createElement('div'); im.textContent='PNG sequence ZIP ready.';
+  show(im,`PNG sequence exported (${count} frames${alpha?', transparent':''}).`,{b:zip,n:'frames-seq-'+(si+1)+'.zip'});
+  $('info').textContent=`PNG sequence exported (${count} frames).`;
+  } finally { busy=false; $('exseq').disabled=false; sync(); }
+};
 $('exp').onclick=()=>{const c=mk(),x=c.getContext('2d'); const alpha=$('expAlpha')&&$('expAlpha').checked; if(!alpha){x.fillStyle=bg;x.fillRect(0,0,W,H);} compose(frames[cur.f],x);const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,(alpha?'Transparent ':'')+'Frame PNG exported. Use Save file, or right-click/long-press the image.',{b,n:'frame-'+(cur.f+1)+(alpha?'-alpha':'')+'.png'}))};
 $('exs').onclick=async()=>{
   if(playing)stop(); commit();
