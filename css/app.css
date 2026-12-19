@@ -61,3 +61,20 @@ h4{margin:4px 0 0;font-size:13px;font-weight:600}#tw input,#tw select,#sdl input
 #emptyHint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:280px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 92%,transparent);color:var(--mu);text-align:center;pointer-events:none;box-shadow:0 8px 24px #0002;transition:opacity .15s ease}
 #emptyHint strong{display:block;margin-bottom:2px;color:var(--tx)}
 #emptyHint.hidden{opacity:0}
+#directorBtn{position:fixed;right:14px;top:52px;z-index:18;background:#7c3aed;color:#fff;border-color:#7c3aed;font-weight:700;box-shadow:0 4px 14px #0004}
+#directorPanel{position:fixed;right:14px;top:96px;width:min(390px,calc(100vw - 28px));max-height:calc(100vh - 112px);padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #0006;display:none;flex-direction:column;gap:8px;z-index:19;overflow:auto}
+#directorPanel.show{display:flex}
+.director-head,.director-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.director-head strong,.director-head span{display:block}
+.director-head span,#directorStatus{color:var(--mu);font-size:12px}
+#directorIdea{width:100%;resize:vertical;min-height:84px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--tx);font:inherit}
+#directorGenerate{background:#7c3aed;color:#fff;border-color:#7c3aed;font-weight:700}
+#directorSteps{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto}
+#directorSteps li{display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);font-size:12px}
+#directorSteps li.active{border-color:#f59e0b;box-shadow:inset 3px 0 #f59e0b}
+#directorSteps li.complete{opacity:.65}
+#directorSteps li.skipped{opacity:.5;text-decoration:line-through}
+.director-step-marker{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--line);font-weight:700}
+#directorSteps li.complete .director-step-marker{background:#238636;color:#fff}
+.coach-highlight{border-color:#f59e0b!important;box-shadow:0 0 0 2px #f59e0b66,0 0 14px #f59e0b88!important}
+@media(max-width:760px){#directorBtn{top:48px}#directorPanel{top:90px;max-height:calc(100vh - 102px)}}

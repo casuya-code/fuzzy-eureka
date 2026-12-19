@@ -373,6 +373,31 @@
     }
   }
 
+  window.generateDirectorPlan = async function(promptText){
+    if(!groqApiKey){
+      groqApiKey=(window.prompt('Enter your Groq API key for the AI Director. The key stays in this tab only and is sent to the app server to contact Groq.')||'').trim();
+      if(!groqApiKey)throw new Error('No AI API key was provided.');
+    }
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),30000);
+    let response;
+    try{
+      response=await fetch('/api/chat',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqApiKey},
+        signal:controller.signal,
+        body:JSON.stringify({message:promptText,mode:'director_plan'})
+      });
+    }finally{clearTimeout(timeout)}
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok){
+      if(response.status===401)groqApiKey='';
+      throw new Error(data?.error||`API error ${response.status}`);
+    }
+    if(!data.plan||!Array.isArray(data.plan.steps))throw new Error('AI returned an invalid director plan.');
+    return data.plan;
+  };
+
   btn.onclick=()=>{panel.classList.toggle('show'); if(panel.classList.contains('show')){ input.focus(); if(!panel.dataset.init){ panel.dataset.init='1'; addMsg("Hi - I'm the Flipbook Studio AI assistant (QA + animation helper).\n\nI can:\n- Explain features and where to click\n- Check if a feature exists (and suggest workaround if not)\n- Review project/code behavior as QA\n- Create real rig animation actions (wave, punch, kick, jump, walk, bounce)\n\nTry: \"Create a real jump animation 16 frames\" or \"Create a punch animation\"."); addSuggestions([{label:'Jump action', action:'create a real jump animation 16 frames'},{label:'Punch action', action:'create a punch animation 16 frames'},{label:'Walk action', action:'create a walk animation 16 frames'}]); } } };
   close.onclick=()=>panel.classList.remove('show');
   addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('show')){panel.classList.remove('show');btn.focus()}});

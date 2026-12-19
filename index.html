@@ -53,6 +53,15 @@
   </div>
   <div id="aiBar"><input id="aiIn" placeholder="Ask how to draw, animate, or where a feature is..." /><button id="aiSend">Send</button></div>
 </div>
+<button id="directorBtn" type="button" aria-controls="directorPanel" aria-expanded="false">Director Coach</button>
+<aside id="directorPanel" aria-label="AI Director Coach">
+  <div class="director-head"><div><strong id="directorTitle">AI Director</strong><span id="directorStatus">Paste a scene idea to begin.</span></div><button id="directorClose" type="button">Close</button></div>
+  <label for="directorIdea">Scene idea</label>
+  <textarea id="directorIdea" rows="4" placeholder="Describe the scene you want to animate…"></textarea>
+  <button id="directorGenerate" type="button">Generate Director Plan</button>
+  <ol id="directorSteps" aria-live="polite"></ol>
+  <div class="director-actions"><button id="directorSkip" type="button">Skip Step</button><button id="directorOverlayToggle" type="button">Hide Guide Overlay</button></div>
+</aside>
 <div id="modal"><div id="mb"></div></div>
 <link rel="stylesheet" href="./css/app.css">
 <script src="./js/vendor-mp4muxer.js"></script>
