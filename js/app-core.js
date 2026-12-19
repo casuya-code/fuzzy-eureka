@@ -812,12 +812,13 @@ function renderDirectorChecklist(){
    item.append(marker,text);list.append(item);
   });
   $('directorTitle').textContent=window._avaDirectorPlanTitle||'AI Director';
+  const planLabel=window._avaDirectorIsSample?'Sample plan (not generated from your idea) · ':'';
   if(directorCoach.currentStep){
     const lastFrameTime=tOf(Math.max(0,frames.length-1));
     $('directorStatus').textContent=directorCoach.currentStep.atTime>lastFrameTime
-      ?`Step ${directorCoach.currentStepIndex+1} of ${directorCoach.steps.length} · Add frames to reach ${directorCoach.currentStep.atTime}s.`
-      :`Step ${directorCoach.currentStepIndex+1} of ${directorCoach.steps.length}`;
-  }else $('directorStatus').textContent='Plan complete';
+      ?`${planLabel}Step ${directorCoach.currentStepIndex+1} of ${directorCoach.steps.length} · Add frames to reach ${directorCoach.currentStep.atTime}s.`
+      :`${planLabel}Step ${directorCoach.currentStepIndex+1} of ${directorCoach.steps.length}`;
+  }else $('directorStatus').textContent=window._avaDirectorIsSample?'Sample plan complete.':'Plan complete';
   updateCoachHighlights();
 }
 function ensureDirectorPosePresets(){
@@ -829,9 +830,9 @@ function loadDirectorPlan(raw,isSample=false){
   if(!directorCoach)return;
   const plan=sanitizeDirectorPlan(raw);
   ensureDirectorPosePresets();renderPoseList();
-  directorCoach.loadPlan(plan.steps);window._avaDirectorPlanTitle=plan.title;directorCoach.enabled=true;
+  directorCoach.loadPlan(plan.steps);window._avaDirectorPlanTitle=plan.title;window._avaDirectorIsSample=!!isSample;directorCoach.enabled=true;
   $('directorOverlayToggle').textContent='Hide Guide Overlay';
-  $('directorStatus').textContent=isSample?'Offline sample plan loaded.':'Plan ready.';
+  $('directorStatus').textContent=isSample?'Sample plan loaded; it is not based on your idea.':'Plan ready.';
   renderDirectorChecklist();render(0);
 }
 $('directorGenerate').onclick=async()=>{
@@ -841,10 +842,10 @@ $('directorGenerate').onclick=async()=>{
    if(typeof window.generateDirectorPlan!=='function')throw new Error('Online director service is unavailable.');
    loadDirectorPlan(await window.generateDirectorPlan(promptText));
   }catch(error){
-   loadDirectorPlan(sampleDirectorPlan,true);
-   $('directorStatus').textContent=`Offline sample loaded (${error.message||'AI unavailable'}).`;
+   $('directorStatus').textContent=`Generation failed: ${error.message||'AI unavailable'}. Nothing was replaced; retry or choose Load Sample Plan.`;
   }finally{button.disabled=false}
 };
+$('directorSample').onclick=()=>loadDirectorPlan(sampleDirectorPlan,true);
 $('directorSkip').onclick=()=>{if(directorCoach&&directorCoach.skipStep()){renderDirectorChecklist();render(0)}};
 $('directorOverlayToggle').onclick=()=>{
   if(!directorCoach)return;directorCoach.enabled=!directorCoach.enabled;
