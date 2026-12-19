@@ -897,6 +897,22 @@ $('fps24').onclick=()=>{$('fps').value=24;buildTL();save();};
 /* Impact shake / flash */
 let FLASHES=[]; // {f,color}
 function drawFlash(c,fi=cur.f,flashes=(SC[si]&&SC[si].flashes)||FLASHES){const hit=(flashes||[]).find(x=>x.f===fi); if(hit){c.save();c.globalAlpha=0.28;c.fillStyle=hit.c||'#ffffff';c.fillRect(0,0,W,H);c.restore();}}
+function roundRect(ctx,x,y,w,h,r){r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function addWindowAt(x=W*0.55,y=H*0.38,w=320,h=200,title='Window'){
+  if(pre())return; const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
+  commit(); const s=lay().getContext('2d'); const K=Math.min(W,H)/540;
+  const ww=Math.max(120,w*K), hh=Math.max(90,h*K), rx=x-ww/2, ry=y-hh/2, r=10*K;
+  s.save();
+  s.shadowColor='rgba(0,0,0,.35)'; s.shadowBlur=18*K; s.shadowOffsetY=6*K;
+  s.fillStyle='rgba(24,28,36,0.94)'; s.strokeStyle='rgba(255,255,255,0.22)'; s.lineWidth=2*K;
+  roundRect(s,rx,ry,ww,hh,r); s.fill(); s.shadowColor='transparent'; s.stroke();
+  s.save(); roundRect(s,rx,ry,ww,30*K,r); s.clip(); s.fillStyle='rgba(255,255,255,0.08)'; s.fillRect(rx,ry,ww,30*K); s.restore();
+  const dots=['#ff5f57','#febc2e','#28c840']; dots.forEach((c,i)=>{ s.beginPath(); s.fillStyle=c; s.arc(rx+16*K+i*16*K, ry+15*K, 5*K, 0, Math.PI*2); s.fill(); });
+  s.fillStyle='#e6ebf0'; s.font=`${12*K}px "IBM Plex Sans",system-ui,sans-serif`; s.textBaseline='middle'; s.fillText(String(title||'Window'), rx+68*K, ry+15*K);
+  s.strokeStyle='rgba(255,255,255,0.10)'; s.lineWidth=1*K; s.strokeRect(rx+10*K, ry+40*K, ww-20*K, hh-50*K);
+  s.restore(); save(); render();
+}
+$('addWin').onclick=()=>addWindowAt();
 $('shake').onclick=()=>{if(pre())return;const base=camAt(cur.f)||{x:W/2,y:H/2,z:1};const mag=Math.max(8,Math.round(Math.min(W,H)*0.012));
   const seq=[{dx:-mag,dy:0},{dx:mag,dy:0},{dx:0,dy:0}];
   for(let i=0;i<seq.length;i++){const fi=cur.f+i; while(frames.length<=fi)frames.push(newFrame());
