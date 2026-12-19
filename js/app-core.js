@@ -1016,6 +1016,25 @@ function show(el,note,file){mb.innerHTML='';const p=document.createElement('div'
 if(file){const bt=document.createElement('button');bt.textContent='Save file';bt.onclick=async()=>{const dl=await useDL();if(!dl){p.textContent='Saving files is not available in this view. Right-click or long-press to save.';return}try{await dl.save({filename:file.n.includes('.')?file.n:file.n+(file.b.type.includes('mp4')?'.mp4':'.webm'),data:file.b});p.textContent='Saved.'}catch(e){p.textContent=e&&e.code=='declined'?'Save cancelled.':'Could not save: '+((e&&e.message)||'error')}};mb.append(bt)}
 modal.style.display='flex'}
 $('exp').onclick=()=>{const c=mk(),x=c.getContext('2d');x.fillStyle=bg;x.fillRect(0,0,W,H);compose(frames[cur.f],x);const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,'Use Save file, or right-click or long-press the image. Click outside to close.',{b,n:'frame-'+(cur.f+1)+'.png'}))};
+$('exs').onclick=async()=>{
+  if(playing)stop(); commit();
+  const a=LO(), b=HI();
+  const count=Math.max(1,b-a+1);
+  const cols=Math.ceil(Math.sqrt(count));
+  const rows=Math.ceil(count/cols);
+  const sheet=document.createElement('canvas'); sheet.width=W*cols; sheet.height=H*rows;
+  const sx=sheet.getContext('2d'); sx.fillStyle=bg; sx.fillRect(0,0,sheet.width,sheet.height);
+  const tmp=mk(), tx=tmp.getContext('2d');
+  for(let i=0;i<count;i++){
+    const fi=a+i; const fr=frames[fi]; if(!fr) continue;
+    tx.setTransform(1,0,0,1,0,0); tx.clearRect(0,0,W,H);
+    camDraw(tx,fr,bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
+    const col=i%cols, row=Math.floor(i/cols);
+    sx.drawImage(tmp,col*W,row*H);
+  }
+  const im=new Image(); im.src=sheet.toDataURL('image/png');
+  sheet.toBlob(blob=>show(im,`Spritesheet exported (${count} frames, ${cols}x${rows}).`,{b:blob,n:'spritesheet-'+(si+1)+'.png'}));
+};
 $('exw').onclick=async()=>{if(playing)stop();commit();if(await fastExport([{s:SC[si],a:LO(),b:HI()}],'clip'))return;if(!window.MediaRecorder){flash('This browser cannot record video');return}
 const c=mk(),x=c.getContext('2d'),fps=+$('fps').value||12,m=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
 const vs=c.captureStream(fps);let dst;if(hasAud()){await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t))}const rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6}),ch=[];rec.ondataavailable=e=>ch.push(e.data);
