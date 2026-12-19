@@ -89,4 +89,4 @@ For contribution workflow and smoke-test guidance, see [CONTRIBUTING.md](CONTRIB
 
 ## License
 
-No license file is currently included. Add a `LICENSE` file before public reuse/distribution.
+MIT. See [`LICENSE`](./LICENSE).
