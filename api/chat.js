@@ -269,7 +269,16 @@ export default async function handler(req, res) {
     const content = data?.choices?.[0]?.message?.content?.trim() || 'No response.';
     if (directorMode) {
       try {
-        const rawPlan = JSON.parse(content);
+        let rawText = content;
+        const fence = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fence) rawText = fence[1].trim();
+        // try to extract first JSON object if there's surrounding text
+        if (!rawText.startsWith('{')) {
+          const first = rawText.indexOf('{');
+          const last = rawText.lastIndexOf('}');
+          if (first >= 0 && last > first) rawText = rawText.slice(first, last + 1);
+        }
+        const rawPlan = JSON.parse(rawText);
         if (!rawPlan || typeof rawPlan !== 'object' || !Array.isArray(rawPlan.steps)) throw new Error('Invalid plan shape.');
         const plan = sanitizeDirectorPlan(rawPlan);
         res.status(200).json({ plan, model: usedModel });
