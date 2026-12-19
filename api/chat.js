@@ -132,10 +132,9 @@ export default async function handler(req, res) {
       res.status(400).json({ error: 'Missing message' });
       return;
     }
-    // Use a model that's widely available on Groq free tier; visitors with their own key may override via GROQ_MODEL env if desired
     // Use a model that's currently available on Groq free tier
-    // (llama3-70b-8192 is widely supported; visitors may override via GROQ_MODEL)
-    const model = process.env.GROQ_MODEL || 'llama3-70b-8192';
+    // (gemma-7b-it is smaller and more likely to be available on free tier keys; visitors may override via GROQ_MODEL env if desired)
+    const model = process.env.GROQ_MODEL || 'gemma-7b-it';
     const messages = [
       { role: 'system', content: directorMode ? DIRECTOR_SYSTEM_PROMPT : PROJECT_KNOWLEDGE },
       ...history
