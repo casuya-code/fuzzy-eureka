@@ -303,7 +303,7 @@ $('cpa').onclick=()=>{const t=$('cpt').value.trim();if(!t||pre())return;CAPS.pus
 $('cpr').onclick=()=>{if(pre())return;CAPS=CAPS.filter(k=>!(cur.f>=k.a&&cur.f<=k.b));sync()};
 let CAM=[];
 function camAt(i,cams=CAM){if(!cams||!cams.length)return null;let a=null,b=null;for(const k of cams){if(k.f<=i)a=k;if(k.f>=i&&!b)b=k}if(!a)a=cams[0];if(!b||a===b)return {x:a.x,y:a.y,z:a.z,a:a.a||0};const t=(i-a.f)/(b.f-a.f);const m=(a.e!=null?+a.e:(+$('ce').value||0));const ee=m===1?t*t*(3-2*t):m===2?1-(1-t)*(1-t):m===3?(t<1?0:1):t;return{x:a.x+(b.x-a.x)*ee,y:a.y+(b.y-a.y)*ee,z:a.z+(b.z-a.z)*ee,a:(a.a||0)+(((b.a||0)-(a.a||0))*ee)};}
-function camDraw(t,fr,bgc,cam,caps,i,flashes){const _rf=window._renderFrame; window._renderFrame=i; t.save();if(cam){t.translate(W/2,H/2);t.rotate(((cam.a||0)*Math.PI)/180);t.scale(cam.z,cam.z);t.translate(-cam.x,-cam.y)}t.fillStyle=bgc;t.fillRect(-W,-H,W*3,H*3);compose(fr,t);t.restore();if(caps)capDraw(t,caps,i);drawFlash(t,i,flashes); renderAvaFx(t); window._renderFrame=_rf;}
+function camDraw(t,fr,bgc,cam,caps,i,flashes){const _rf=window._renderFrame; window._renderFrame=i; t.save();if(cam){t.translate(W/2,H/2);t.rotate(((cam.a||0)*Math.PI)/180);t.scale(cam.z,cam.z);t.translate(-cam.x,-cam.y)} if(bgc&&bgc!=='transparent'){t.fillStyle=bgc;t.fillRect(-W,-H,W*3,H*3);} else if(bgc!=='transparent'){ /* no bg */ } compose(fr,t);t.restore();if(caps)capDraw(t,caps,i);drawFlash(t,i,flashes); renderAvaFx(t); window._renderFrame=_rf;}
 function camUI(){const c=camAt(cur.f)||{x:W/2,y:H/2,z:1};$('cmx').value=Math.round(c.x);$('cmy').value=Math.round(c.y);$('cmz').value=Math.round(c.z*100);$('cma').value=Math.round(c.a||0)}
 const nv=(id,d)=>{const v=parseFloat($(id).value);return isNaN(v)?d:v};
 $('cks').onclick=()=>{if(pre())return;const k={f:cur.f,x:nv('cmx',W/2),y:nv('cmy',H/2),z:Math.min(8,Math.max(.2,nv('cmz',100)/100)),a:nv('cma',0),e:+$('ce').value||1};CAM=CAM.filter(q=>q.f!=k.f);CAM.push(k);CAM.sort((a,b)=>a.f-b.f);sync()};
@@ -1015,25 +1015,26 @@ const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.st
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
 if(file){const bt=document.createElement('button');bt.textContent='Save file';bt.onclick=async()=>{const dl=await useDL();if(!dl){p.textContent='Saving files is not available in this view. Right-click or long-press to save.';return}try{await dl.save({filename:file.n.includes('.')?file.n:file.n+(file.b.type.includes('mp4')?'.mp4':'.webm'),data:file.b});p.textContent='Saved.'}catch(e){p.textContent=e&&e.code=='declined'?'Save cancelled.':'Could not save: '+((e&&e.message)||'error')}};mb.append(bt)}
 modal.style.display='flex'}
-$('exp').onclick=()=>{const c=mk(),x=c.getContext('2d');x.fillStyle=bg;x.fillRect(0,0,W,H);compose(frames[cur.f],x);const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,'Use Save file, or right-click or long-press the image. Click outside to close.',{b,n:'frame-'+(cur.f+1)+'.png'}))};
+$('exp').onclick=()=>{const c=mk(),x=c.getContext('2d'); const alpha=$('expAlpha')&&$('expAlpha').checked; if(!alpha){x.fillStyle=bg;x.fillRect(0,0,W,H);} compose(frames[cur.f],x);const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,(alpha?'Transparent ':'')+'Frame PNG exported. Use Save file, or right-click/long-press the image.',{b,n:'frame-'+(cur.f+1)+(alpha?'-alpha':'')+'.png'}))};
 $('exs').onclick=async()=>{
   if(playing)stop(); commit();
   const a=LO(), b=HI();
   const count=Math.max(1,b-a+1);
   const cols=Math.ceil(Math.sqrt(count));
   const rows=Math.ceil(count/cols);
+  const alpha=$('expAlpha')&&$('expAlpha').checked;
   const sheet=document.createElement('canvas'); sheet.width=W*cols; sheet.height=H*rows;
-  const sx=sheet.getContext('2d'); sx.fillStyle=bg; sx.fillRect(0,0,sheet.width,sheet.height);
+  const sx=sheet.getContext('2d'); if(!alpha){ sx.fillStyle=bg; sx.fillRect(0,0,sheet.width,sheet.height); }
   const tmp=mk(), tx=tmp.getContext('2d');
   for(let i=0;i<count;i++){
     const fi=a+i; const fr=frames[fi]; if(!fr) continue;
     tx.setTransform(1,0,0,1,0,0); tx.clearRect(0,0,W,H);
-    camDraw(tx,fr,bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
+    camDraw(tx,fr,alpha?'transparent':bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
     const col=i%cols, row=Math.floor(i/cols);
     sx.drawImage(tmp,col*W,row*H);
   }
   const im=new Image(); im.src=sheet.toDataURL('image/png');
-  sheet.toBlob(blob=>show(im,`Spritesheet exported (${count} frames, ${cols}x${rows}).`,{b:blob,n:'spritesheet-'+(si+1)+'.png'}));
+  sheet.toBlob(blob=>show(im,`Spritesheet exported (${count} frames, ${cols}x${rows}${alpha?', transparent':''}).`,{b:blob,n:'spritesheet-'+(si+1)+(alpha?'-alpha':'')+'.png'}));
 };
 $('exw').onclick=async()=>{if(playing)stop();commit();if(await fastExport([{s:SC[si],a:LO(),b:HI()}],'clip'))return;if(!window.MediaRecorder){flash('This browser cannot record video');return}
 const c=mk(),x=c.getContext('2d'),fps=+$('fps').value||12,m=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
