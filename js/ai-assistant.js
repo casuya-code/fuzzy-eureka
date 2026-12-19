@@ -342,9 +342,12 @@
           }
         })
         });
-      } finally {
+      } catch(e){
         clearTimeout(timeout);
+        if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
+        throw e;
       }
+      clearTimeout(timeout);
       const data = await r.json().catch(()=>({}));
       if(!r.ok){
         if(r.status===401) groqApiKey='';
@@ -388,7 +391,12 @@
         signal:controller.signal,
         body:JSON.stringify({message:promptText,mode:'director_plan'})
       });
-    }finally{clearTimeout(timeout)}
+    } catch(e){
+      clearTimeout(timeout);
+      if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
+      throw e;
+    }
+    clearTimeout(timeout);
     const data=await response.json().catch(()=>({}));
     if(!response.ok){
       if(response.status===401)groqApiKey='';
