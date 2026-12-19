@@ -118,3 +118,24 @@ h4{margin:4px 0 0;font-size:13px;font-weight:600}#tw input,#tw select,#sdl input
 #directorSteps li.complete .director-step-marker{background:#238636;color:#fff}
 .coach-highlight{border-color:#f59e0b!important;box-shadow:0 0 0 2px #f59e0b66,0 0 14px #f59e0b88!important}
 @media(max-width:760px){#directorBtn{top:48px}#directorPanel{top:90px;max-height:calc(100vh - 102px)}}
+
+/* side panel alignment */
+#side label{min-width:0}
+#side input[type=number],#side select{width:100%;min-width:0;box-sizing:border-box}
+#side input[type=color]{width:100%;min-width:0}
+#side .rigRow input[type=color]{width:34px;min-width:34px;flex:0 0 34px}
+#side input[type=text]{width:100%;min-width:0;box-sizing:border-box}
+#side .rigRow{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end}
+#side .rigRow > label,#side .rigRow > div{flex:1 1 92px;min-width:0}
+#side div[style*="flex-wrap:wrap"]{gap:6px !important;align-items:flex-end}
+#side div[style*="flex-wrap:wrap"] > label{flex:1 1 92px;min-width:0}
+#side div[style*="flex-wrap:wrap"] > button{flex:1 1 calc(50% - 6px);min-width:84px}
+#side div[style*="flex-wrap:wrap"] > input[type=file]{flex-basis:100%;width:100%}
+#side #lys button{flex:0 0 auto;min-width:auto}
+#side .poseGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#side .poseGrid button{min-width:0;width:100%}
+#side .propGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#side .propGrid > div{min-width:0}
+#side h4{margin-top:10px}
+#side .sw{max-width:100%}
+#side #directorNotes,#side #directorSuggestions{max-width:100%}
