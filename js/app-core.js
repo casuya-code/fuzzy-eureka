@@ -899,10 +899,23 @@ function loadDirectorPlan(raw,isSample=false){
 $('directorGenerate').onclick=async()=>{
   const promptText=$('directorIdea').value.trim();if(!promptText){$('directorStatus').textContent='Describe a scene idea first.';return}
   const q=promptText.toLowerCase();
-  const looksLikeQuestion = (q.includes('what is')||q.includes('meaning')||q.includes('how do')||q.includes('how to')||q.startsWith('why')||q.endsWith('?')) && q.length < 140 && !q.includes('stickman') && !q.includes('animate') && !q.includes('scene');
+  const looksLikeQuestion = (
+    q.endsWith('?') ||
+    /^(what|why|how|where|when|which|who|can|does|do|is|are|explain|tell me|meaning)\b/.test(q) ||
+    q.includes('what is') || q.includes('meaning of')
+  ) && !/\b(animate|animation|scene|stickman|jump|run|fight|punch|kick|smash|walk|fly|fall|throw)\b/.test(q);
   if(looksLikeQuestion){
     if(q.includes('alpha')) { $('directorStatus').textContent='Alpha means transparent background. Use the Alpha checkbox before Frame PNG / Spritesheet / PNG Seq export to export without the paper/background color.'; return; }
-    $('directorStatus').textContent='AI Director generates scene plans. For questions, use the AI chat button, or type a scene/action idea here.';
+    const aiIn=$('aiIn'), aiSend=$('aiSend'), aiPanel=$('aiPanel'), aiBtn=$('aiBtn');
+    if(aiIn && aiSend){
+      if(aiPanel) aiPanel.classList.add('show');
+      if(aiBtn) aiBtn.setAttribute('aria-expanded','true');
+      aiIn.value = promptText;
+      aiSend.click();
+      $('directorStatus').textContent='That looks like a question - sent to AI chat for an answer.';
+      return;
+    }
+    $('directorStatus').textContent='AI Director generates scene plans. For questions, use the AI chat button.';
     return;
   }
   const button=$('directorGenerate');button.disabled=true;$('directorStatus').textContent='Generating a step-by-step plan...';
@@ -912,7 +925,7 @@ $('directorGenerate').onclick=async()=>{
   }catch(error){
    const msg = String(error.message||'AI unavailable');
    if(/invalid director plan/i.test(msg)){
-     $('directorStatus').textContent='Generation failed: AI did not return a valid plan. Try a clear scene idea (e.g. "stickman jumps and smashes a popup window"). For questions, use the AI chat button.';
+     $('directorStatus').textContent='AI did not return a valid plan. Try a clear scene idea (e.g. "stickman jumps and smashes a popup window"). For questions, use the AI chat button.';
    } else {
      $('directorStatus').textContent=`Generation failed: ${msg}. Nothing was replaced; retry or choose Load Sample Plan.`;
    }
