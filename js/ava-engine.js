@@ -436,6 +436,205 @@ class AvAStickmanRig {
   }
 }
 
+/* 4. AvADirectorCoach: non-destructive guidance overlay and action verification */
+class AvADirectorCoach {
+  constructor() {
+    this.steps = [];
+    this.currentStepIndex = 0;
+    this.enabled = true;
+    this.confirmationUntil = 0;
+    this.confirmationTarget = null;
+  }
+
+  loadPlan(stepsArray) {
+    if (!Array.isArray(stepsArray)) throw new TypeError('Director plan steps must be an array.');
+    stepsArray.forEach((step) => {
+      step.skipped = false;
+      step.completed = false;
+    });
+    this.steps = stepsArray;
+    this.currentStepIndex = 0;
+    this.confirmationUntil = 0;
+    this.confirmationTarget = null;
+  }
+
+  get currentStep() {
+    return this.steps[this.currentStepIndex] || null;
+  }
+
+  skipStep() {
+    const step = this.currentStep;
+    if (!step) return false;
+    step.skipped = true;
+    this.currentStepIndex++;
+    return true;
+  }
+
+  verifyUserAction({ type, x, y, tool, pose, motion, time } = {}) {
+    const step = this.currentStep;
+    if (!step || type !== 'canvas-click') return { matched: false, reason: 'No guided canvas click.' };
+    if (step.requiredTool && tool !== step.requiredTool) return { matched: false, reason: 'Select the required tool.' };
+    if (step.requiredPose && pose !== step.requiredPose) return { matched: false, reason: 'Select the required pose.' };
+    if (step.requiredMotion && motion !== step.requiredMotion) return { matched: false, reason: 'Select the required motion.' };
+    if (!Number.isFinite(time) || Math.abs(time - step.atTime) > 0.25) return { matched: false, reason: 'Move the playhead to the instructed time.' };
+    const target = step.target;
+    const tolerance = Number.isFinite(step.tolerance) ? step.tolerance : 36;
+    if (!target || !Number.isFinite(x) || !Number.isFinite(y) ||
+        Math.hypot(x - target.x, y - target.y) > tolerance) {
+      return { matched: false, reason: 'Click closer to the target.' };
+    }
+    this.confirmationTarget = { x: target.x, y: target.y };
+    this.confirmationUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 500;
+    step.completed = true;
+    this.currentStepIndex++;
+    return { matched: true, step };
+  }
+
+  _pathPoint(step, t) {
+    const from = step.from || step.target;
+    const to = step.target;
+    const paths = AvAMotionPaths;
+    const motion = step.requiredMotion || 'parabolicArc';
+    const dx = to.x - from.x, dy = to.y - from.y;
+    switch (motion) {
+      case 'dampedBounce': return paths.dampedBounce(t, from.x, from.y, to.x, to.y, 3, 3.2);
+      case 'parabolicArc': return paths.parabolicArc(t, from.x, from.y, to.x, to.y, Math.max(60, Math.abs(dx) * 0.3));
+      case 'anticipationSnap': return paths.anticipationSnap(t, from.x, from.y, to.x, to.y);
+      case 'overshootSettle': return paths.overshootSettle(t, from.x, from.y, to.x, to.y);
+      case 'sCurveWhip': return paths.sCurveWhip(t, from.x, from.y, to.x, to.y);
+      case 'zigZagRicochet': {
+        const top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y);
+        const point = paths.zigZagRicochet(t, from.x, to.x, top, bottom, 3);
+        return { ...point, y: from.y < to.y ? top + bottom - point.y : point.y };
+      }
+      case 'spiralVortex': {
+        const angle = Math.atan2(dy, dx);
+        const point = paths.spiralVortex(t, 0, 0, Math.hypot(dx, dy), 0, 3);
+        return { x: to.x + point.x * Math.cos(angle) - point.y * Math.sin(angle),
+          y: to.y + point.x * Math.sin(angle) + point.y * Math.cos(angle), isImpactVertex: point.isImpactVertex };
+      }
+      case 'figureEightLoop': return paths.figureEightLoop(t, to.x, to.y, Math.max(80, Math.abs(dx) * 0.7), Math.max(60, Math.abs(dy) * 0.7));
+      case 'jitterVibration': return paths.jitterVibration(t, from.x, from.y, to.x, to.y);
+      default: return paths.parabolicArc(t, from.x, from.y, to.x, to.y, Math.max(60, Math.abs(dx) * 0.3));
+    }
+  }
+
+  _drawGhostPose(ctx, x, y, preset) {
+    const s = 0.72;
+    const pose = preset || 'neutral';
+    const joints = {
+      hip: { x, y }, torso: { x, y: y - 28 * s }, neck: { x, y: y - 52 * s },
+      head: { x, y: y - 72 * s }, lElbow: { x: x - 22 * s, y: y - 34 * s },
+      lHand: { x: x - 28 * s, y: y - 10 * s }, rElbow: { x: x + 22 * s, y: y - 34 * s },
+      rHand: { x: x + 28 * s, y: y - 10 * s }, lKnee: { x: x - 15 * s, y: y + 28 * s },
+      lFoot: { x: x - 18 * s, y: y + 56 * s }, rKnee: { x: x + 15 * s, y: y + 28 * s },
+      rFoot: { x: x + 18 * s, y: y + 56 * s }
+    };
+    if (pose === 'tuckedFlip') {
+      joints.torso.y = y - 15 * s; joints.neck.y = y + 3 * s; joints.head.y = y + 20 * s;
+      joints.lHand = { x: x - 12 * s, y: y - 12 * s }; joints.rHand = { x: x + 12 * s, y: y - 12 * s };
+      joints.lFoot = { x: x - 14 * s, y: y + 12 * s }; joints.rFoot = { x: x + 14 * s, y: y + 12 * s };
+      joints.lElbow = { x: x - 15 * s, y: y - 22 * s }; joints.rElbow = { x: x + 15 * s, y: y - 22 * s };
+      joints.lKnee = { x: x - 10 * s, y: y + 2 * s }; joints.rKnee = { x: x + 10 * s, y: y + 2 * s };
+    } else if (pose === 'flyingKick') {
+      joints.torso.x -= 8 * s; joints.neck.x -= 12 * s; joints.head.x -= 14 * s;
+      joints.rKnee = { x: x + 32 * s, y: y + 4 * s }; joints.rFoot = { x: x + 68 * s, y: y - 2 * s };
+      joints.lHand = { x: x - 45 * s, y: y - 38 * s }; joints.rHand = { x: x + 30 * s, y: y - 34 * s };
+    } else if (pose === 'landingCrouch') {
+      joints.torso.y = y - 18 * s; joints.neck.y = y - 33 * s; joints.head.y = y - 49 * s;
+      joints.lKnee = { x: x - 20 * s, y: y + 20 * s }; joints.rKnee = { x: x + 20 * s, y: y + 20 * s };
+      joints.lFoot.y = y + 40 * s; joints.rFoot.y = y + 40 * s;
+    } else if (pose === 'hoverGuard') {
+      joints.lHand = { x: x - 18 * s, y: y - 52 * s }; joints.rHand = { x: x + 26 * s, y: y - 44 * s };
+      joints.lElbow = { x: x - 26 * s, y: y - 36 * s }; joints.rElbow = { x: x + 26 * s, y: y - 30 * s };
+      joints.lFoot.y -= 9 * s; joints.rFoot.y -= 9 * s;
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.strokeStyle = '#d8e6f3';
+    ctx.fillStyle = '#d8e6f3';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const segments = [['hip', 'torso'], ['torso', 'neck'], ['neck', 'lElbow'], ['lElbow', 'lHand'],
+      ['neck', 'rElbow'], ['rElbow', 'rHand'], ['hip', 'lKnee'], ['lKnee', 'lFoot'],
+      ['hip', 'rKnee'], ['rKnee', 'rFoot']];
+    for (const [a, b] of segments) {
+      ctx.beginPath(); ctx.moveTo(joints[a].x, joints[a].y); ctx.lineTo(joints[b].x, joints[b].y); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(joints.head.x, joints.head.y, 9 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  renderGuideOverlay(ctx) {
+    if (!this.enabled || !ctx) return;
+    if (!this.currentStep) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now < this.confirmationUntil && this.confirmationTarget) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (this.confirmationUntil - now) / 500);
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(this.confirmationTarget.x, this.confirmationTarget.y, 24 + (500 - (this.confirmationUntil - now)) * 0.08, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+    const step = this.currentStep;
+    const target = step.target;
+    if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const pulse = 0.5 + 0.5 * Math.sin(now / 220);
+    ctx.save();
+    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    const first = this._pathPoint(step, 0);
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i <= 48; i++) {
+      const point = this._pathPoint(step, i / 48);
+      ctx.lineTo(point.x, point.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    this._drawGhostPose(ctx, target.x, target.y, step.requiredPose);
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = '#ff4d5a';
+    ctx.lineWidth = 2;
+    const radius = 15 + pulse * 8;
+    ctx.beginPath(); ctx.arc(target.x, target.y, radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(target.x - 26, target.y); ctx.lineTo(target.x - 10, target.y);
+    ctx.moveTo(target.x + 10, target.y); ctx.lineTo(target.x + 26, target.y);
+    ctx.moveTo(target.x, target.y - 26); ctx.lineTo(target.x, target.y - 10);
+    ctx.moveTo(target.x, target.y + 10); ctx.lineTo(target.x, target.y + 26);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    const label = `STEP ${this.currentStepIndex + 1}: ${step.shortHint || step.instruction || 'Place target'}`;
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    const labelWidth = Math.min(ctx.canvas.width - 16, ctx.measureText(label).width + 20);
+    const labelX = Math.max(8, Math.min(ctx.canvas.width - labelWidth - 8, target.x - labelWidth / 2));
+    const labelY = Math.max(24, target.y - radius - 18);
+    ctx.fillStyle = 'rgba(20, 25, 32, 0.9)';
+    ctx.fillRect(labelX, labelY - 16, labelWidth, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, labelX + 10, labelY);
+    ctx.restore();
+    if (now < this.confirmationUntil && this.confirmationTarget) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (this.confirmationUntil - now) / 500);
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(this.confirmationTarget.x, this.confirmationTarget.y, 24 + (500 - (this.confirmationUntil - now)) * 0.08, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
 /* 4. Runner: wires the paths, rig and FX together on a canvas */
 function startAvAFullEngine(canvas, initialPreset = 'zigZagRicochet') {
   const ctx = canvas.getContext('2d');
@@ -519,6 +718,6 @@ function startAvAFullEngine(canvas, initialPreset = 'zigZagRicochet') {
   };
 }
 
-const AvAEngine = { AvAMotionPaths, AvAImpactFX, AvAStickmanRig, startAvAFullEngine };
+const AvAEngine = { AvAMotionPaths, AvAImpactFX, AvAStickmanRig, AvADirectorCoach, startAvAFullEngine };
 if (typeof module !== 'undefined' && module.exports) module.exports = AvAEngine;
-if (typeof window !== 'undefined') { window.AvAEngine = AvAEngine; window.AvAMotionPaths = AvAEngine.AvAMotionPaths; }
+if (typeof window !== 'undefined') { window.AvAEngine = AvAEngine; window.AvAMotionPaths = AvAEngine.AvAMotionPaths; window.AvADirectorCoach = AvAEngine.AvADirectorCoach; }

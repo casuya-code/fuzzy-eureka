@@ -1,4 +1,7 @@
 let W=960,H=540;const cv=document.getElementById('cv'),cx=cv.getContext('2d'),$=id=>document.getElementById(id);
+const directorCoach=window.AvADirectorCoach?new window.AvADirectorCoach():null;
+window._avaDirectorCoach=directorCoach;
+let directorTool='',directorPose='',directorMotion='';
 const mk=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c};
 let LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}],frames=[],cur={f:0,l:1},tool='brush',color='#16202b',size=6,smooth=.4,playing=false,bg='#ffffff',hist=[],redo=[],timer=0;
 const defRig=(sc=1)=>{const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18*sc;return{stroke:'#16202b',width:6,head:'solid',scale:sc,j:{head:{x:cx,y:cy-s*1.55},neck:{x:cx,y:cy-s*1.05},spineCtrl:{x:cx,y:cy-s*0.55},hip:{x:cx,y:cy-s*0.1},lSh:{x:cx-s*0.35,y:cy-s*0.95},rSh:{x:cx+s*0.35,y:cy-s*0.95},lEl:{x:cx-s*0.75,y:cy-s*0.45},rEl:{x:cx+s*0.75,y:cy-s*0.45},lHa:{x:cx-s*0.95,y:cy+s*0.05},rHa:{x:cx+s*0.95,y:cy+s*0.05},lKn:{x:cx-s*0.25,y:cy+s*0.65},rKn:{x:cx+s*0.25,y:cy+s*0.65},lFo:{x:cx-s*0.35,y:cy+s*1.35},rFo:{x:cx+s*0.35,y:cy+s*1.35}},prop:null}};
@@ -167,12 +170,19 @@ if(drw&&drw.beam&&drw.s&&drw.e){
   cx.beginPath();cx.moveTo(drw.s.x,drw.s.y);cx.lineTo(drw.e.x,drw.e.y);cx.stroke();cx.restore();
 }
 renderAvaFx(cx);
+if(!playing&&!busy&&directorCoach){
+  directorCoach.renderGuideOverlay(cx);
+  if(directorCoach.enabled&&(directorCoach.currentStep||directorCoach.confirmationUntil>performance.now())&&!window._avaCoachRaf){
+    window._avaCoachRaf=1;
+    requestAnimationFrame(()=>{window._avaCoachRaf=0;if(!playing&&!busy&&directorCoach.enabled&&(directorCoach.currentStep||directorCoach.confirmationUntil>performance.now()))render(0)});
+  }
+}
 }
 function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x)}
 function buildTL(){camUI();const t=$('tl');t.innerHTML='';frames.forEach((f,i)=>{const d=document.createElement('div');d.className='fr'+(i==cur.f?' cur':'');const c=document.createElement('canvas');c.width=W>=H?112:Math.round(63*W/H);c.height=W>=H?Math.round(112*H/W):63;d.append(c,`${i+1}${f.h>1?' ×'+f.h:''}${CAM.some(k=>k.f==i)?' ◉':''}${FX.some(c=>c.f==i)?' ♪':''}`);d.onclick=()=>{if(playing)stop();cur.f=i;sync()};t.append(d);thumb(i)});
 $('info').textContent=`Frame ${cur.f+1}/${frames.length} · ${(frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12)).toFixed(1)}s`;
 const sc=$('scrub'); if(sc){ sc.max=frames.length; sc.value=cur.f+1; }
-const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'})}
+const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()}
 function buildLY(){const L=$('lys');L.innerHTML='';[...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l?' cur':'');
 const e=document.createElement('button');e.textContent=m.v?'\u25cf':'\u25cb';e.title='Show or hide';e.onclick=ev=>{ev.stopPropagation();m.v=!m.v;buildLY();render();frames.forEach((_,k)=>thumb(k))};
 const n=document.createElement('input');n.type='text';n.value=m.n;n.oninput=()=>m.n=n.value;n.onfocus=()=>{cur.l=i;[...L.children].forEach(c=>c.classList.remove('cur'));d.classList.add('cur');syncRigUI()};
@@ -477,6 +487,23 @@ $('undo').onclick=undo;$('redo').onclick=redoF;
 const pt=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};
 let drw=null;
 cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();if(!LM[cur.l].v){flash('Layer is hidden');return}cv.setPointerCapture(e.pointerId);const p=pt(e);
+  let coachResult=null;
+  if(directorCoach&&directorCoach.currentStep){
+    coachResult=directorCoach.verifyUserAction({type:'canvas-click',x:p.x,y:p.y,tool:directorTool,pose:directorPose,motion:directorMotion,time:tOf(cur.f)});
+    if(coachResult.matched){
+      renderDirectorChecklist();flash(`Director step ${coachResult.step.step} complete`);
+      if(coachResult.step.requiredTool==='addStickman'&&isRig(cur.l)){
+        const pose=rigCopy(getEditPose()),old=rigPoseFor(cur.f,cur.l)||LM[cur.l].rig;
+        hist.push({f:cur.f,l:cur.l,rig:rigCopy(old)});if(hist.length>30)hist.shift();redo=[];
+        const dx=p.x-pose.j.hip.x,dy=p.y-pose.j.hip.y;
+        for(const key in pose.j){pose.j[key].x+=dx;pose.j[key].y+=dy}
+        setRigPose(cur.f,cur.l,pose);LM[cur.l].rig=rigCopy(pose);sync1();return;
+      }
+      if(coachResult.step.requiredTool==='addWindow'||coachResult.step.requiredTool==='addImpact'){render(0);return}
+    }else if(directorTool||directorPose||directorMotion){
+      $('directorStatus').textContent=coachResult.reason;
+    }
+  }
   // Rig layer interaction
   if(isRig(cur.l)){
     const pose=getEditPose(); const hit=rigHit(pose,p);
@@ -704,10 +731,15 @@ $('rgDup').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); con
 
 /* Pose presets */
 let POSES=[
-  {n:'Idle',d:null},{n:'Guard',d:null},{n:'Wind-Up',d:null},{n:'Punch',d:null},{n:'Flying Kick',d:null},{n:'Knockback',d:null}
+  {n:'Idle',d:null},{n:'Guard',d:null},{n:'Wind-Up',d:null},{n:'Punch',d:null},{n:'Flying Kick',d:null},{n:'Knockback',d:null},
+  {n:'Neutral',d:null},{n:'Tucked Flip',d:null},{n:'Landing Crouch',d:null},{n:'Hover Guard',d:null}
 ];
 function makePose(name){ // built-in poses relative to canvas
   const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18; const b=defRig(1); const J=b.j;
+  if(name==='Neutral'){return b}
+  if(name==='Tucked Flip'){J.spineCtrl.x=cx+s*.08;J.spineCtrl.y=cy-s*.25;J.head.x=cx+s*.15;J.head.y=cy+s*.05;J.lEl.x=cx-s*.18;J.lEl.y=cy-s*.35;J.rEl.x=cx+s*.18;J.rEl.y=cy-s*.35;J.lHa.x=cx-s*.1;J.lHa.y=cy-s*.15;J.rHa.x=cx+s*.1;J.rHa.y=cy-s*.15;J.lKn.x=cx-s*.12;J.lKn.y=cy+s*.1;J.rKn.x=cx+s*.12;J.rKn.y=cy+s*.1;J.lFo.x=cx-s*.2;J.lFo.y=cy-s*.05;J.rFo.x=cx+s*.2;J.rFo.y=cy-s*.05}
+  if(name==='Landing Crouch'){J.hip.y=cy+s*.2;J.spineCtrl.y=cy-s*.15;J.neck.y=cy-s*.35;J.head.y=cy-s*.55;J.lKn.y=cy+s*.7;J.rKn.y=cy+s*.7;J.lFo.y=cy+s*.95;J.rFo.y=cy+s*.95;J.lHa.y=cy+s*.15;J.rHa.y=cy+s*.15}
+  if(name==='Hover Guard'){J.lEl.x=cx-s*.45;J.lEl.y=cy-s*.55;J.lHa.x=cx-s*.15;J.lHa.y=cy-s*.85;J.rEl.x=cx+s*.45;J.rEl.y=cy-s*.55;J.rHa.x=cx+s*.15;J.rHa.y=cy-s*.85;J.lFo.y-=s*.15;J.rFo.y-=s*.15}
   if(name==='Guard'){J.lEl.x=cx-s*0.45;J.lEl.y=cy-s*0.55;J.lHa.x=cx-s*0.15;J.lHa.y=cy-s*0.85;J.rEl.x=cx+s*0.45;J.rEl.y=cy-s*0.55;J.rHa.x=cx+s*0.15;J.rHa.y=cy-s*0.85;}
   if(name==='Wind-Up'){J.rEl.x=cx-s*0.2;J.rEl.y=cy-s*0.6;J.rHa.x=cx-s*0.5;J.rHa.y=cy-s*0.4;J.lEl.x=cx-s*0.6;J.lEl.y=cy-s*0.3;J.lHa.x=cx-s*0.9;J.lHa.y=cy-s*0.1;J.head.x=cx-s*0.1;J.neck.x=cx-s*0.05;}
   if(name==='Punch'){J.rEl.x=cx+s*0.7;J.rEl.y=cy-s*0.75;J.rHa.x=cx+s*1.35;J.rHa.y=cy-s*0.8;J.lEl.x=cx-s*0.2;J.lEl.y=cy-s*0.45;J.lHa.x=cx-s*0.1;J.lHa.y=cy-s*0.15;J.lFo.x=cx-s*0.55;J.rFo.x=cx+s*0.15;}
@@ -715,13 +747,120 @@ function makePose(name){ // built-in poses relative to canvas
   if(name==='Knockback'){for(const k in J){J[k].x-=s*0.4;J[k].y-=s*0.05}J.head.x-=s*0.2;J.neck.x-=s*0.1;J.rHa.x=cx+s*0.2;J.rHa.y=cy-s*0.3;J.lHa.x=cx-s*0.1;J.lHa.y=cy-s*0.2;J.rFo.x=cx+s*0.3;}
   return b;
 }
-function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();pose.stroke=curp.stroke;pose.width=curp.width;pose.head=curp.head; // keep style
+function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();pose.stroke=curp.stroke;pose.width=curp.width;pose.head=curp.head; // keep style
   // scale/translate pose to current hip position
   const dx=curp.j.hip.x-pose.j.hip.x, dy=curp.j.hip.y-pose.j.hip.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy}
-  commitRigPose(pose);};g.appendChild(b);});}
+  commitRigPose(pose);};g.appendChild(b);});updateCoachHighlights()}
 $('psvPose').onclick=()=>{if(!isRig(cur.l))return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; POSES.push({n:n.slice(0,24),d:rigCopy(getEditPose())});renderPoseList();save();};
 $('pdlPose').onclick=()=>{if(!POSES.length)return;const n=prompt('Delete pose name (exact):'); const i=POSES.findIndex(p=>p.n===n); if(i<0)return flash('Pose not found'); POSES.splice(i,1);renderPoseList();save();};
 renderPoseList();
+
+const directorMotionNames=['dampedBounce','parabolicArc','anticipationSnap','overshootSettle','sCurveWhip','zigZagRicochet','spiralVortex','figureEightLoop','jitterVibration'];
+const directorToolNames=['addStickman','addWindow','addToolbarProp','selectMove','addImpact'];
+const directorPoseNames=['neutral','tuckedFlip','flyingKick','landingCrouch','hoverGuard'];
+function clampStagePoint(point){
+  if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))throw new Error('Every director step needs finite coordinates.');
+  return{x:Math.max(60,Math.min(W-60,point.x)),y:Math.max(60,Math.min(H-60,point.y))};
+}
+function sanitizeDirectorPlan(raw){
+  if(!raw||!Array.isArray(raw.steps)||raw.steps.length<4||raw.steps.length>8)throw new Error('The plan must contain 4 to 8 steps.');
+  const steps=raw.steps.map((step,index)=>{
+   if(!step||!Number.isFinite(step.atTime)||step.atTime<0)throw new Error(`Step ${index+1} has an invalid timestamp.`);
+   if(!directorToolNames.includes(step.requiredTool))throw new Error(`Step ${index+1} has an unsupported tool.`);
+   if(!directorMotionNames.includes(step.requiredMotion))throw new Error(`Step ${index+1} has an unsupported motion.`);
+   if(!directorPoseNames.includes(step.requiredPose))throw new Error(`Step ${index+1} has an unsupported pose.`);
+   const target=clampStagePoint(step.target);
+   const from=clampStagePoint(step.from||target);
+   let directions=String(step.instruction||`At ${step.atTime}s, select the required controls and click (${Math.round(target.x)}, ${Math.round(target.y)}).`);
+   const coordinateMatches=[...directions.matchAll(/\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)/g)];
+   const lastCoordinate=coordinateMatches[coordinateMatches.length-1];
+   if(lastCoordinate)directions=directions.slice(0,lastCoordinate.index)+`(${Math.round(target.x)}, ${Math.round(target.y)})`+directions.slice(lastCoordinate.index+lastCoordinate[0].length);
+   const completeDirections=`${directions} Motion: ${step.requiredMotion}; pose: ${step.requiredPose}; tool: ${step.requiredTool}; click (${Math.round(target.x)}, ${Math.round(target.y)}) at ${step.atTime}s.`;
+   return{step:index+1,instruction:completeDirections.slice(0,700),
+     shortHint:String(step.shortHint||`Place target (${step.atTime}s)`).slice(0,80),atTime:step.atTime,requiredTool:step.requiredTool,
+     requiredMotion:step.requiredMotion,requiredPose:step.requiredPose,from,target,
+     tolerance:Number.isFinite(step.tolerance)?Math.max(0,Math.min(150,step.tolerance)):36};
+  });
+  return{title:String(raw.title||'Director Plan').slice(0,100),steps};
+}
+const sampleDirectorPlan={title:'Toolbar Heist & Window Smash',steps:[
+  {instruction:'At 0.0s, choose +Rig and place the hero at (180, 420).',shortHint:'Place Stickman (0.0s)',atTime:0,requiredTool:'addStickman',requiredMotion:'parabolicArc',requiredPose:'hoverGuard',from:{x:180,y:420},target:{x:180,y:420},tolerance:40},
+  {instruction:'At 0.0s, choose Desktop window and click the target at (620, 260).',shortHint:'Place UI Window (0.0s)',atTime:0,requiredTool:'addWindow',requiredMotion:'overshootSettle',requiredPose:'neutral',from:{x:620,y:260},target:{x:620,y:260},tolerance:40},
+  {instruction:'Scrub to 1.0s, select Parabolic arc and Tucked Flip, then click (380, 160).',shortHint:'Jump Flip Peak (1.0s)',atTime:1,requiredTool:'selectMove',requiredMotion:'parabolicArc',requiredPose:'tuckedFlip',from:{x:180,y:420},target:{x:380,y:160},tolerance:36},
+  {instruction:'Scrub to 1.7s, select Impact shake, Anticipation snap and Flying Kick, then click (620, 260).',shortHint:'Flying Kick Smash (1.7s)',atTime:1.7,requiredTool:'addImpact',requiredMotion:'anticipationSnap',requiredPose:'flyingKick',from:{x:380,y:160},target:{x:620,y:260},tolerance:36}
+]};
+function updateCoachHighlights(){
+  document.querySelectorAll('.coach-highlight').forEach(el=>el.classList.remove('coach-highlight'));
+  const step=directorCoach&&directorCoach.currentStep;if(!step)return;
+  const toolButton={addStickman:$('lr'),addWindow:$('bgDesk'),addToolbarProp:$('stB'),selectMove:document.querySelector('.tb[data-t="move"]'),addImpact:$('shake')}[step.requiredTool];
+  if(toolButton)toolButton.classList.add('coach-highlight');
+  if(step.requiredMotion)$('mpPath').classList.add('coach-highlight');
+  const poseButton=document.querySelector(`#poses [data-coach-pose="${step.requiredPose}"]`);
+  if(poseButton)poseButton.classList.add('coach-highlight');
+  const lastFrameTime=tOf(Math.max(0,frames.length-1));
+  if(step.atTime>lastFrameTime)$('fa').classList.add('coach-highlight');
+}
+function renderDirectorChecklist(){
+  const list=$('directorSteps');if(!list||!directorCoach)return;
+  list.replaceChildren();
+  directorCoach.steps.forEach((step,index)=>{
+   const item=document.createElement('li');
+   item.className=index===directorCoach.currentStepIndex?'active':step.skipped?'skipped':step.completed?'complete':'';
+   const marker=document.createElement('span');marker.className='director-step-marker';
+   marker.textContent=step.skipped?'–':step.completed?'✓':String(index+1);
+   const text=document.createElement('span');text.textContent=step.instruction;
+   item.append(marker,text);list.append(item);
+  });
+  $('directorTitle').textContent=window._avaDirectorPlanTitle||'AI Director';
+  if(directorCoach.currentStep){
+    const lastFrameTime=tOf(Math.max(0,frames.length-1));
+    $('directorStatus').textContent=directorCoach.currentStep.atTime>lastFrameTime
+      ?`Step ${directorCoach.currentStepIndex+1} of ${directorCoach.steps.length} · Add frames to reach ${directorCoach.currentStep.atTime}s.`
+      :`Step ${directorCoach.currentStepIndex+1} of ${directorCoach.steps.length}`;
+  }else $('directorStatus').textContent='Plan complete';
+  updateCoachHighlights();
+}
+function ensureDirectorPosePresets(){
+  for(const name of ['Neutral','Tucked Flip','Flying Kick','Landing Crouch','Hover Guard']){
+    if(!POSES.some(pose=>pose.n===name))POSES.push({n:name,d:null});
+  }
+}
+function loadDirectorPlan(raw,isSample=false){
+  if(!directorCoach)return;
+  const plan=sanitizeDirectorPlan(raw);
+  ensureDirectorPosePresets();renderPoseList();
+  directorCoach.loadPlan(plan.steps);window._avaDirectorPlanTitle=plan.title;directorCoach.enabled=true;
+  $('directorOverlayToggle').textContent='Hide Guide Overlay';
+  $('directorStatus').textContent=isSample?'Offline sample plan loaded.':'Plan ready.';
+  renderDirectorChecklist();render(0);
+}
+$('directorGenerate').onclick=async()=>{
+  const promptText=$('directorIdea').value.trim();if(!promptText){$('directorStatus').textContent='Describe a scene idea first.';return}
+  const button=$('directorGenerate');button.disabled=true;$('directorStatus').textContent='Generating a step-by-step plan…';
+  try{
+   if(typeof window.generateDirectorPlan!=='function')throw new Error('Online director service is unavailable.');
+   loadDirectorPlan(await window.generateDirectorPlan(promptText));
+  }catch(error){
+   loadDirectorPlan(sampleDirectorPlan,true);
+   $('directorStatus').textContent=`Offline sample loaded (${error.message||'AI unavailable'}).`;
+  }finally{button.disabled=false}
+};
+$('directorSkip').onclick=()=>{if(directorCoach&&directorCoach.skipStep()){renderDirectorChecklist();render(0)}};
+$('directorOverlayToggle').onclick=()=>{
+  if(!directorCoach)return;directorCoach.enabled=!directorCoach.enabled;
+  $('directorOverlayToggle').textContent=directorCoach.enabled?'Hide Guide Overlay':'Show Guide Overlay';render(0);
+};
+$('directorBtn').onclick=()=>{$('directorPanel').classList.toggle('show');const open=$('directorPanel').classList.contains('show');$('directorBtn').setAttribute('aria-expanded',String(open));if(open)$('directorIdea').focus()};
+$('directorClose').onclick=()=>{$('directorPanel').classList.remove('show');$('directorBtn').setAttribute('aria-expanded','false');$('directorBtn').focus()};
+document.querySelector('.tb[data-t="move"]').addEventListener('click',()=>{directorTool='selectMove';updateCoachHighlights()});
+$('lr').addEventListener('click',()=>{directorTool='addStickman';updateCoachHighlights()});
+$('bgDesk').addEventListener('click',()=>{directorTool='addWindow';updateCoachHighlights()});
+$('stB').addEventListener('click',()=>{directorTool='addToolbarProp';updateCoachHighlights()});
+$('uiprops').addEventListener('click',()=>{directorTool='addToolbarProp';updateCoachHighlights()});
+[$('debris'),$('shake'),$('flashBtn')].forEach(button=>button.addEventListener('click',()=>{directorTool='addImpact';updateCoachHighlights()}));
+const directorMotionMap={arc:'parabolicArc',bounce:'dampedBounce',dash:'anticipationSnap',settle:'overshootSettle',whip:'sCurveWhip',ricochet:'zigZagRicochet',orbit:'spiralVortex',figure8:'figureEightLoop',jitter:'jitterVibration'};
+$('mpPath').addEventListener('change',()=>{directorMotion=directorMotionMap[$('mpPath').value]||'';updateCoachHighlights()});
+$('mpApply').addEventListener('click',()=>{directorMotion=directorMotionMap[$('mpPath').value]||'';updateCoachHighlights()});
 
 /* Glow UI */
 $('glowI').oninput=e=>{if(!isRig(cur.l)) { /* allow any layer */ } const m=LM[cur.l]; m.glow=+e.target.value||0; render(); frames.forEach((_,k)=>thumb(k)); save();};
@@ -867,7 +1006,7 @@ const swapL=d=>{const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;[LM[a],LM[b]]=[L
 $('lu').onclick=()=>swapL(1);$('lo').onclick=()=>swapL(-1);
 /* playback */
 function stop(){playing=false;clearTimeout(timer);adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();$('pl').textContent='Play';$('pl').classList.add('on');sync()}
-function tick(){if(!playing)return;const f=frames[cur.f];const rp=f&&f.rig&&f.rig[cur.l];const pp=rp&&rp.prop;if(pp&&pp.released){if(!pp.init){pp.pos=pp.pos||{x:0,y:0};pp.v=pp.v||{x:0,y:0};pp.rotSpin=pp.rotSpin||0;pp.t=pp.t||0;pp.init=true;}pp.t=(pp.t||0)+1; const mp=window.AvAMotionPaths; if(mp && pp.arc){ const tt=Math.min(1, pp.t/24); const arc=mp.parabolicArc(tt, pp.arc.x0, pp.arc.y0, pp.arc.x1, pp.arc.y1, pp.arc.h); pp.pos.x=arc.x; pp.pos.y=arc.y; pp.rotSpin=(pp.rotSpin||0)+(pp.spin||0); } else { pp.pos.x+=(pp.v.x||0); pp.pos.y+=(pp.v.y||0); pp.v.y+=(pp.gravity||0.6); pp.rotSpin+=(pp.spin||0)*Math.PI/180; } }camDraw(cx,f,bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES);document.querySelectorAll('.fr').forEach((d,i)=>d.classList.toggle('cur',i==cur.f));
+function tick(){if(!playing)return;const f=frames[cur.f];const rp=f&&f.rig&&f.rig[cur.l];const pp=rp&&rp.prop;if(pp&&pp.released){if(!pp.init){pp.pos=pp.pos||{x:0,y:0};pp.v=pp.v||{x:0,y:0};pp.rotSpin=pp.rotSpin||0;pp.t=pp.t||0;pp.init=true;}pp.t=(pp.t||0)+1; const mp=window.AvAMotionPaths; if(mp && pp.arc){ const tt=Math.min(1, pp.t/24); const arc=mp.parabolicArc(tt, pp.arc.x0, pp.arc.y0, pp.arc.x1, pp.arc.y1, pp.arc.h); pp.pos.x=arc.x; pp.pos.y=arc.y; pp.rotSpin=(pp.rotSpin||0)+(pp.spin||0); } else { pp.pos.x+=(pp.v.x||0); pp.pos.y+=(pp.v.y||0); pp.v.y+=(pp.gravity||0.6); pp.rotSpin+=(pp.spin||0)*Math.PI/180; } }camDraw(cx,f,bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES);if(directorCoach)directorCoach.renderGuideOverlay(cx);document.querySelectorAll('.fr').forEach((d,i)=>d.classList.toggle('cur',i==cur.f));
 timer=setTimeout(()=>{if(cur.f>=HI()){if(!$('lp').checked)return stop();cur.f=LO();playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX)}else cur.f++;tick()},f.h*1000/(+$('fps').value||12))}
 $('pl').onclick=async()=>{if(busy)return;if(playing)return stop();if(FX.some(c=>c.b))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';if(cur.f<LO()||cur.f>HI())cur.f=LO();playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX);tick()};
 /* export */

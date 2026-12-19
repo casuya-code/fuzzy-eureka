@@ -92,6 +92,17 @@ RESPONSE STYLE
 - Include QA warnings/fixes when relevant.
 `;
 
+const DIRECTOR_SYSTEM_PROMPT = `You are an Animator vs. Animation choreography director coaching a user inside a 960x540 2D animation studio. The user will paste a scene idea. Do NOT write code or prose. Output ONLY valid JSON containing a title and a steps array of 4 to 8 sequential actions that guide the user to build the scene themselves.
+
+Rules:
+- Stage dimensions are width: 960, height: 540. Keep all x in [80, 880] and y in [80, 460].
+- Allowed requiredTool: addStickman, addWindow, addToolbarProp, selectMove, addImpact.
+- Allowed requiredMotion: dampedBounce, parabolicArc, anticipationSnap, overshootSettle, sCurveWhip, zigZagRicochet, spiralVortex, figureEightLoop, jitterVibration.
+- Allowed requiredPose: neutral, tuckedFlip, flyingKick, landingCrouch, hoverGuard.
+- Every step must include step, instruction, shortHint, exact numeric atTime in seconds, requiredTool, requiredMotion, requiredPose, starting point from {x,y}, target {x,y}, and tolerance in pixels.
+- Output JSON only, in the form {"title":"...","steps":[...]}.
+`;
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -115,14 +126,15 @@ export default async function handler(req, res) {
       return;
     }
     const message = rawMessage.slice(0, 8000);
-    const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
+    const directorMode = body.mode === 'director_plan';
+    const history = directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-12) : []);
     if (!message.trim()) {
       res.status(400).json({ error: 'Missing message' });
       return;
     }
     const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
     const messages = [
-      { role: 'system', content: PROJECT_KNOWLEDGE },
+      { role: 'system', content: directorMode ? DIRECTOR_SYSTEM_PROMPT : PROJECT_KNOWLEDGE },
       ...history
         .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
         .map(m => ({ role: m.role, content: m.content.slice(0, 4000) })),
@@ -143,7 +155,7 @@ export default async function handler(req, res) {
         model,
         messages,
         temperature: 0.2,
-        max_tokens: 900
+        max_tokens: directorMode ? 1800 : 900
       }),
       signal: controller.signal
       });
@@ -159,6 +171,16 @@ export default async function handler(req, res) {
     }
 
     const content = data?.choices?.[0]?.message?.content?.trim() || 'No response.';
+    if (directorMode) {
+      try {
+        const plan = JSON.parse(content);
+        if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps)) throw new Error('Invalid plan shape.');
+        res.status(200).json({ plan, model });
+      } catch (_) {
+        res.status(502).json({ error: 'AI returned an invalid director plan. Please try again.' });
+      }
+      return;
+    }
     let reply = content;
     let actions = [];
     try {
