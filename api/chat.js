@@ -132,7 +132,8 @@ export default async function handler(req, res) {
       res.status(400).json({ error: 'Missing message' });
       return;
     }
-    const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+    // Use a model that's widely available on Groq free tier; visitors with their own key may override via GROQ_MODEL env if desired
+    const model = process.env.GROQ_MODEL || 'llama3-70b-8192';
     const messages = [
       { role: 'system', content: directorMode ? DIRECTOR_SYSTEM_PROMPT : PROJECT_KNOWLEDGE },
       ...history
