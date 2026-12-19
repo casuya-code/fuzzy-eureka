@@ -112,9 +112,10 @@ export default async function handler(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   const authorization = req.headers?.authorization || req.headers?.Authorization || '';
-  const apiKey = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
-  if (!apiKey || apiKey.length > 512) {
-    res.status(401).json({ error: 'Enter a valid Groq API key to use online AI.' });
+  const headerKey = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
+  const apiKey = (headerKey && headerKey.length <= 512) ? headerKey : (process.env.GROQ_API_KEY || '').trim();
+  if (!apiKey) {
+    res.status(401).json({ error: 'Missing Groq API key. Set GROQ_API_KEY in Vercel env or enter your key in the AI panel.' });
     return;
   }
 
