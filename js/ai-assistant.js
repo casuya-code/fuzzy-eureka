@@ -305,6 +305,7 @@
     if(t.includes('make it faster')||t.includes('faster fps')){ $('fps').value=Math.min(60,(+$('fps').value||12)+4); sync(); save(); return 'Increased FPS to '+$('fps').value+'.'; }
     if(t.includes('make it slower')||t.includes('slower fps')){ $('fps').value=Math.max(1,(+$('fps').value||12)-4); sync(); save(); return 'Decreased FPS to '+$('fps').value+'.'; }
     if(t.includes('play animation')||t==='play'){ const b=$('pl')||$('play'); if(b && !b.classList.contains('on')) b.click(); return 'Playing animation.'; }
+    if((t.includes('what')||t.includes('meaning')) && t.includes('alpha')){ return 'Alpha means transparent background. Use the Alpha checkbox in the top bar before Frame PNG, Spritesheet, or PNG Seq export to export without the paper/background color.'; }
     if(t.includes('stop animation')||t==='stop'){ if(playing) stop(); return 'Stopped playback.'; }
     if(t.includes('camera shake')||t==='shake'){ $('shake').click(); return 'Added camera shake.'; }
     if(t.includes('impact flash')||t==='flash'){ $('flashBtn').click(); return 'Added impact flash.'; }

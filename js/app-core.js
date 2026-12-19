@@ -898,12 +898,24 @@ function loadDirectorPlan(raw,isSample=false){
 }
 $('directorGenerate').onclick=async()=>{
   const promptText=$('directorIdea').value.trim();if(!promptText){$('directorStatus').textContent='Describe a scene idea first.';return}
-  const button=$('directorGenerate');button.disabled=true;$('directorStatus').textContent='Generating a step-by-step plan…';
+  const q=promptText.toLowerCase();
+  const looksLikeQuestion = (q.includes('what is')||q.includes('meaning')||q.includes('how do')||q.includes('how to')||q.startsWith('why')||q.endsWith('?')) && q.length < 140 && !q.includes('stickman') && !q.includes('animate') && !q.includes('scene');
+  if(looksLikeQuestion){
+    if(q.includes('alpha')) { $('directorStatus').textContent='Alpha means transparent background. Use the Alpha checkbox before Frame PNG / Spritesheet / PNG Seq export to export without the paper/background color.'; return; }
+    $('directorStatus').textContent='AI Director generates scene plans. For questions, use the AI chat button, or type a scene/action idea here.';
+    return;
+  }
+  const button=$('directorGenerate');button.disabled=true;$('directorStatus').textContent='Generating a step-by-step plan...';
   try{
    if(typeof window.generateDirectorPlan!=='function')throw new Error('Online director service is unavailable.');
    loadDirectorPlan(await window.generateDirectorPlan(promptText));
   }catch(error){
-   $('directorStatus').textContent=`Generation failed: ${error.message||'AI unavailable'}. Nothing was replaced; retry or choose Load Sample Plan.`;
+   const msg = String(error.message||'AI unavailable');
+   if(/invalid director plan/i.test(msg)){
+     $('directorStatus').textContent='Generation failed: AI did not return a valid plan. Try a clear scene idea (e.g. "stickman jumps and smashes a popup window"). For questions, use the AI chat button.';
+   } else {
+     $('directorStatus').textContent=`Generation failed: ${msg}. Nothing was replaced; retry or choose Load Sample Plan.`;
+   }
   }finally{button.disabled=false}
 };
 $('directorSample').onclick=()=>loadDirectorPlan(sampleDirectorPlan,true);
