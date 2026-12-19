@@ -350,8 +350,11 @@
       clearTimeout(timeout);
       const data = await r.json().catch(()=>({}));
       if(!r.ok){
-        if(r.status===401) groqApiKey='';
-        throw new Error(data?.error || ('API error ' + r.status));
+        // Clear the stored key on any Groq error so the user can enter a new one
+        groqApiKey='';
+        const errMsg = data?.error?.message || data?.error || ('API error ' + r.status);
+        // If the error mentions a model being unavailable/decommissioned, include that in the message
+        throw new Error('Online AI error: ' + errMsg);
       }
       let reply = (data && data.reply) ? String(data.reply) : '';
       let actions = Array.isArray(data?.actions) ? data.actions : null;
@@ -399,8 +402,10 @@
     clearTimeout(timeout);
     const data=await response.json().catch(()=>({}));
     if(!response.ok){
-      if(response.status===401)groqApiKey='';
-      throw new Error(data?.error||`API error ${response.status}`);
+      // Clear the stored key on any Groq error so the user can enter a new one
+      groqApiKey='';
+      const errMsg = data?.error?.message || data?.error || ('API error ' + response.status);
+      throw new Error('Online AI error: ' + errMsg);
     }
     if(!data.plan||!Array.isArray(data.plan.steps))throw new Error('AI returned an invalid director plan.');
     return data.plan;
