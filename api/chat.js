@@ -64,7 +64,8 @@ Supported action types:
 - duplicate_frame {count:1}
 - set_frame {index:1}
 - set_fps {fps:12}
-- preset_animation {name:"wave|punch|kick|jump|walk|bounce", frames:16}
+- preset_animation {name:"wave|punch|kick|jump|walk|bounce|dash|float|orbit|vibrate|ricochet|whip|settle", frames:16}
+- motion_path {path:"arc|bounce|dash|settle|whip|ricochet|orbit|figure8|jitter", frames:16}
 - keyframe_pose
 - interpolate_rig {frames:8}
 - camera_key {x,y,z,angle,easing}
@@ -80,6 +81,7 @@ Rules for actions:
 - Use only supported actions.
 - Prefer preset_animation for rig character animation requests.
 - For "make a stickman punch animation" use create_rig_layer + preset_animation punch (+ optional camera/shake/flash) then play.
+- For "jump" use preset_animation jump (uses parabolic arc path). For dash use dash (anticipation+snap). For bounce use bounce (damped bounce). For float/orbit/vibrate/ricochet/whip/settle use matching preset names. For moving a drawing/layer along a path use motion_path.
 - Keep actions safe and minimal.
 - Still be transparent in reply about limitations.
 
