@@ -319,19 +319,16 @@
     addMsg(s,'user'); input.value='';
     const localAction = tryLocalActionCommand(s);
     if(localAction){ addMsg(localAction,'bot'); addSuggestions(suggestionsFor(s, localAction)); return; }
-    if(!groqApiKey){
-      groqApiKey=(window.prompt('Enter your Groq API key for online AI. The key stays in this tab only and is sent to the app server to contact Groq.')||'').trim();
-      if(!groqApiKey){ addMsg('Online AI cancelled. Built-in local actions remain available.','bot'); return; }
-    }
+    // Try server-configured GROQ_API_KEY first; prompt only if server rejects.
 
     const pending = addMsg('Thinking...','bot');
-    try{
+    const send = async ()=>{
       const controller = new AbortController();
       const timeout = setTimeout(()=>controller.abort(),30000);
       let r;
       try{
         r = await fetch('/api/chat', {
-        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqApiKey},
+        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+(groqApiKey||'')},
         signal:controller.signal,
         body: JSON.stringify({
           message: s,
@@ -349,11 +346,18 @@
       }
       clearTimeout(timeout);
       const data = await r.json().catch(()=>({}));
+      return {r,data};
+    };
+    try{
+      let {r,data} = await send();
+      if(!r.ok && r.status===401 && !groqApiKey){
+        groqApiKey=(window.prompt('Enter your Groq API key for online AI (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
+        if(!groqApiKey){ pending.textContent='Online AI needs a Groq API key. Built-in local actions still work.'; return; }
+        ({r,data} = await send());
+      }
       if(!r.ok){
-        // Clear the stored key on any Groq error so the user can enter a new one
         groqApiKey='';
         const errMsg = data?.error?.message || data?.error || ('API error ' + r.status);
-        // If the error mentions a model being unavailable/decommissioned, include that in the message
         throw new Error('Online AI error: ' + errMsg);
       }
       let reply = (data && data.reply) ? String(data.reply) : '';
@@ -380,29 +384,33 @@
   }
 
   window.generateDirectorPlan = async function(promptText){
-    if(!groqApiKey){
-      groqApiKey=(window.prompt('Enter your Groq API key for the AI Director. The key stays in this tab only and is sent to the app server to contact Groq.')||'').trim();
-      if(!groqApiKey)throw new Error('No AI API key was provided.');
-    }
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),30000);
-    let response;
-    try{
-      response=await fetch('/api/chat',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqApiKey},
-        signal:controller.signal,
-        body:JSON.stringify({message:promptText,mode:'director_plan'})
-      });
-    } catch(e){
+    const send = async ()=>{
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),30000);
+      let response;
+      try{
+        response=await fetch('/api/chat',{
+          method:'POST',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+(groqApiKey||'')},
+          signal:controller.signal,
+          body:JSON.stringify({message:promptText,mode:'director_plan'})
+        });
+      } catch(e){
+        clearTimeout(timeout);
+        if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
+        throw e;
+      }
       clearTimeout(timeout);
-      if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
-      throw e;
+      const data=await response.json().catch(()=>({}));
+      return {response,data};
+    };
+    let {response,data} = await send();
+    if(!response.ok && response.status===401 && !groqApiKey){
+      groqApiKey=(window.prompt('Enter your Groq API key for AI Director (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
+      if(!groqApiKey) throw new Error('No Groq API key provided.');
+      ({response,data} = await send());
     }
-    clearTimeout(timeout);
-    const data=await response.json().catch(()=>({}));
     if(!response.ok){
-      // Clear the stored key on any Groq error so the user can enter a new one
       groqApiKey='';
       const errMsg = data?.error?.message || data?.error || ('API error ' + response.status);
       throw new Error('Online AI error: ' + errMsg);
