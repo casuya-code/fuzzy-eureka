@@ -786,25 +786,44 @@ function clampStagePoint(point){
   return{x:Math.max(60,Math.min(W-60,point.x)),y:Math.max(60,Math.min(H-60,point.y))};
 }
 function sanitizeDirectorPlan(raw){
-  if(!raw||!Array.isArray(raw.steps)||raw.steps.length<4||raw.steps.length>8)throw new Error('The plan must contain 4 to 8 steps.');
+  if(!raw||!Array.isArray(raw.steps)||raw.steps.length<3||raw.steps.length>8)throw new Error('The plan must contain 3 to 8 steps.');
   const steps=raw.steps.map((step,index)=>{
-   if(!step||!Number.isFinite(step.atTime)||step.atTime<0)throw new Error(`Step ${index+1} has an invalid timestamp.`);
-   if(!directorToolNames.includes(step.requiredTool))throw new Error(`Step ${index+1} has an unsupported tool.`);
-   if(!directorMotionNames.includes(step.requiredMotion))throw new Error(`Step ${index+1} has an unsupported motion.`);
-   if(!directorPoseNames.includes(step.requiredPose))throw new Error(`Step ${index+1} has an unsupported pose.`);
-   const target=clampStagePoint(step.target);
+   if(!step||!Number.isFinite(+step.atTime)||+step.atTime<0)throw new Error(`Step ${index+1} has an invalid timestamp.`);
+   const tool=String(step.requiredTool||'');
+   if(!directorToolNames.includes(tool))throw new Error(`Step ${index+1} has an unsupported tool.`);
+   const charTool = (tool==='addStickman'||tool==='selectMove');
+   let motion = step.requiredMotion!=null ? String(step.requiredMotion) : (charTool ? 'overshootSettle' : '');
+   let pose = step.requiredPose!=null ? String(step.requiredPose) : (charTool ? 'neutral' : '');
+   if(charTool){
+     if(!directorMotionNames.includes(motion)) motion='overshootSettle';
+     if(!directorPoseNames.includes(pose)) pose='neutral';
+   } else {
+     if(motion && !directorMotionNames.includes(motion)) motion='';
+     if(pose && !directorPoseNames.includes(pose)) pose='';
+   }
+   const target=clampStagePoint(step.target||{x:W/2,y:H/2});
    const from=clampStagePoint(step.from||target);
-   let directions=String(step.instruction||`At ${step.atTime}s, select the required controls and click (${Math.round(target.x)}, ${Math.round(target.y)}).`);
+   const atTime=+step.atTime;
+   let directions=String(step.instruction||`At ${atTime}s, use ${tool} at (${Math.round(target.x)}, ${Math.round(target.y)}).`);
    const coordinateMatches=[...directions.matchAll(/\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)/g)];
    const lastCoordinate=coordinateMatches[coordinateMatches.length-1];
    if(lastCoordinate)directions=directions.slice(0,lastCoordinate.index)+`(${Math.round(target.x)}, ${Math.round(target.y)})`+directions.slice(lastCoordinate.index+lastCoordinate[0].length);
-   const completeDirections=`${directions} Motion: ${step.requiredMotion}; pose: ${step.requiredPose}; tool: ${step.requiredTool}; click (${Math.round(target.x)}, ${Math.round(target.y)}) at ${step.atTime}s.`;
-   return{step:index+1,instruction:completeDirections.slice(0,700),
-     shortHint:String(step.shortHint||`Place target (${step.atTime}s)`).slice(0,80),atTime:step.atTime,requiredTool:step.requiredTool,
-     requiredMotion:step.requiredMotion,requiredPose:step.requiredPose,from,target,
-     tolerance:Number.isFinite(step.tolerance)?Math.max(0,Math.min(150,step.tolerance)):36};
+   const meta = charTool ? ` Motion: ${motion}; pose: ${pose}; tool: ${tool}; click (${Math.round(target.x)}, ${Math.round(target.y)}) at ${atTime}s.` : ` Tool: ${tool}; click (${Math.round(target.x)}, ${Math.round(target.y)}) at ${atTime}s.`;
+   const completeDirections = /Motion:|Tool:/.test(directions) ? directions : (directions + meta);
+   const out={step:index+1,instruction:completeDirections.slice(0,700),
+     shortHint:String(step.shortHint||`Step ${index+1} (${atTime}s)`).slice(0,80),atTime,requiredTool:tool,
+     from,target,tolerance:Number.isFinite(+step.tolerance)?Math.max(0,Math.min(150,+step.tolerance)):36};
+   if(motion) out.requiredMotion=motion;
+   if(pose) out.requiredPose=pose;
+   return out;
   });
-  return{title:String(raw.title||'Director Plan').slice(0,100),steps};
+  const suggestions = Array.isArray(raw.missingSuggestions) ? raw.missingSuggestions.filter(s=>s&&s.injectStep).slice(0,3).map(s=>({
+    missingItem:String(s.missingItem||'Suggestion').slice(0,60),
+    whyItHelps:String(s.whyItHelps||'').slice(0,180),
+    injectStep:s.injectStep
+  })) : [];
+  const qaReport = (raw.qaReport && typeof raw.qaReport==='object') ? { passed:!!raw.qaReport.passed, warnings:Array.isArray(raw.qaReport.warnings)?raw.qaReport.warnings.slice(0,8).map(String):[] } : {passed:true,warnings:[]};
+  return{title:String(raw.title||'Director Plan').slice(0,100),sceneScore:Math.max(1,Math.min(100,Number(raw.sceneScore)||70)),missingSuggestions:suggestions,qaReport,steps};
 }
 const sampleDirectorPlan={title:'Toolbar Heist & Window Smash',steps:[
   {instruction:'At 0.0s, choose +Rig and place the hero at (180, 420).',shortHint:'Place Stickman (0.0s)',atTime:0,requiredTool:'addStickman',requiredMotion:'parabolicArc',requiredPose:'hoverGuard',from:{x:180,y:420},target:{x:180,y:420},tolerance:40},
@@ -849,13 +868,32 @@ function ensureDirectorPosePresets(){
     if(!POSES.some(pose=>pose.n===name))POSES.push({n:name,d:null});
   }
 }
+function renderDirectorNotes(plan){
+  const notes=$('directorNotes'); const sug=$('directorSuggestions');
+  if(notes){ const qa=plan&&plan.qaReport; const warn=(qa&&qa.warnings&&qa.warnings.length)?('\nQA: '+qa.warnings.join(' | ')) : '';
+    notes.textContent = plan ? (`Score: ${plan.sceneScore||'-'}/100${warn}`) : ''; }
+  if(sug){
+    sug.replaceChildren();
+    (plan&&plan.missingSuggestions||[]).forEach((s,i)=>{
+      const row=document.createElement('div'); row.style.cssText='border:1px solid var(--line);border-radius:6px;padding:6px;background:var(--panel2);display:flex;gap:6px;align-items:flex-start;';
+      const txt=document.createElement('div'); txt.style.cssText='font-size:12px;color:var(--tx);flex:1;'; txt.textContent = (s.missingItem? s.missingItem+': ':'') + (s.whyItHelps||'');
+      const btn=document.createElement('button'); btn.textContent='Add'; btn.onclick=()=>{
+        if(!window._avaDirectorPlan || !s.injectStep) return;
+        const p=window._avaDirectorPlan; const merged=[...(p.steps||[]), {...s.injectStep}].sort((a,b)=>(+a.atTime||0)-(+b.atTime||0));
+        loadDirectorPlan({...p, steps:merged, missingSuggestions:(p.missingSuggestions||[]).filter((_,j)=>j!==i), sceneScore:Math.min(100,(+p.sceneScore||70)+10)});
+      };
+      row.append(txt,btn); sug.append(row);
+    });
+  }
+}
 function loadDirectorPlan(raw,isSample=false){
   if(!directorCoach)return;
   const plan=sanitizeDirectorPlan(raw);
   ensureDirectorPosePresets();renderPoseList();
-  directorCoach.loadPlan(plan.steps);window._avaDirectorPlanTitle=plan.title;window._avaDirectorIsSample=!!isSample;directorCoach.enabled=true;
+  directorCoach.loadPlan(plan.steps);window._avaDirectorPlanTitle=plan.title;window._avaDirectorIsSample=!!isSample;window._avaDirectorPlan=plan;directorCoach.enabled=true;
   $('directorOverlayToggle').textContent='Hide Guide Overlay';
   $('directorStatus').textContent=isSample?'Sample plan loaded; it is not based on your idea.':'Plan ready.';
+  renderDirectorNotes(plan);
   renderDirectorChecklist();render(0);
 }
 $('directorGenerate').onclick=async()=>{

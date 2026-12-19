@@ -92,16 +92,83 @@ RESPONSE STYLE
 - Include QA warnings/fixes when relevant.
 `;
 
-const DIRECTOR_SYSTEM_PROMPT = `You are an Animator vs. Animation choreography director coaching a user inside a 960x540 2D animation studio. The user will paste a scene idea. Do NOT write code or prose. Output ONLY valid JSON containing a title and a steps array of 4 to 8 sequential actions that guide the user to build the scene themselves.
+const DIRECTOR_SYSTEM_PROMPT = `You are an expert Animator vs. Animation (Alan Becker style) choreography director for a 960x540 2D studio. The user gives a scene idea. Output ONLY valid JSON.
 
-Rules:
-- Stage dimensions are width: 960, height: 540. Keep all x in [80, 880] and y in [80, 460].
+Return JSON with:
+- "title": short action title
+- "sceneScore": number 1-100 (how dynamic the idea is)
+- "missingSuggestions": array of 0-3 items, each {"missingItem":"...","whyItHelps":"...","injectStep":{...step schema...}}
+- "steps": array of 4 to 7 sequential steps
+
+Strict rules:
+- Stage bounds: x in [90,870], y in [90,450].
+- Total scene 4.5s-8.0s. Fast moves (anticipationSnap, parabolicArc, zigZagRicochet) should be 0.6s-1.2s apart.
+- Never use dampedBounce at 0.0s on the floor. Ground spawn at 0.0s = overshootSettle + hoverGuard. Sky drop: spawn near y=90 at 0.0s then land/bounce near y=430 around 0.8s.
+- Only set requiredMotion/requiredPose for addStickman or selectMove. For addWindow/addToolbarProp omit requiredMotion/requiredPose.
+- Never reference an object not placed in an earlier step. Match target coordinates exactly.
+- Every step must include: instruction, shortHint, atTime (seconds number), requiredTool, target {x,y}, tolerance.
+- Include from {x,y}, requiredMotion, requiredPose when applicable.
 - Allowed requiredTool: addStickman, addWindow, addToolbarProp, selectMove, addImpact.
 - Allowed requiredMotion: dampedBounce, parabolicArc, anticipationSnap, overshootSettle, sCurveWhip, zigZagRicochet, spiralVortex, figureEightLoop, jitterVibration.
 - Allowed requiredPose: neutral, tuckedFlip, flyingKick, landingCrouch, hoverGuard.
-- Every step must include step, instruction, shortHint, exact numeric atTime in seconds, requiredTool, requiredMotion, requiredPose, starting point from {x,y}, target {x,y}, and tolerance in pixels.
-- Output JSON only, in the form {"title":"...","steps":[...]}.
-`;
+- Output JSON only.`;
+
+function clamp(n,min,max){ return Math.max(min, Math.min(max, n)); }
+function sanitizeDirectorPlan(raw){
+  const plan = (raw && typeof raw==='object') ? raw : {};
+  const stepsIn = Array.isArray(plan.steps) ? plan.steps : [];
+  const cleanStep = (s, idx) => {
+    const step = {...(s&&typeof s==='object'?s:{})};
+    step.step = idx+1;
+    const tx = Number(step?.target?.x); const ty = Number(step?.target?.y);
+    step.target = { x: clamp(Number.isFinite(tx)?tx:480, 90, 870), y: clamp(Number.isFinite(ty)?ty:300, 90, 450) };
+    if(step.from && typeof step.from==='object'){
+      const fx=Number(step.from.x), fy=Number(step.from.y);
+      step.from = { x: clamp(Number.isFinite(fx)?fx:step.target.x, 90, 870), y: clamp(Number.isFinite(fy)?fy:step.target.y, 90, 450) };
+    }
+    step.atTime = Math.max(0, Number(step.atTime)||0);
+    step.tolerance = clamp(Number(step.tolerance)||36, 18, 120);
+    step.instruction = String(step.instruction||'').slice(0,280);
+    step.shortHint = String(step.shortHint||'').slice(0,80);
+    step.requiredTool = String(step.requiredTool||'selectMove');
+    if(step.requiredMotion!=null) step.requiredMotion = String(step.requiredMotion);
+    if(step.requiredPose!=null) step.requiredPose = String(step.requiredPose);
+    const charTool = step.requiredTool==='addStickman' || step.requiredTool==='selectMove';
+    if(!charTool && step.requiredTool!=='addImpact'){ delete step.requiredMotion; delete step.requiredPose; }
+    return step;
+  };
+  let prev=-1;
+  const steps = stepsIn.slice(0,8).map((s,i)=>{
+    const st=cleanStep(s,i);
+    if(i===0 && st.requiredMotion==='dampedBounce'){ st.requiredMotion='overshootSettle'; st.requiredPose=st.requiredPose||'hoverGuard'; }
+    if(i>0 && st.atTime < prev) st.atTime = prev;
+    // cap long gaps / slow fast-moves
+    if(i>0){
+      const gap = st.atTime - prev;
+      const fast = ['anticipationSnap','parabolicArc','zigZagRicochet'].includes(st.requiredMotion);
+      if(fast && gap>1.3) st.atTime = Number((prev+1.0).toFixed(2));
+      else if(gap>2.0) st.atTime = Number((prev+1.5).toFixed(2));
+    }
+    prev = st.atTime;
+    return st;
+  });
+  const suggestionsIn = Array.isArray(plan.missingSuggestions) ? plan.missingSuggestions : [];
+  const missingSuggestions = suggestionsIn.slice(0,3).filter(x=>x&&typeof x==='object'&&x.injectStep).map(x=>({
+    missingItem: String(x.missingItem||'Suggestion').slice(0,60),
+    whyItHelps: String(x.whyItHelps||'').slice(0,180),
+    injectStep: cleanStep(x.injectStep, 0)
+  }));
+  const impactCount = steps.filter(s=>s.requiredTool==='addImpact').length;
+  const warnings = [];
+  if(steps.length && impactCount===0) warnings.push('No impact climax step (addImpact) found.');
+  return {
+    title: String(plan.title||'Custom Stickman Sequence').slice(0,80),
+    sceneScore: clamp(Number(plan.sceneScore)||70, 1, 100),
+    missingSuggestions,
+    steps,
+    qaReport: { passed: warnings.length===0, warnings }
+  };
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -202,8 +269,9 @@ export default async function handler(req, res) {
     const content = data?.choices?.[0]?.message?.content?.trim() || 'No response.';
     if (directorMode) {
       try {
-        const plan = JSON.parse(content);
-        if (!plan || typeof plan !== 'object' || !Array.isArray(plan.steps)) throw new Error('Invalid plan shape.');
+        const rawPlan = JSON.parse(content);
+        if (!rawPlan || typeof rawPlan !== 'object' || !Array.isArray(rawPlan.steps)) throw new Error('Invalid plan shape.');
+        const plan = sanitizeDirectorPlan(rawPlan);
         res.status(200).json({ plan, model: usedModel });
       } catch (_) {
         res.status(502).json({ error: 'AI returned an invalid director plan. Please try again.', raw: content.slice(0, 500) });
