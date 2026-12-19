@@ -3,6 +3,7 @@
   const panel=$('aiPanel'), btn=$('aiBtn'), close=$('aiClose'), log=$('aiLog'), input=$('aiIn'), send=$('aiSend');
   if(!panel||!btn) return;
   const history=[];
+  let groqApiKey='';
 
   const KB=[
     {t:'Draw / Brush / Text', k:['draw','brush','paint','sketch','pen','pencil','stroke','text','font','write'], a:"To draw:\n1. Click Brush (B) in the left toolbar.\n2. Pick Colour and Size.\n3. Draw on the canvas.\n4. Use Eraser (E) to erase.\n5. Use Undo/Redo if needed.\n\nText tool: click Text (X), type text in the right panel Text field, choose font/size, then click canvas to place it.\nTip: Smoothing makes lines steadier.", where:'Left toolbar: Brush / Eraser / Text / Colour / Size / Smoothing'},
@@ -318,6 +319,10 @@
     addMsg(s,'user'); input.value='';
     const localAction = tryLocalActionCommand(s);
     if(localAction){ addMsg(localAction,'bot'); addSuggestions(suggestionsFor(s, localAction)); return; }
+    if(!groqApiKey){
+      groqApiKey=(window.prompt('Enter your Groq API key for online AI. The key stays in this tab only and is sent to the app server to contact Groq.')||'').trim();
+      if(!groqApiKey){ addMsg('Online AI cancelled. Built-in local actions remain available.','bot'); return; }
+    }
 
     const pending = addMsg('Thinking...','bot');
     try{
@@ -326,7 +331,7 @@
       let r;
       try{
         r = await fetch('/api/chat', {
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+groqApiKey},
         signal:controller.signal,
         body: JSON.stringify({
           message: s,
@@ -341,7 +346,10 @@
         clearTimeout(timeout);
       }
       const data = await r.json().catch(()=>({}));
-      if(!r.ok) throw new Error(data?.error || ('API error ' + r.status));
+      if(!r.ok){
+        if(r.status===401) groqApiKey='';
+        throw new Error(data?.error || ('API error ' + r.status));
+      }
       let reply = (data && data.reply) ? String(data.reply) : '';
       let actions = Array.isArray(data?.actions) ? data.actions : null;
 
@@ -361,7 +369,7 @@
       if(history.length>12) history.splice(0, history.length-12);
     }catch(err){
       const fallback = localAnswer(s);
-      pending.textContent = fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant. On Vercel set GROQ_API_KEY.)";
+      pending.textContent = fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant. Enter your own Groq API key when prompted to use online AI.)";
     }
   }
 
