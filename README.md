@@ -15,7 +15,7 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 - Export: WebM/MP4 (browser support dependent), PNG frame
 - Save/Open project JSON (`.flipbook.json`)
 - Built-in AI panel (local actions + optional Groq-backed `/api/chat`)
-- AI Director Coach: generates a structured scene checklist and a non-exported canvas guide overlay; online plans use the visitor's Groq API key, with a built-in offline sample
+- AI Director Coach: generates a structured scene checklist and a non-exported canvas guide overlay; online plans use the visitor's Groq API key, with an optional built-in sample plan
 
 ## Project structure
 
