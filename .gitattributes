@@ -8,6 +8,8 @@
 *.svg text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+*.toml text eol=lf
+package-lock.json text eol=lf
 
 *.png binary
 *.jpg binary
