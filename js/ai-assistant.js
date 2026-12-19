@@ -4,6 +4,12 @@
   if(!panel||!btn) return;
   const history=[];
   let groqApiKey='';
+  let asking=false;
+
+  function remember(userText, assistantText){
+    history.push({role:'user',content:userText},{role:'assistant',content:assistantText});
+    if(history.length>12) history.splice(0,history.length-12);
+  }
 
   const KB=[
     {t:'Draw / Brush / Text', k:['draw','brush','paint','sketch','pen','pencil','stroke','text','font','write'], a:"To draw:\n1. Click Brush (B) in the left toolbar.\n2. Pick Colour and Size.\n3. Draw on the canvas.\n4. Use Eraser (E) to erase.\n5. Use Undo/Redo if needed.\n\nText tool: click Text (X), type text in the right panel Text field, choose font/size, then click canvas to place it.\nTip: Smoothing makes lines steadier.", where:'Left toolbar: Brush / Eraser / Text / Colour / Size / Smoothing'},
@@ -26,7 +32,7 @@
       const b=document.createElement('button');
       b.textContent=it.label;
       b.style.fontSize='11px'; b.style.padding='4px 8px';
-      b.onclick=()=>{ if(it.action) { addMsg(it.label,'user'); const res = tryLocalActionCommand(it.action) || localAnswer(it.action); addMsg(res,'bot'); addSuggestions(suggestionsFor(it.action,res)); } else { ask(it.prompt||it.label); } };
+      b.onclick=()=>{ if(asking) return; if(it.action) { addMsg(it.label,'user'); const res = tryLocalActionCommand(it.action) || localAnswer(it.action); addMsg(res,'bot'); remember(it.label,res); addSuggestions(suggestionsFor(it.action,res)); } else { ask(it.prompt||it.label); } };
       wrap.appendChild(b);
     });
     log.appendChild(wrap); log.scrollTop=log.scrollHeight;
@@ -228,6 +234,15 @@
 
   function tryLocalActionCommand(s){
     const t=s.toLowerCase().trim();
+    const directActionRequest = /^(please\s+)?(create|make|generate|apply|add|set|start|stop|play|select|use|change|increase|decrease|review)\b/.test(t) ||
+      /^(can|could|would)\s+you\s+(please\s+)?(create|make|generate|apply|add|set|start|stop|play|select|use|change|increase|decrease)\b/.test(t) ||
+      /^(i want|i need|help me|let'?s)\s+(to\s+)?(create|make|generate|apply|add|set|start|stop|play|select|use|change|increase|decrease)\b/.test(t);
+    const declinesAction = /\b(don't|dont|do not|can't|cannot|never|avoid|without|no)\b[\s\S]{0,40}\b(create|make|generate|apply|add|set|start|stop|play|select|use|change|animate|animation|motion path|fps|rig|jump|punch|kick|walk|wave|bounce|dash|shake|flash|debris|camera)\b/.test(t);
+    if(declinesAction) return null;
+    const asksForInformation = /\b(how|why|what|where|when|which|who|is|are|do|does|did)\b/.test(t) ||
+      /\b(tell me about|tell me how|explain|describe|teach me|help me with|i need help|i want to learn|i want to understand|i need to understand|i want to know|i'd like to know|i am wondering|i'm wondering|i wonder|i'm curious|i am curious|can i|could i|should i)\b/.test(t) ||
+      (t.includes('?') && !directActionRequest);
+    if(asksForInformation && !directActionRequest) return null;
     const mpMatch = t.match(/\b(arc|parabolic|bounce|damped bounce|dash|anticipation|snap|settle|overshoot|whip|s-curve|ricochet|zigzag|orbit|spiral|vortex|figure ?8|figure-eight|jitter|vibrate)\b/);
     const wantsMotionPath = mpMatch && (t.includes('motion path') || t.includes('apply path') || t.includes('move along') || t.includes('path animation'));
     if(wantsMotionPath){
@@ -318,10 +333,13 @@
   }
 
   async function ask(q){
+    if(asking) return;
     let s=(q||'').trim(); if(!s){ addMsg('Please enter a message.'); return; }
     addMsg(s,'user'); input.value='';
     const localAction = tryLocalActionCommand(s);
-    if(localAction){ addMsg(localAction,'bot'); addSuggestions(suggestionsFor(s, localAction)); return; }
+    if(localAction){ addMsg(localAction,'bot'); remember(s,localAction); addSuggestions(suggestionsFor(s, localAction)); return; }
+    asking=true;
+    send.disabled=true;
     // Try server-configured GROQ_API_KEY first; prompt only if server rejects.
 
     const pending = addMsg('Thinking...','bot');
@@ -359,7 +377,7 @@
         ({r,data} = await send());
       }
       if(!r.ok){
-        groqApiKey='';
+        if(r.status===401) groqApiKey='';
         const errMsg = data?.error?.message || data?.error || ('API error ' + r.status);
         throw new Error('Online AI error: ' + errMsg);
       }
@@ -378,11 +396,14 @@
       const finalReply = (reply || localAnswer(s)) + actionReport;
       pending.textContent = finalReply;
       addSuggestions(suggestionsFor(s, finalReply));
-      history.push({role:'user',content:s}); history.push({role:'assistant',content:finalReply});
-      if(history.length>12) history.splice(0, history.length-12);
+      remember(s,finalReply);
     }catch(err){
       const fallback = localAnswer(s);
       pending.textContent = fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant. Enter your own Groq API key when prompted to use online AI.)";
+      remember(s,fallback);
+    }finally{
+      asking=false;
+      send.disabled=false;
     }
   }
 
@@ -414,7 +435,7 @@
       ({response,data} = await send());
     }
     if(!response.ok){
-      groqApiKey='';
+      if(response.status===401) groqApiKey='';
       const errMsg = data?.error?.message || data?.error || ('API error ' + response.status);
       throw new Error('Online AI error: ' + errMsg);
     }

@@ -899,11 +899,18 @@ function loadDirectorPlan(raw,isSample=false){
 $('directorGenerate').onclick=async()=>{
   const promptText=$('directorIdea').value.trim();if(!promptText){$('directorStatus').textContent='Describe a scene idea first.';return}
   const q=promptText.toLowerCase();
-  const looksLikeQuestion = (
+  const isQuestion = (
     q.endsWith('?') ||
-    /^(what|why|how|where|when|which|who|can|does|do|is|are|explain|tell me|meaning)\b/.test(q) ||
+    /^(what|why|how|where|when|which|who|can|could|would|should|does|do|is|are|did|explain|tell me|help me understand|meaning)\b/.test(q) ||
+    /\b(tell me about|tell me how|explain|describe|teach me|help me with|i need help|i want to learn|i want to understand|i need to understand|i want to know|i'd like to know|i am wondering|i'm wondering|i wonder|i'm curious|i am curious|can i|could i|should i)\b/.test(q) ||
     q.includes('what is') || q.includes('meaning of')
-  ) && !/\b(animate|animation|scene|stickman|jump|run|fight|punch|kick|smash|walk|fly|fall|throw)\b/.test(q);
+  );
+  const isDirectPlanRequest = /^(please\s+)?(create|make|generate|plan|design|choreograph|animate|build|stage)\b/.test(q) ||
+    /^(i want|i need)\s+(to\s+)?(create|make|generate|plan|design|choreograph|animate|build|stage)\b/.test(q) ||
+    /^(i want|i need)\s+(a|an|the)\s+(scene|animation|sequence)\b/.test(q) ||
+    /^(help me|let'?s)\s+(to\s+)?(create|make|generate|plan|design|choreograph|animate|build|stage)\b/.test(q) ||
+    /^(can|could|would)\s+you\s+(please\s+)?(create|make|generate|plan|design|choreograph|animate|build|stage)\b/.test(q);
+  const looksLikeQuestion = isQuestion && !isDirectPlanRequest;
   if(looksLikeQuestion){
     if(q.includes('alpha')) { $('directorStatus').textContent='Alpha means transparent background. Use the Alpha checkbox before Frame PNG / Spritesheet / PNG Seq export to export without the paper/background color.'; return; }
     const aiIn=$('aiIn'), aiSend=$('aiSend'), aiPanel=$('aiPanel'), aiBtn=$('aiBtn');

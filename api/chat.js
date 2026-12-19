@@ -46,15 +46,18 @@ KNOWN ISSUES / QA NOTES (be honest)
 - Browser-only app; no real backend except this AI proxy endpoint.
 - Security: the visitor supplies their own Groq API key; it is sent in the request authorization header and is never stored by this app. User messages/project context are sent to Groq when AI is used.
 
-ACTION MODE (important)
-When the user asks to create/generate/perform an animation or app action, return a JSON object ONLY (no markdown fences) with this shape:
+CONVERSATION AND ACTIONS
+- Answer questions and follow-ups naturally and use the supplied conversation history when relevant.
+- For ordinary questions, explanations, and advice, respond in plain text; do not force a JSON wrapper.
+- When a request is ambiguous in a way that prevents a useful answer or safe action, ask one concise clarifying question instead of guessing.
+- When the user asks to create/generate/perform an animation or app action, return a JSON object ONLY (no markdown fences) with this shape:
 {
   "reply": "short explanation of what will be done",
   "actions": [
     {"type":"preset_animation","name":"punch","frames":16}
   ]
 }
-If no actions are needed, return JSON: {"reply":"...","actions":[]}
+- For an action request that needs clarification before it can be performed, return JSON with the question in "reply" and an empty "actions" array.
 
 Supported action types:
 - create_rig_layer
@@ -72,6 +75,8 @@ Supported action types:
 - shake
 - flash
 - debris {angle:0, spread:90}
+- add_window {x,y,w,h,title}
+- add_popup {x,y,w,h,title,text}
 - caption {text:"...", frames:24}
 - play
 - stop
@@ -114,6 +119,26 @@ Strict rules:
 - Output JSON only.`;
 
 function clamp(n,min,max){ return Math.max(min, Math.min(max, n)); }
+function parseAssistantResponse(content){
+  const fence = content.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates = fence ? [content, fence[1].trim()] : [content];
+  for(const candidate of candidates){
+    try{
+      const parsed = JSON.parse(candidate);
+      if(parsed && typeof parsed==='object' && !Array.isArray(parsed) &&
+        (typeof parsed.reply==='string' || Array.isArray(parsed.actions))){
+        return {
+          reply: typeof parsed.reply==='string' ? parsed.reply : content,
+          actions: Array.isArray(parsed.actions) ? parsed.actions : []
+        };
+      }
+    }catch(_){
+      // Try the fenced payload when the full response is not JSON.
+    }
+  }
+  return { reply: content, actions: [] };
+}
+
 function sanitizeDirectorPlan(raw){
   const plan = (raw && typeof raw==='object') ? raw : {};
   const stepsIn = Array.isArray(plan.steps) ? plan.steps : [];
@@ -235,7 +260,7 @@ export default async function handler(req, res) {
           body: JSON.stringify({
             model: tryModel,
             messages,
-            temperature: 0.2,
+            temperature: directorMode ? 0.2 : 0.5,
             max_tokens: directorMode ? 1800 : 900
           }),
           signal: controller.signal
@@ -287,18 +312,7 @@ export default async function handler(req, res) {
       }
       return;
     }
-    let reply = content;
-    let actions = [];
-    try {
-      const parsed = JSON.parse(content);
-      if (parsed && typeof parsed === 'object') {
-        if (typeof parsed.reply === 'string') reply = parsed.reply;
-        if (Array.isArray(parsed.actions)) actions = parsed.actions;
-      }
-    } catch (_) {
-      // not JSON; return plain text
-    }
-
+    const { reply, actions } = parseAssistantResponse(content);
     res.status(200).json({ reply, actions, model: usedModel });
   } catch (err) {
     if (err?.name === 'AbortError') {
