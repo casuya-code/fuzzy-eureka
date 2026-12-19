@@ -216,7 +216,7 @@
       else if(t==='flash'){ $('flashBtn').click(); results.push('flash added'); }
       else if(t==='debris'){ if(a.angle!=null) $('dda').value=+a.angle; if(a.spread!=null) $('dds').value=+a.spread; $('dda').dispatchEvent(new Event('input')); $('dds').dispatchEvent(new Event('input')); $('debris').click(); results.push('debris added'); }
       else if(t==='caption'){ $('cpt').value=String(a.text||''); $('cpn').value=Math.max(1,+a.frames||24); $('cpa').click(); results.push('caption added'); }
-      else if(t==='play'){ if(!playing) $('play').click(); results.push('play'); }
+      else if(t==='play'){ const b=$('pl')||$('play'); if(b && !b.classList.contains('on')) b.click(); results.push('play'); }
       else if(t==='stop'){ if(playing) stop(); results.push('stop'); }
       else { results.push('skipped unknown action: '+t); }
     }
@@ -302,7 +302,7 @@
     }
     if(t.includes('make it faster')||t.includes('faster fps')){ $('fps').value=Math.min(60,(+$('fps').value||12)+4); sync(); save(); return 'Increased FPS to '+$('fps').value+'.'; }
     if(t.includes('make it slower')||t.includes('slower fps')){ $('fps').value=Math.max(1,(+$('fps').value||12)-4); sync(); save(); return 'Decreased FPS to '+$('fps').value+'.'; }
-    if(t.includes('play animation')||t==='play'){ if(!playing) $('play').click(); return 'Playing animation.'; }
+    if(t.includes('play animation')||t==='play'){ const b=$('pl')||$('play'); if(b && !b.classList.contains('on')) b.click(); return 'Playing animation.'; }
     if(t.includes('stop animation')||t==='stop'){ if(playing) stop(); return 'Stopped playback.'; }
     if(t.includes('camera shake')||t==='shake'){ $('shake').click(); return 'Added camera shake.'; }
     if(t.includes('impact flash')||t==='flash'){ $('flashBtn').click(); return 'Added impact flash.'; }

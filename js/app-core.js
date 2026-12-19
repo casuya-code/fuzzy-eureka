@@ -1047,7 +1047,8 @@ fillSC();render();buildTL();buildLY();load();
     const apply=(hidden)=>{
       app.classList.toggle('side-hidden', !!hidden);
       btn.classList.toggle('on', !hidden);
-      btn.textContent = hidden ? 'Show Panel' : 'Panel';
+      btn.textContent = hidden ? 'Show Panel' : 'Hide Panel';
+      btn.title = hidden ? 'Show side panel' : 'Hide side panel';
     };
     let hidden = window.innerWidth <= 900 ? true : false;
     apply(hidden);
