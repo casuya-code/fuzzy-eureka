@@ -394,7 +394,8 @@ def build():
 
     _folder, music_sig, clips = audio.write_assets(ROOT)
     fx = [
-        {'n': name, 'f': frame, 'v': vol, 'd': audio.wav_url(sig)}
+        {'n': name, 'f': frame, 'v': vol, 'd': audio.wav_url(sig),
+         'dur': round(len(sig) / audio.SR, 6)}
         for name, frame, vol, sig in clips
     ]
 
