@@ -23,9 +23,23 @@ const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
 function setTool(t){tool=t;requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
 function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
+const stretchedJoints=pose=>{
+  const j=Object.fromEntries(Object.entries(pose.j).map(([k,v])=>[k,{x:v.x,y:v.y}]));
+  const stretch=pose.stretch??1;
+  if(stretch===1)return j;
+  const applyStretch=(base,end)=>{
+    const dx=end.x-base.x,dy=end.y-base.y,len=Math.hypot(dx,dy);
+    const ratio=(len*stretch)/Math.max(len,0.001);
+    end.x=base.x+dx*ratio;end.y=base.y+dy*ratio;
+  };
+  applyStretch(j.neck,j.lEl);applyStretch(j.lEl,j.lHa);
+  applyStretch(j.neck,j.rEl);applyStretch(j.rEl,j.rHa);
+  applyStretch(j.hip,j.lKn);applyStretch(j.lKn,j.lFo);
+  applyStretch(j.hip,j.rKn);applyStretch(j.rKn,j.rFo);
+  return j;
+};
 function drawRig(c,pose,opts={}){
-  const j=pose.j,sw=pose.width||6,sc=pose.scale||1;
-  const stretch=pose.stretch||1;
+  const j=stretchedJoints(pose),sw=pose.width||6,sc=pose.scale||1;
   const bone=(a,b)=>{c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()};
   const limb=(a,b,d)=>{ // smooth curved limb through joint b
     c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(b.x,b.y,d.x,d.y);c.stroke();
@@ -33,23 +47,6 @@ function drawRig(c,pose,opts={}){
   c.save();
   c.lineCap='round';c.lineJoin='round';c.strokeStyle=pose.stroke||'#16202b';c.lineWidth=sw;
   if(opts.glow||LM.glowTmp){c.shadowColor=opts.glowC||'#7df9ff';c.shadowBlur=opts.glow||8}
-  // apply stretch: scale end-joint position away from base joint by stretch factor
-  const applyStretch=(base,end,str)=>{
-    const dx=end.x-base.x, dy=end.y-base.y, len=Math.hypot(dx,dy), newLen=len*str;
-    const ratio=newLen/Math.max(len,0.001);
-    end.x=base.x+(end.x-base.x)*ratio;
-    end.y=base.y+(end.y-base.y)*ratio;
-  };
-  // arms: stretch from neck through elbow to hand
-  applyStretch(j.neck,j.lEl,stretch);
-  applyStretch(j.lEl,j.lHa,stretch);
-  applyStretch(j.neck,j.rEl,stretch);
-  applyStretch(j.rEl,j.rHa,stretch);
-  // legs: stretch from hip through knee to foot
-  applyStretch(j.hip,j.lKn,stretch);
-  applyStretch(j.lKn,j.lFo,stretch);
-  applyStretch(j.hip,j.rKn,stretch);
-  applyStretch(j.rKn,j.rFo,stretch);
   // spine (quadratic Bézier with control point)
   c.beginPath();c.moveTo(j.head.x,j.head.y);c.quadraticCurveTo(j.neck.x,j.neck.y,j.spineCtrl.x,j.spineCtrl.y);c.quadraticCurveTo(j.spineCtrl.x,j.spineCtrl.y,j.hip.x,j.hip.y);c.stroke();
   // spine control handle (draggable)
@@ -74,7 +71,7 @@ function drawRig(c,pose,opts={}){
 function drawRigProp(c,pose){
   const p=pose.prop;if(!p||!PROPS[p.id])return;
   const pr=PROPS[p.id],w=pr.c.width,h=pr.c.height;
-  const hand=pose.j[p.socket||'rHa']||pose.j.rHa; const sc2=(p.size||0.3);
+  const j=stretchedJoints(pose),hand=j[p.socket||'rHa']||j.rHa; const sc2=(p.size||0.3);
   const k=(sc2*H)/Math.max(w,h);
   // initialize physics state if released
   if(p.released){if(!p.init){p.pos={x:hand.x,y:hand.y}; p.v=p.v||{x:0,y:0}; p.rotSpin=0; p.t=0; p.init=true}} else {p.pos={x:hand.x,y:hand.y}; p.t=0;}
@@ -398,7 +395,7 @@ const L=cur.l,src=lay(),path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.fo
 const nc=mk(),x=nc.getContext('2d');x.save();x.clip(path);x.drawImage(src,0,0);x.restore();const sx=src.getContext('2d');sx.save();sx.globalCompositeOperation='destination-out';sx.fill(path);sx.restore();
 LM.splice(L+1,0,{n:'Cut '+LM.length,v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach((f,i)=>f.c.splice(L+1,0,i==cur.f?nc:mk()));cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync(); flash('Lasso cut created. You can also use Set Shape A for shape tween.');}
 $('lm').onclick=()=>{if(pre()||cur.l<1||LM[cur.l].s||LM[cur.l-1].s||isRig(cur.l)||isRig(cur.l-1))return;const L=cur.l,o=LM[L].o,vis=LM[L].v;frames.forEach((f,fi)=>{if(vis){bake(fi,L-1);const x=f.c[L-1].getContext('2d'),u=f.c[L],t=u._t;x.globalAlpha=o;if(t){x.save();x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(u,0,0);x.restore()}else x.drawImage(u,0,0);x.globalAlpha=1}f.c.splice(L,1)});LM.splice(L,1);cur.l=L-1;hist=[];sync()};
-const hasAud=()=>aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b);
+const hasAud=()=>!!(aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b||c.d)||(SC[si]&&(SC[si].auD||SC[si].au2D||SC[si].au3D||SC[si].au||SC[si].au2||SC[si].au3)));
 const LO=()=>Math.min(frames.length,Math.max(1,+$('rf').value||1))-1,HI=()=>Math.min(frames.length,Math.max(LO()+1,+$('rt').value||frames.length))-1;
 const tOf=i=>frames.slice(0,i).reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);
 let adt=[];
@@ -678,8 +675,8 @@ function flash(t){$('info').textContent=t}
 
 /* ===== Rig / VFX / Action additions ===== */
 const RJOINTS=['head','neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'];
-function drawRigHandles(c,pose){const j=pose.j;c.save();c.fillStyle='#4fb0ff';c.strokeStyle='#fff';c.lineWidth=1.5;for(const k of RJOINTS){c.beginPath();c.arc(j[k].x,j[k].y,5,0,Math.PI*2);c.fill();c.stroke();}c.restore();}
-function rigHit(pose,pt){let best=null,bd=999;for(const k of RJOINTS){const d=Math.hypot(pose.j[k].x-pt.x,pose.j[k].y-pt.y);if(d<bd){bd=d;best=k}}const rect=cv.getBoundingClientRect();const tol=Math.max(10,18*W/Math.max(1,rect.width));return bd<=tol?best:null}
+function drawRigHandles(c,pose){const j=stretchedJoints(pose);c.save();c.fillStyle='#4fb0ff';c.strokeStyle='#fff';c.lineWidth=1.5;for(const k of RJOINTS){c.beginPath();c.arc(j[k].x,j[k].y,5,0,Math.PI*2);c.fill();c.stroke();}c.restore();}
+function rigHit(pose,pt){const j=stretchedJoints(pose);let best=null,bd=999;for(const k of RJOINTS){const d=Math.hypot(j[k].x-pt.x,j[k].y-pt.y);if(d<bd){bd=d;best=k}}const rect=cv.getBoundingClientRect();const tol=Math.max(10,18*W/Math.max(1,rect.width));return bd<=tol?best:null}
 function solveIK(pose, which, target){
   // which: 'lHa'|'rHa'|'lFo'|'rFo'
   const map={lHa:['lSh','lEl','lHa'],rHa:['rSh','rEl','rHa'],lFo:['hip','lKn','lFo'],rFo:['hip','rKn','rFo']};

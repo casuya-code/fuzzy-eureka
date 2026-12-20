@@ -37,7 +37,7 @@ const L=cur.l,src=lay(),path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.fo
 const nc=mk(),x=nc.getContext('2d');x.save();x.clip(path);x.drawImage(src,0,0);x.restore();const sx=src.getContext('2d');sx.save();sx.globalCompositeOperation='destination-out';sx.fill(path);sx.restore();
 LM.splice(L+1,0,{n:'Cut '+LM.length,v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach((f,i)=>f.c.splice(L+1,0,i==cur.f?nc:mk()));cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync(); flash('Lasso cut created. You can also use Set Shape A for shape tween.');}
 $('lm').onclick=()=>{if(pre()||cur.l<1||LM[cur.l].s||LM[cur.l-1].s||isRig(cur.l)||isRig(cur.l-1))return;const L=cur.l,o=LM[L].o,vis=LM[L].v;frames.forEach((f,fi)=>{if(vis){bake(fi,L-1);const x=f.c[L-1].getContext('2d'),u=f.c[L],t=u._t;x.globalAlpha=o;if(t){x.save();x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(u,0,0);x.restore()}else x.drawImage(u,0,0);x.globalAlpha=1}f.c.splice(L,1)});LM.splice(L,1);cur.l=L-1;hist=[];sync()};
-const hasAud=()=>aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b);
+const hasAud=()=>!!(aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b||c.d)||(SC[si]&&(SC[si].auD||SC[si].au2D||SC[si].au3D||SC[si].au||SC[si].au2||SC[si].au3)));
 const LO=()=>Math.min(frames.length,Math.max(1,+$('rf').value||1))-1,HI=()=>Math.min(frames.length,Math.max(LO()+1,+$('rt').value||frames.length))-1;
 const tOf=i=>frames.slice(0,i).reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);
 let adt=[];
@@ -87,7 +87,7 @@ async function ensureFxBuffers(s){
   for(const c of (s?.fx||[])){
     if(c.b||!c.d)continue;
     if(c._decoding){await c._decoding;continue}
-    c._decoding=decBuf(c.d).then(b=>{c.b=b;c._decoding=null});
+    c._decoding=decBuf(c.d).then(b=>{c.b=b;if(!fxDuration(c)&&b)c.dur=b.duration;c._decoding=null});
     await c._decoding;
   }
 }
@@ -97,7 +97,7 @@ function stopFx(){fxs.forEach(n=>{try{n.stop()}catch(e){}});fxs=[]}
 function playFx(t,fr,fps,clips){stopFx();if(!ACX||!G3||!clips||!clips.length)return;const now=ACX.currentTime+.03;for(const c of clips){if(!c.b)continue;let ts=0;for(let i=0;i<c.f&&i<fr.length;i++)ts+=fr[i].h/fps;const off=t-ts;if(off>=c.b.duration)continue;const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();g.gain.value=c.v==null?1:c.v;src.connect(g);g.connect(G3);if(off>0)src.start(now,off);else src.start(now-off);fxs.push(src)}}
 function fxUI(){const g=$('fxl');if(!g)return;g.innerHTML='';FX.forEach((c,i)=>{const r=document.createElement('div');r.className='ly';const b=document.createElement('button');b.textContent='Fr '+(c.f+1);b.title='Go to this frame';b.onclick=()=>go(c.f);const n=document.createElement('span');n.textContent=c.n;n.title=c.n;n.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';const v=document.createElement('input');v.type='range';v.min=5;v.max=100;v.value=(c.v==null?1:c.v)*100;v.oninput=()=>{c.v=v.value/100};const x=document.createElement('button');x.textContent='✕';x.title='Remove this effect';x.onclick=()=>{FX.splice(i,1);fxUI();buildTL();save()};r.append(b,n,v,x);g.append(r)})}
 $('fxa').onclick=()=>{if(busy)return;$('fxf').click()};
-$('fxf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const f0=cur.f,sc=SC[si];for(const f of fs){const d=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(f)});const b=await decBuf(d);if(!b){flash('Could not read '+f.name);continue}(SC[si]===sc?FX:(sc.fx=sc.fx||[])).push({n:f.name,f:f0,d,b,v:1})}fxUI();buildTL();save();flash('Effect added at frame '+(f0+1)); drawWave();};
+$('fxf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const f0=cur.f,sc=SC[si];for(const f of fs){const d=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(f)});const b=await decBuf(d);if(!b){flash('Could not read '+f.name);continue}(SC[si]===sc?FX:(sc.fx=sc.fx||[])).push({n:f.name,f:f0,d,b,v:1,dur:b.duration})}fxUI();buildTL();save();flash('Effect added at frame '+(f0+1)); drawWave();};
 $('fxr').onclick=()=>{if(busy)return;const k=FX.filter(c=>c.f!=cur.f);FX.splice(0,FX.length,...k);fxUI();buildTL();save()};
 const MN=['Shut','Small','Mid','Wide'];
 function mouthUI(){MN.forEach((n,i)=>{const b=$('ms'+i);if(b)b.textContent=n+(MS[i]?' ✓':'')})}
@@ -122,7 +122,7 @@ hist=[];redo=[];sync();flash('Mouth shapes applied to frames '+(lo+1)+' to '+(hi
 const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
 let st=0;function save(){clearTimeout(st);const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(async()=>{try{const d=await DB();d.transaction('p','readwrite').objectStore('p').put(pack(),'cur')}catch(e){}},wait)}
 async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
-$('nw').onclick=()=>{const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()};
+$('nw').onclick=()=>{const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()};
 const lay=()=>LM[cur.l].s&&LM[cur.l].sc?LM[cur.l].sc:frames[cur.f].c[cur.l],lc=()=>lay().getContext('2d');
 function bindLayerFX(){
   const lb=$('lblend'); if(lb) lb.onchange=()=>{ if(!LM[cur.l])return; LM[cur.l].blend=lb.value; render(); frames.forEach((_,k)=>thumb(k)); save(); };

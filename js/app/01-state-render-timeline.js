@@ -23,9 +23,23 @@ const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
 function setTool(t){tool=t;if(window.__flipbookBooted)requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
 function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
+const stretchedJoints=pose=>{
+  const j=Object.fromEntries(Object.entries(pose.j).map(([k,v])=>[k,{x:v.x,y:v.y}]));
+  const stretch=pose.stretch??1;
+  if(stretch===1)return j;
+  const applyStretch=(base,end)=>{
+    const dx=end.x-base.x,dy=end.y-base.y,len=Math.hypot(dx,dy);
+    const ratio=(len*stretch)/Math.max(len,0.001);
+    end.x=base.x+dx*ratio;end.y=base.y+dy*ratio;
+  };
+  applyStretch(j.neck,j.lEl);applyStretch(j.lEl,j.lHa);
+  applyStretch(j.neck,j.rEl);applyStretch(j.rEl,j.rHa);
+  applyStretch(j.hip,j.lKn);applyStretch(j.lKn,j.lFo);
+  applyStretch(j.hip,j.rKn);applyStretch(j.rKn,j.rFo);
+  return j;
+};
 function drawRig(c,pose,opts={}){
-  const j=pose.j,sw=pose.width||6,sc=pose.scale||1;
-  const stretch=pose.stretch||1;
+  const j=stretchedJoints(pose),sw=pose.width||6,sc=pose.scale||1;
   const bone=(a,b)=>{c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()};
   const limb=(a,b,d)=>{ // smooth curved limb through joint b
     c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(b.x,b.y,d.x,d.y);c.stroke();
@@ -33,23 +47,6 @@ function drawRig(c,pose,opts={}){
   c.save();
   c.lineCap='round';c.lineJoin='round';c.strokeStyle=pose.stroke||'#16202b';c.lineWidth=sw;
   if(opts.glow||LM.glowTmp){c.shadowColor=opts.glowC||'#7df9ff';c.shadowBlur=opts.glow||8}
-  // apply stretch: scale end-joint position away from base joint by stretch factor
-  const applyStretch=(base,end,str)=>{
-    const dx=end.x-base.x, dy=end.y-base.y, len=Math.hypot(dx,dy), newLen=len*str;
-    const ratio=newLen/Math.max(len,0.001);
-    end.x=base.x+(end.x-base.x)*ratio;
-    end.y=base.y+(end.y-base.y)*ratio;
-  };
-  // arms: stretch from neck through elbow to hand
-  applyStretch(j.neck,j.lEl,stretch);
-  applyStretch(j.lEl,j.lHa,stretch);
-  applyStretch(j.neck,j.rEl,stretch);
-  applyStretch(j.rEl,j.rHa,stretch);
-  // legs: stretch from hip through knee to foot
-  applyStretch(j.hip,j.lKn,stretch);
-  applyStretch(j.lKn,j.lFo,stretch);
-  applyStretch(j.hip,j.rKn,stretch);
-  applyStretch(j.rKn,j.rFo,stretch);
   // spine (quadratic Bézier with control point)
   c.beginPath();c.moveTo(j.head.x,j.head.y);c.quadraticCurveTo(j.neck.x,j.neck.y,j.spineCtrl.x,j.spineCtrl.y);c.quadraticCurveTo(j.spineCtrl.x,j.spineCtrl.y,j.hip.x,j.hip.y);c.stroke();
   // spine control handle (draggable)
@@ -74,7 +71,7 @@ function drawRig(c,pose,opts={}){
 function drawRigProp(c,pose){
   const p=pose.prop;if(!p||!PROPS[p.id])return;
   const pr=PROPS[p.id],w=pr.c.width,h=pr.c.height;
-  const hand=pose.j[p.socket||'rHa']||pose.j.rHa; const sc2=(p.size||0.3);
+  const j=stretchedJoints(pose),hand=j[p.socket||'rHa']||j.rHa; const sc2=(p.size||0.3);
   const k=(sc2*H)/Math.max(w,h);
   // initialize physics state if released
   if(p.released){if(!p.init){p.pos={x:hand.x,y:hand.y}; p.v=p.v||{x:0,y:0}; p.rotSpin=0; p.t=0; p.init=true}} else {p.pos={x:hand.x,y:hand.y}; p.t=0;}
