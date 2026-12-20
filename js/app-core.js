@@ -1144,8 +1144,13 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.2';
+const USER_MANUAL_VERSION='2026-03-13.3';
 const USER_MANUAL_SECTIONS=[
+  {t:'Common tasks (quick answers)',items:[
+    ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
+    ['If cut picks extra background','Undo (Ctrl/Cmd+Z), then try a tighter lasso, or manually erase/fix on the new/original layer. For clean animation, draw moving objects on separate layers from the start.'],
+    ['Animate without moving the whole drawing','Do not animate the shared layer. Select only the object\'s layer (or rig layer) before applying Move/Tween/Motion Path/Transform keyframes.'],
+  ]},
   {t:'Start here (quick workflow)',items:[
     ['1) Set canvas / project','Use "Canvas size" + "New at size" for a fresh project (double-click confirm). For an existing project, use "Open project" (.flipbook.json).'],
     ['2) Pick a tool and draw','Choose a tool on the left (Brush/Eraser/Fill/Line/Box/Ellipse/Text/Stamp etc.), pick Color/Size/Smoothing, then draw on the center canvas.'],
@@ -1196,10 +1201,10 @@ const USER_MANUAL_SECTIONS=[
     ['Box (R)','Click-drag to draw a rectangle outline.'],
     ['Ellipse (O)','Click-drag to draw an ellipse outline.'],
     ['Text (X)','Click canvas to place text. Set text content/font/size first in side panel (Eraser/Text/Shape FX section).'],
-    ['Move (M)','Moves/transforms active layer content for current frame (raster transform). Use Reset transform to undo transform.'],
+    ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform.'],
     ['Rotate (T)','Rotates active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
     ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
-    ['Lasso (A)','Selects an area by drawing a freeform selection. Used for shape-tween source selection (Set Shape A).'],
+    ['Lasso (A)','Draw a freeform selection around an object. When you release, the selected pixels are CUT from the active layer and moved onto a new layer (then tool switches to Move). Use this to separate one object so you can animate it independently. Also used for Shape Tween source selection (Set Shape A).'],
     ['Stamp (P)','Stamps selected prop/UI stamp onto active layer. Click to place, or drag to place while moving. Uses prop size/rotate/flip/silhouette settings.'],
     ['Beam (Y)','Draws a glowing beam line between two points. Beam length slider affects beam behavior/length setting.'],
     ['Colour','Sets current drawing/stamp silhouette color. Swatches below give quick preset colors.'],
