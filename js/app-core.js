@@ -185,7 +185,7 @@ const sc=$('scrub'); if(sc){ sc.max=frames.length; sc.value=cur.f+1; }
 const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()}
 function buildLY(){const L=$('lys');L.innerHTML='';[...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l?' cur':'');
 const e=document.createElement('button');e.textContent=m.v?'\u25cf':'\u25cb';e.title='Show or hide';e.onclick=ev=>{ev.stopPropagation();m.v=!m.v;buildLY();render();frames.forEach((_,k)=>thumb(k))};
-const n=document.createElement('input');n.type='text';n.value=m.n;n.oninput=()=>m.n=n.value;n.onfocus=()=>{cur.l=i;[...L.children].forEach(c=>c.classList.remove('cur'));d.classList.add('cur');syncRigUI()};
+const n=document.createElement('input');n.type='text';n.value=m.n;n.title='Layer name (click to rename)';n.placeholder='Layer name';n.oninput=()=>{m.n=n.value;save()};n.onfocus=()=>{cur.l=i;[...L.children].forEach(c=>c.classList.remove('cur'));d.classList.add('cur');syncRigUI()};
 const o=document.createElement('input');o.type='range';o.min=5;o.max=100;o.value=m.o*100;o.oninput=()=>{m.o=o.value/100;render();frames.forEach((_,k)=>thumb(k))};
 const hb=document.createElement('button');hb.textContent=m.type==='rig'?'R':'H';hb.title=m.type==='rig'?'Rig layer': 'Hold: show this drawing in every frame';hb.className=m.s?'on':'';hb.onclick=ev=>{ev.stopPropagation();if(m.type==='rig'){cur.l=i;buildLY();syncRigUI();return}toggleHold(i)};d.onclick=()=>{cur.l=i;buildLY();syncRigUI()};d.append(e,n,hb,o);L.append(d)});syncRigUI();
 const lb=$('lblend'); if(lb && LM[cur.l]) lb.value=LM[cur.l].blend||'source-over';
@@ -1144,7 +1144,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.3';
+const USER_MANUAL_VERSION='2026-03-13.4';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -1235,7 +1235,7 @@ const USER_MANUAL_SECTIONS=[
     ['Frame thumbnails','Click to select frame. Shows hold count, camera-key marker, and FX marker when present.']
   ]},
   {t:'Right panel: layers, onion skin, reference, captions',items:[
-    ['Layers list','Each row selects a layer. Circle button toggles visibility. Text is layer name (editable). H/R button toggles hold/static for raster layers (R is shown for rig layers). Slider controls opacity.'],
+    ['Layers list','Each row selects a layer. Circle button toggles visibility. The text field is the layer name (click it and type to rename). H/R button toggles hold/static for raster layers (R is shown for rig layers). Slider controls opacity.'],
     ['Add','Adds a new raster layer above current layer.'],
     ['+ Rig','Adds a rig (stickman) layer above current layer and switches to Move tool for posing.'],
     ['Delete (layer)','Deletes active layer (at least one layer remains).'],
