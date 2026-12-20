@@ -20,7 +20,7 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 
 ## Project structure
 
-`	ext
+```
 .
 +-- index.html                # Main entry point
 +-- Flipbook Studio.html      # Synced copy of index.html
@@ -44,8 +44,29 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 |   +-- vendor-mp4muxer.js    # MP4 muxer vendor script
 +-- api/
 |   +-- chat.js               # Vercel serverless Groq proxy
++-- assets/audio/             # generated music, 7 SFX and final mix for the demo reel
++-- 3-view-club.flipbook.json # finished 12 s demo project (audio included)
++-- 3-view-club.mp4           # rendered reel with sound (540x960, 24 fps)
++-- zero-followers-reel.flipbook.json
 +-- scripts/                  # build/maintenance helper scripts
 `
+
+## Bundled demo reel — "The 3-View Club"
+
+Open `3-view-club.flipbook.json` with **Open project** to load the finished 12-second reel:
+540×960, 24 fps, 24 timeline frames held ×12 (= 288 exposure frames). It includes
+all 53 UI stamps, exact on-screen text with emoji, 24 polished rig poses, a seamless
+120 BPM music loop, and 7 frame-placed SFX (frames 1, 4, 7, 11, 15, 15, 24).
+Frame 24 is identical to frame 1 so playback loops without a visible cut.
+
+`3-view-club.mp4` is the exported version with sound: a 24 fps encode with all
+288 exposure frames. The app's own **Export film** button also works and produces
+an MP4 directly from the project (`scripts/export_3view_from_app.py`). Rebuild everything with:
+
+```bash
+python scripts/build_3view_club.py
+python scripts/render_3view_mp4.py
+```
 
 ## Run locally
 

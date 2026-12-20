@@ -1,3 +1,4 @@
+import json
 from playwright.sync_api import sync_playwright
 
 html = 'file:///' + r'C:\Users\Admin\Desktop\Animation\index.html'.replace('\\', '/')
@@ -11,19 +12,19 @@ page.goto(html, wait_until='load', timeout=30000)
 page.wait_for_timeout(1000)
 
 page.set_input_files('#pif', proj)
-page.wait_for_timeout(2500)
+page.wait_for_timeout(5000)
 
 info = page.evaluate("""() => ({
   info: document.getElementById('info')?.textContent,
-  frames: document.getElementById('tl')?.children.length,
-  layers: Array.from(document.querySelectorAll('#lys button')).map(b=>b.textContent.trim()).filter(Boolean).slice(0,20),
+  frames: frames.length,
+  fps: +document.getElementById('fps')?.value,
+  canvas: [W, H],
   stamps: document.getElementById('uiprops')?.children.length,
-  fps: document.getElementById('fps')?.value,
-  canvasW: document.getElementById('cv')?.width,
-  canvasH: document.getElementById('cv')?.height,
-  holds: Array.from(document.getElementById('tl')?.children||[]).map(d=>d.textContent.trim()).slice(0,5)
+  fxClips: FX.length,
+  fxFrames: FX.map(c => c.f + 1),
+  musicBytes: (SC[si].au2D || '').length,
+  holds: frames.slice(0, 5).map(f => f.h)
 })""")
-import json
 print(json.dumps(info, ensure_ascii=True))
 page.screenshot(path=shot, full_page=False)
 print('screenshot', shot)
