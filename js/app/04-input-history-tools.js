@@ -3,8 +3,34 @@ function undo(){const h=hist.pop();if(!h)return;if('rig' in h){const curPose=rig
 function redoF(){const h=redo.pop();if(!h)return;if('rig' in h){const curPose=rigPoseFor(h.f,h.l); hist.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); if(h.rig){setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig);} cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;hist.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;hist.push({f:h.f,l:h.l,d:x.getImageData(0,0,W,H)});x.putImageData(h.d,0,0);cur.f=h.f;cur.l=h.l;sync()}
 $('undo').onclick=undo;$('redo').onclick=redoF;
 const pt=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};
+function layerHitAt(p){
+  const segs=[['head','neck'],['neck','hip'],['neck','lSh'],['lSh','lEl'],['lEl','lHa'],['neck','rSh'],['rSh','rEl'],['rEl','rHa'],['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo']];
+  for(let i=LM.length-1;i>=0;i--){
+    const m=LM[i]; if(!m||!m.v) continue;
+    if(m.type==='rig'){
+      const pose=rigPoseFor(cur.f,i); if(!pose) continue;
+      const j=stretchedJoints(pose);
+      for(const k in j){ if(Math.hypot(j[k].x-p.x,j[k].y-p.y) < 18) return i; }
+      for(const [a,b] of segs){const A=j[a],B=j[b]; if(!A||!B) continue; const vx=B.x-A.x,vy=B.y-A.y,l2=vx*vx+vy*vy||1; let t=((p.x-A.x)*vx+(p.y-A.y)*vy)/l2; t=Math.max(0,Math.min(1,t)); const dx=p.x-(A.x+vx*t),dy=p.y-(A.y+vy*t); if(dx*dx+dy*dy<100) return i;}
+      continue;
+    }
+    const q=(m.s&&m.sc)?m.sc:(frames[cur.f]&&frames[cur.f].c[i]); if(!q) continue;
+    const t=q._t||[1,0,0,1,0,0];
+    const det=t[0]*t[3]-t[1]*t[2]; if(!det) continue;
+    const lx=(t[3]*(p.x-t[4]) - t[2]*(p.y-t[5]))/det;
+    const ly=(-t[1]*(p.x-t[4]) + t[0]*(p.y-t[5]))/det;
+    if(lx<0||ly<0||lx>=W||ly>=H) continue;
+    try{ if(q.getContext('2d').getImageData(lx|0,ly|0,1,1).data[3]>8) return i; }catch(e){}
+  }
+  return -1;
+}
 let drw=null;
-cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();if(!LM[cur.l].v){flash('Layer is hidden');return}cv.setPointerCapture(e.pointerId);const p=pt(e);
+cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();cv.setPointerCapture(e.pointerId);const p=pt(e);
+  if(tool=='move'||tool=='rot'||tool=='scl'){
+    const hit=layerHitAt(p);
+    if(hit>=0 && hit!==cur.l){ cur.l=hit; buildLY(); render(); flash('Selected: '+(LM[cur.l]?.n||('Layer '+(cur.l+1)))); }
+  }
+  if(!LM[cur.l].v){flash('Layer is hidden');return}
   let coachResult=null;
   if(directorCoach&&directorCoach.currentStep){
     coachResult=directorCoach.verifyUserAction({type:'canvas-click',x:p.x,y:p.y,tool:directorTool,pose:directorPose,motion:directorMotion,time:tOf(cur.f)});
@@ -35,7 +61,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
   }
   // beam tool
   if(tool=='beam'){drw={beam:1,s:p,e:p}; sync1(); return;}
-  if(!LM[cur.l].s&&tool!='move'&&tool!='rot'&&tool!='scl')bake(cur.f,cur.l);
+  if(!LM[cur.l].s&&tool!='move'&&tool!='rot'&&tool!='scl'&&tool!='lasso')bake(cur.f,cur.l);
   if(tool=='fill'){pushH();fill(p.x|0,p.y|0);return}
   if(tool=='lasso'){drw={lasso:1,pts:[p]};return}
   if(tool=='text'){

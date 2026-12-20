@@ -32,10 +32,28 @@ const cloneC=c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[
 function toggleHold(i){if(playing)stop();const m=LM[i];if(m.s){frames.forEach(f=>{delete f.c[i]._t;const x=f.c[i].getContext('2d');x.clearRect(0,0,W,H);x.drawImage(m.sc,0,0)});m.s=false;m.sc=null}else{bake(cur.f,i);m.sc=cloneC(frames[cur.f].c[i]);m.s=true}hist=[];redo=[];sync()}
 {const b=$('lcp');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite range?';setTimeout(()=>{b.dataset.a='';b.textContent='Copy to range'},3000);return}b.dataset.a='';b.textContent='Copy to range';if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig); for(let i=LO();i<=HI();i++){if(i==cur.f)continue; setRigPose(i,cur.l,rigCopy(p)); } hist=[];sync(); return}
 const s=lay();for(let i=LO();i<=HI();i++){if(i==cur.f)continue;const q=frames[i].c[cur.l],x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(s,0,0);if(s._t)q._t=[...s._t];else delete q._t}hist=[];sync()}}
-function cutLasso(P){if(busy||LM[cur.l].s)return; lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
-const L=cur.l,src=lay(),path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach((q,i)=>{i?path.lineTo(q.x,q.y):path.moveTo(q.x,q.y);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});path.closePath();
-const nc=mk(),x=nc.getContext('2d');x.save();x.clip(path);x.drawImage(src,0,0);x.restore();const sx=src.getContext('2d');sx.save();sx.globalCompositeOperation='destination-out';sx.fill(path);sx.restore();
-LM.splice(L+1,0,{n:'Cut '+LM.length,v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach((f,i)=>f.c.splice(L+1,0,i==cur.f?nc:mk()));cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync(); flash('Lasso cut created. You can also use Set Shape A for shape tween.');}
+function cutLasso(P){if(busy)return; if(!LM[cur.l]||LM[cur.l].s||isRig(cur.l)){flash('Lasso cut works on a normal raster layer');return} lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
+const L=cur.l;
+const path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+P.forEach((q,i)=>{i?path.lineTo(q.x,q.y):path.moveTo(q.x,q.y);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});
+if(!isFinite(x0)||!isFinite(y0)||x1-x0<1||y1-y0<1){flash('Lasso selection was too small');return}
+path.closePath();
+// Bake transforms on all frames for this raster layer so cut matches what user sees.
+frames.forEach((f,i)=>bake(i,L));
+const hasPixels=frames.some(f=>{const c=f.c[L];try{const d=c.getContext('2d').getImageData(Math.max(0,x0|0),Math.max(0,y0|0),Math.max(1,Math.ceil(x1-x0)),Math.max(1,Math.ceil(y1-y0))).data;for(let i=3;i<d.length;i+=16)if(d[i]>0)return true}catch(e){}return false});
+if(!hasPixels){flash('Nothing inside lasso selection');return}
+const cutFrames=frames.map(f=>{
+  const src=f.c[L];
+  const nc=mk(),x=nc.getContext('2d');
+  x.save();x.clip(path);x.drawImage(src,0,0);x.restore();
+  const sx=src.getContext('2d');
+  sx.save();sx.globalCompositeOperation='destination-out';sx.fillStyle='#000';sx.fill(path);sx.restore();
+  return nc;
+});
+LM.splice(L+1,0,{n:'Cut '+LM.filter(m=>m.n.startsWith('Cut ')).length+1,v:1,o:1,blend:'source-over',blur:0,chroma:0});
+frames.forEach((f,i)=>f.c.splice(L+1,0,cutFrames[i]));
+cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync();
+flash('Lasso cut to new layer. Select/move/rotate this layer independently.');}
 $('lm').onclick=()=>{if(pre()||cur.l<1||LM[cur.l].s||LM[cur.l-1].s||isRig(cur.l)||isRig(cur.l-1))return;const L=cur.l,o=LM[L].o,vis=LM[L].v;frames.forEach((f,fi)=>{if(vis){bake(fi,L-1);const x=f.c[L-1].getContext('2d'),u=f.c[L],t=u._t;x.globalAlpha=o;if(t){x.save();x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(u,0,0);x.restore()}else x.drawImage(u,0,0);x.globalAlpha=1}f.c.splice(L,1)});LM.splice(L,1);cur.l=L-1;hist=[];sync()};
 const hasAud=()=>!!(aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b||c.d)||(SC[si]&&(SC[si].auD||SC[si].au2D||SC[si].au3D||SC[si].au||SC[si].au2||SC[si].au3)));
 const LO=()=>Math.min(frames.length,Math.max(1,+$('rf').value||1))-1,HI=()=>Math.min(frames.length,Math.max(LO()+1,+$('rt').value||frames.length))-1;
