@@ -34,15 +34,23 @@ def main():
     page.wait_for_function("() => document.getElementById('info')?.textContent.includes('Frame 1/1')", timeout=15000)
     boot_ms = (time.perf_counter() - started) * 1000
 
-    boot = page.evaluate("""() => ({
-      muxerPreloaded: performance.getEntriesByType('resource')
-        .some(r => r.name.includes('vendor-mp4muxer')),
-      deferScripts: [...document.scripts].filter(s => s.src).every(s => s.defer),
-      ready: !!window.__flipbookBooted
-    })""")
+    boot = page.evaluate("""() => {
+      const res = performance.getEntriesByType('resource');
+      const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+      return {
+        firstPaint: fcp ? Math.round(fcp.startTime) : null,
+        cssInHead: !!document.head.querySelector('link[rel=stylesheet]'),
+        muxerPreloaded: res.some(r => r.name.includes('vendor-mp4muxer')),
+        aiPreloaded: res.some(r => r.name.includes('ai-assistant')),
+        deferScripts: [...document.scripts].filter(s => s.src).every(s => s.defer),
+        ready: !!window.__flipbookBooted
+      };
+    }""")
     print('BOOT_MS', round(boot_ms))
     print('BOOT', json.dumps(boot))
+    assert boot['cssInHead'], 'stylesheet must be discovered in head'
     assert not boot['muxerPreloaded'], 'MP4 muxer must not load on page load'
+    assert not boot['aiPreloaded'], 'AI module must be lazy-loaded'
     assert boot['deferScripts'], 'all scripts should be deferred'
     assert boot['ready'], 'app boot flag missing'
 
@@ -94,6 +102,8 @@ def main():
 
     # A missing /api/chat (static server) must fall back fast, not retry/hang.
     page.click('#aiBtn')
+    page.wait_for_function("() => window.__aiAssistantReady === true", timeout=15000)
+    assert page.evaluate("() => typeof window.generateDirectorPlan === 'function'")
     page.fill('#aiIn', 'hello there')
     t0 = time.perf_counter()
     page.click('#aiSend')

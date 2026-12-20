@@ -94,8 +94,9 @@ Online AI asks each visitor for their own Groq API key. The key is held in memor
 
 ## Loading and connectivity
 
+- The landing/app shell keeps the stylesheet in `<head>` so first paint does not wait for the rest of the 22 KB document.
 - App scripts use `defer` with a cache-busted `?v=` query; both HTML entry files stay identical.
-- The 75 KB MP4 muxer is loaded only when **Export film** is used, not on page load.
+- The 75 KB MP4 muxer and the 40 KB AI panel module are loaded only when **Export film** or **AI** is first used.
 - Opening a project no longer decodes all audio up front. Music/SFX buffers are decoded on first play or export, and the waveform is drawn during browser idle time.
 - Autosave is debounced longer for audio-heavy projects so typing/drawing stays responsive.
 - The AI client detects offline mode, uses a 15 s timeout, retries once only for transient failures, and falls back to the built-in local assistant immediately for 401/404/501. The server uses current Groq model IDs with a hard 45 s ceiling across the fallback chain.

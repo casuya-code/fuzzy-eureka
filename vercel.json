@@ -1,6 +1,18 @@
 {
   "headers": [
     {
+      "source": "/",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=60, stale-while-revalidate=300" }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=60, stale-while-revalidate=300" }
+      ]
+    },
+    {
       "source": "/api/chat",
       "headers": [
         { "key": "Cache-Control", "value": "no-store" }
@@ -13,7 +25,7 @@
       ]
     },
     {
-      "source": "/(.*)\\.(png|jpg|jpeg|gif|svg|webp|wav|mp4|json)",
+      "source": "/(.*)\\.(png|jpg|jpeg|gif|svg|ico|webp|wav|mp4|json)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }
       ]

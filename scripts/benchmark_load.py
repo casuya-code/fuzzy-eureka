@@ -17,9 +17,14 @@ timing = page.evaluate("""() => {
   const res = performance.getEntriesByType('resource').map(r => ({
     name: r.name.split('/').pop(), ms: Math.round(r.duration), size: r.transferSize
   }));
+  const fcp = performance.getEntriesByName('first-contentful-paint')[0];
   return {
+    firstPaint: fcp ? Math.round(fcp.startTime) : null,
     domContentLoaded: Math.round(t.domContentLoadedEventEnd - t.startTime),
     load: Math.round(t.loadEventEnd - t.startTime),
+    cssInHead: !!document.head.querySelector('link[rel=stylesheet]'),
+    muxerPreloaded: res.some(r => r.name.includes('vendor-mp4muxer')),
+    aiPreloaded: res.some(r => r.name.includes('ai-assistant')),
     resources: res
   };
 }""")
