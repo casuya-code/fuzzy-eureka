@@ -1,0 +1,490 @@
+$('hitF').onclick=()=>{
+  if(pre())return; const f=clone(frames[cur.f]); const arr=[f,f,f]; frames.splice(cur.f+1,0,...arr); hist=[]; go(cur.f+1); flash('Hit-freeze: 3 hold frames added');
+};
+// Pre-load built-in UI stamps into props for quick use
+(async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
+
+/* frames */
+const go=(i)=>{if(i<0||i>=frames.length)return;cur.f=i;sync()};
+$('plh').onclick=async()=>{if(busy)return;if(playing)stop();if(FX.some(c=>c.b))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX);tick()};
+$('onT').onchange=e=>{ $('on').value = e.target.checked ? Math.max(1,+$('on').value||1) : 0; render(); };
+$('scrub').oninput=e=>{ if(playing)stop(); const i=Math.min(frames.length-1, Math.max(0, (+e.target.value||1)-1)); cur.f=i; sync(); };
+$('fa').onclick=()=>{frames.splice(cur.f+1,0,newFrame());hist=[];go(cur.f+1)};
+$('fd').onclick=()=>{const n=clone(frames[cur.f]);frames.splice(cur.f+1,0,n);hist=[];go(cur.f+1)};
+$('fx').onclick=()=>{if(frames.length<2)return;frames.splice(cur.f,1);hist=[];cur.f=Math.min(cur.f,frames.length-1);sync()};
+$('fl').onclick=()=>{const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];hist=[];go(i-1)};
+$('fr2').onclick=()=>{const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];hist=[];go(i+1)};
+$('h1').onclick=()=>{frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
+$('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=buildTL;
+$('bgc').oninput=e=>{bg=e.target.value;sync()};
+/* layers */
+$('la').onclick=()=>{LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
+$('lr').onclick=()=>{const r=defRig(1);const L={n:'Rig '+(LM.filter(m=>m.type==='rig').length+1),v:1,o:1,type:'rig',rig:r,glow:0,glowC:'#7df9ff'};LM.splice(cur.l+1,0,L);frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(!f.rig)f.rig={};const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr;f.rig[cur.l+1]=rigCopy(r)});cur.l++;hist=[];sync();setTool('move');flash('Rig layer added: drag joints, hand/foot uses IK')};
+$('ld').onclick=()=>{if(LM.length<2)return;LM.splice(cur.l,1);frames.forEach(f=>{f.c.splice(cur.l,1);if(f.rig){const nr={};for(const k in f.rig){const ki=+k;if(ki===cur.l)continue;nr[ki>cur.l?ki-1:ki]=f.rig[k]}f.rig=nr}});cur.l=Math.max(0,cur.l-1);hist=[];sync()};
+const swapL=d=>{const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;[LM[a],LM[b]]=[LM[b],LM[a]];frames.forEach(f=>{[f.c[a],f.c[b]]=[f.c[b],f.c[a]];if(f.rig){const ra=f.rig[a],rb=f.rig[b];if(ra===undefined)delete f.rig[b];else f.rig[b]=ra; if(rb===undefined)delete f.rig[a];else f.rig[a]=rb}});cur.l=b;hist=[];sync()};
+$('lu').onclick=()=>swapL(1);$('lo').onclick=()=>swapL(-1);
+/* playback */
+function stop(){playing=false;clearTimeout(timer);adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();$('pl').textContent='Play';$('pl').classList.add('on');sync()}
+function tick(){if(!playing)return;const f=frames[cur.f];const rp=f&&f.rig&&f.rig[cur.l];const pp=rp&&rp.prop;if(pp&&pp.released){if(!pp.init){pp.pos=pp.pos||{x:0,y:0};pp.v=pp.v||{x:0,y:0};pp.rotSpin=pp.rotSpin||0;pp.t=pp.t||0;pp.init=true;}pp.t=(pp.t||0)+1; const mp=window.AvAMotionPaths; if(mp && pp.arc){ const tt=Math.min(1, pp.t/24); const arc=mp.parabolicArc(tt, pp.arc.x0, pp.arc.y0, pp.arc.x1, pp.arc.y1, pp.arc.h); pp.pos.x=arc.x; pp.pos.y=arc.y; pp.rotSpin=(pp.rotSpin||0)+(pp.spin||0); } else { pp.pos.x+=(pp.v.x||0); pp.pos.y+=(pp.v.y||0); pp.v.y+=(pp.gravity||0.6); pp.rotSpin+=(pp.spin||0)*Math.PI/180; } }camDraw(cx,f,bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES);if(directorCoach)directorCoach.renderGuideOverlay(cx);document.querySelectorAll('.fr').forEach((d,i)=>d.classList.toggle('cur',i==cur.f));
+timer=setTimeout(()=>{if(cur.f>=HI()){if(!$('lp').checked)return stop();cur.f=LO();playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX)}else cur.f++;tick()},f.h*1000/(+$('fps').value||12))}
+$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();if(FX.some(c=>c.b))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';if(cur.f<LO()||cur.f>HI())cur.f=LO();playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX);tick()};
+/* export */
+const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.style.display='none';mb.innerHTML=''}};
+function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
+if(file){const bt=document.createElement('button');bt.textContent='Save file';bt.onclick=async()=>{const dl=await useDL();if(!dl){p.textContent='Saving files is not available in this view. Right-click or long-press to save.';return}try{await dl.save({filename:file.n.includes('.')?file.n:file.n+(file.b.type.includes('mp4')?'.mp4':'.webm'),data:file.b});p.textContent='Saved.'}catch(e){p.textContent=e&&e.code=='declined'?'Save cancelled.':'Could not save: '+((e&&e.message)||'error')}};mb.append(bt)}
+modal.style.display='flex'}
+
+
+const USER_MANUAL_VERSION='2026-03-13.12';
+const USER_MANUAL_SECTIONS=[
+  {t:'Common tasks (quick answers)',items:[
+    ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
+    ['If cut picks extra background','Undo (Ctrl/Cmd+Z), then try a tighter lasso, or manually erase/fix on the new/original layer. For clean animation, draw moving objects on separate layers from the start.'],
+    ['Animate without moving the whole drawing','Do not animate the shared layer. Select only the object\'s layer (or rig layer) before applying Move/Tween/Motion Path/Transform keyframes.'],
+  ]},
+  {t:'Start here (quick workflow)',items:[
+    ['1) Set canvas / project','Use "Canvas size" + "New at size" for a fresh project (double-click confirm). For an existing project, use "Open project" (.flipbook.json).'],
+    ['2) Pick a tool and draw','Choose a tool on the left (Brush/Eraser/Fill/Line/Box/Ellipse/Text/Stamp etc.), pick Color/Size/Smoothing, then draw on the center canvas.'],
+    ['3) Animate frame by frame','Use "New frame" or "Duplicate", turn Onion on, move to next frame, and draw changes. Press Play/Space to preview.'],
+    ['4) Add motion/polish','Use Camera keys, Layer Transform/Tween, Motion path, Smear/Trail/Hit-freeze, VFX, captions, and audio.'],
+    ['5) Export / save','Save project (.flipbook.json) often. Export with "Frame PNG", "Spritesheet", "PNG Seq", "Export clip", or "Export film". Use Alpha for transparent PNG exports.']
+  ]},
+  {t:'Workspace layout (where things are)',items:[
+    ['Top bar','Project/file actions, scene controls, export buttons, canvas size, theme, panel toggle, manual, and AI. On small screens it scrolls horizontally.'],
+    ['Left tool panel','Drawing/transform tools and tool settings (color, brush size, smoothing, beam length).'],
+    ['Center stage (canvas)','Main drawing area. Mouse/touch/stylus supported. Wheel zooms; Fit resets view.'],
+    ['Right side panel','Layers, onion skin/reference/captions/camera/rig/VFX/props/audio/lip-sync/tween controls. On mobile it can be hidden with Panel button and sections can collapse.'],
+    ['Bottom timeline','Playback controls, FPS/range, frame actions, audio import buttons, and frame thumbnails.'],
+    ['AI panel / Director panel','AI button opens chat assistant (help + safe actions). Director Coach opens a separate planning/checklist panel for scene plans.']
+  ]},
+  {t:'Top bar buttons (exactly what they do)',items:[
+    ['Undo','Undoes the last change (drawing/frame/layer/camera etc.). Shortcut: Ctrl/Cmd+Z.'],
+    ['Redo','Redoes an undone change. Shortcut: Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z.'],
+    ['Export clip','Exports the current scene only (respects From/To range). Tries fast MP4 export when supported; otherwise records WebM/video via browser recorder. Includes loaded audio tracks when possible.'],
+    ['Frame PNG','Exports the current frame as a PNG image. If Alpha is checked, background is transparent.'],
+    ['Spritesheet','Exports the selected frame range (From/To) into one PNG spritesheet grid. If Alpha is checked, background is transparent.'],
+    ['PNG Seq','Exports the selected frame range (From/To) as individual PNG files inside a ZIP. If Alpha is checked, frames are transparent.'],
+    ['Alpha checkbox','Affects Frame PNG, Spritesheet, and PNG Seq only. ON = transparent background (no paper fill). OFF = normal paper/background color.'],
+    ['Scene dropdown','Selects the active scene. Switching scenes saves current scene state in memory.'],
+    ['+ Scene','Creates a new blank scene (default Color/Lines layers, one frame).'],
+    ['Copy scene','Duplicates the current scene (layers, frames, camera, audio refs, props/settings tied to scene) and switches to the copy.'],
+    ['Scene <- / Scene ->','Moves the current scene earlier/later in film order.'],
+    ['Delete scene','Deletes current scene (needs a second click to confirm). At least one scene remains.'],
+    ['Preview film','Plays all scenes in order in the app (no file export). Press again to stop while previewing.'],
+    ['Export film','Exports all scenes in order as one video file. Tries fast MP4 path when supported; falls back to browser recording.'],
+    ['Fit','Resets canvas zoom/pan to fit the stage view.'],
+    ['Canvas size dropdown','Chooses size for a NEW project (does not resize current drawings). Options include 16:9, HD, Full HD, vertical 9:16, and square.'],
+    ['New at size','Starts a new blank project at selected canvas size. Double-click confirm because it clears the current project.'],
+    ['Canvas label (e.g. 960x540)','Shows current active canvas size.'],
+    ['Save project','Downloads a full project JSON file (.flipbook.json) including scenes/frames/layers/rigs/camera/props/audio data where available.'],
+    ['Open project','Loads a .flipbook.json project file from your device.'],
+    ['New','Starts a new blank project at current size. Double-click confirm because it clears current project.'],
+    ['Theme','Toggles light/dark theme.'],
+    ['Panel','Shows/hides the right side panel. Useful on phone/tablet.'],
+    ['Manual','Opens this master manual (you are here).'],
+    ['AI','Opens/closes AI Assistant panel.']
+  ]},
+  {t:'Left tools panel (drawing and transform tools)',items:[
+    ['Brush (B)','Freehand drawing on the active raster layer. Uses current Color, Size, and Smoothing.'],
+    ['Eraser (E)','Erases pixels on raster layers. Eraser mode is controlled in side panel (Normal / Fills only rough / Lines only rough).'],
+    ['Fill (G)','Flood-fills a clicked area on the active raster layer with current Color.'],
+    ['Line (L)','Click-drag to draw a straight line.'],
+    ['Box (R)','Click-drag to draw a rectangle outline.'],
+    ['Ellipse (O)','Click-drag to draw an ellipse outline.'],
+    ['Text (X)','Click canvas to place text. Set text content/font/size first in side panel (Eraser/Text/Shape FX section).'],
+    ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform.'],
+    ['Rotate (T)','Rotates active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
+    ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
+    ['Tool options bar (top, under the header)','Use Colour, Brush size, Smooth, Beam length, and the colour swatches in the bar across the top to control the drawing, stamp, and beam tools. These are the only tool-option controls; the left panel holds the tool buttons.'],
+    ['Lasso (A)','Draw a freeform selection around an object. When you release, the selected pixels are CUT from the active layer and moved onto a new layer (then tool switches to Move). Use this to separate one object so you can animate it independently. Also used for Shape Tween source selection (Set Shape A).'],
+    ['Stamp (P)','Stamps selected prop/UI stamp onto active layer. Click to place, or drag to place while moving. Uses prop size/rotate/flip/silhouette settings.'],
+    ['Beam (Y)','Draws a glowing beam line between two points. Beam length slider affects beam behavior/length setting.'],
+    ['Colour','Sets current drawing/stamp silhouette color. Swatches below give quick preset colors.'],
+    ['Size slider','Sets brush/stroke size (also shown as number).'],
+    ['Smoothing slider','Smooths brush strokes (higher = smoother/slower response).'],
+    ['Beam length','Controls beam tool length setting.']
+  ]},
+  {t:'Timeline and playback controls',items:[
+    ['Play / Stop','Plays animation preview. During playback, button becomes Stop. Space key also toggles play/stop (when not typing in an input).'],
+    ['Play from here','Starts playback from current frame instead of range start.'],
+    ['Onion checkbox (timeline bar)','Quick on/off for onion skin. If turned on and onion frames were 0, it switches to 1.'],
+    ['Scrub slider','Drag to jump quickly between frames.'],
+    ['Prev / Next frame buttons','Move one frame backward/forward. Keyboard: Left/Right arrows.'],
+    ['FPS input','Playback speed in frames per second. Higher = faster playback.'],
+    ['12 FPS / 24 FPS','Quick FPS presets.'],
+    ['Loop checkbox','When enabled, playback loops back to range start.'],
+    ['New frame','Inserts a blank frame after current frame.'],
+    ['Duplicate','Duplicates current frame (including drawing/layer content and rig data) after current frame.'],
+    ['Delete frame','Deletes current frame (keeps at least one frame).'],
+    ['Copy / Paste','Copy current frame to clipboard buffer, then paste as new frame after current frame. Frame paste requires same layer count.'],
+    ['Dialogue / Music / Fx track','Import audio files for dialogue, music, and persistent FX track.'],
+    ['+ Effect here','Adds a sound-effect clip starting at current frame (can add multiple).'],
+    ['- Effect','Removes effect clips that start at current frame.'],
+    ['Fx vol / Music vol','Volume sliders for FX and music tracks.'],
+    ['From / To','Frame range used by playback-from-range logic and exports (clip/spritesheet/PNG seq/film uses scene ranges as applicable). Leave To empty to use end.'],
+    ['Move <- / Move -> (frame reorder)','Moves current frame earlier/later in timeline.'],
+    ['Hold + / Hold -','Changes how long current frame is held (frame exposure). Shown as xN on thumbnail.'],
+    ['Frame thumbnails','Click to select frame. Shows hold count, camera-key marker, and FX marker when present.']
+  ]},
+  {t:'Right panel: layers, onion skin, reference, captions',items:[
+    ['Layers list','Each row selects a layer. Circle button toggles visibility. The text field is the layer name (click it and type to rename). H/R button toggles hold/static for raster layers (R is shown for rig layers). Slider controls opacity.'],
+    ['Add','Adds a new raster layer above current layer.'],
+    ['+ Rig','Adds a rig (stickman) layer above current layer and switches to Move tool for posing.'],
+    ['Delete (layer)','Deletes active layer (at least one layer remains).'],
+    ['Up / Down','Reorders active layer.'],
+    ['Merge down','Merges active raster layer into the one below it (raster workflow).'],
+    ['Copy to range','Copies active layer content/settings across a frame range (useful for repeated elements).'],
+    ['Reset transform','Clears move/rotate/scale transform for active layer on current frame.'],
+    ['Blend','Sets blend mode for active layer (Normal, Multiply, Screen, Add/Glow, Overlay, Darken, Lighten).'],
+    ['Onion frames','How many previous/next frames to show as onion ghosts (0-3).'],
+    ['Paper','Sets background/paper color (also used by non-alpha exports).'],
+    ['Reference image Import/Remove','Loads an image as tracing reference (not a drawing layer). Remove clears it.'],
+    ['Reference Opacity','Controls visibility of reference image overlay.'],
+    ['Captions Text / Length / Add / Remove','Adds caption text starting at current frame for N frames, or removes caption at current frame.']
+  ]},
+  {t:'Right panel: camera and motion',items:[
+    ['Camera Centre X/Y, Zoom %, Angle','Edits camera values for current frame/camera key behavior.'],
+    ['Set key (camera)','Creates/updates a camera key at current frame.'],
+    ['Remove key (camera)','Removes camera key at current frame.'],
+    ['Clear (camera)','Clears camera keys (camera animation).'],
+    ['Camera easing','Interpolation style between camera keys (Linear, Ease in-out, Ease out, Step).'],
+    ['Easing preview','Small graph showing selected camera easing curve.'],
+    ['Layer Transform Keyframes (Set/Remove/Clear All)','Stores transform keyframes for a layer so motion can be interpolated. "Frames" and easing affect generated interpolation.'],
+    ['Motion path dropdown','Choose AvA motion path preset (arc, bounce, dash, settle, whip, ricochet, orbit, figure8, jitter).'],
+    ['Motion path Frames','Number of frames used when applying a motion path.'],
+    ['Apply Path','Applies selected motion path to active raster layer (creates motion over frames). Best after positioning the layer/object for the move.'],
+    ['Tween active layer','Generates in-between frames by changing Move X/Y, Rotate, Scale over N frames with easing. Good for simple raster motion.']
+  ]},
+  {t:'Right panel: rigging, poses, and VFX',items:[
+    ['Stickman Rig note','Rig tools work on a Rig layer. Select rig layer first. Drag joints directly on canvas. Hand/foot drags use IK. Double-click a joint to pin pivot.'],
+    ['Rig Stroke / Width / Head / Scale','Controls rig appearance (line color/thickness, head style, body scale).'],
+    ['Pivot X / Y','Pivot point for rotate/scale transforms (also useful for non-rig transforms).'],
+    ['Keyframe pose','Saves current rig pose as key at current frame.'],
+    ['Reset pose','Resets rig to default pose.'],
+    ['Int. Rig Poses','Interpolates rig poses between keyed poses.'],
+    ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
+    ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
+    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost. Imported poses are scaled to match the app rig size. Older imported poses auto-rescale when you click them (or re-import).'],
+    ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
+    ['Angle / Spread','Controls debris burst direction/spread.'],
+    ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
+    ['Backdrop / UI Stamps','Quick background/window/grid helpers and built-in UI stamp selection.'],
+    ['Starter template: Desktop fight (AvA)','Creates a ready-made desktop fight starter scene (replaces current project). Good for quick AvA-style tests.'],
+    ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.']
+  ]},
+  {t:'Right panel: eraser/text/shape FX, props, audio, lip-sync',items:[
+    ['Eraser mode','Normal / Fills only (rough) / Lines only (rough). Note: this is a rough mode selector; true vector fill/line erase is limited.'],
+    ['Text input + Font + Size + Text tool','Set content/style, choose Text tool, click canvas to place text.'],
+    ['Motion blur / Chroma','Per-layer visual effects (blur and chromatic offset) for active layer.'],
+    ['Shape tween (basic)','Workflow: draw a shape -> select with Lasso -> Set Shape A -> modify/draw target shape on same layer -> Shape Tween (generate frames). Best for simple shapes.'],
+    ['Props Import/Remove/Stamp tool','Import images as props (PNG/JPG/SVG), select in grid, stamp onto canvas. Remove deletes selected prop.'],
+    ['Prop Size / Rotate / Flip / Silhouette','Controls how the next stamp is placed. Silhouette fills prop with current color.'],
+    ['Effect clips list','Shows frame-placed sound effects. Use + Effect here / - Effect in timeline.'],
+    ['Lip-sync shapes (Shut/Small/Mid/Wide)','On a mouth layer/frame, capture mouth shapes; then Apply to range using dialogue audio and sensitivity. Clear shapes resets saved mouth shapes.'],
+    ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead.']
+  ]},
+  {t:'AI Assistant and Director Coach (how to use)',items:[
+    ['Open AI','Click AI button (top bar). Panel includes quick chips, chat log, and input box.'],
+    ['What AI can do','Explains features, tells you where to click, gives QA/review feedback, and runs safe predefined actions (rig presets, camera shake/flash, FPS, playback, motion paths, etc.).'],
+    ['What AI cannot do','It cannot generate arbitrary drawings/images from text and cannot run arbitrary code. It uses safe predefined app actions.'],
+    ['AI key (Groq)','Online AI asks for your Groq API key per visitor/tab. Key is used for the request and cleared on API errors. If deployment has server-side GROQ_API_KEY, that may be used as fallback.'],
+    ['AI troubleshooting','If opened as file://, online AI will fail; use `vercel dev` or deployed HTTPS URL. If model/key fails, re-enter key.'],
+    ['Director Coach button','Opens Director panel (scene planning/checklist overlay).'],
+    ['Director workflow','Write a scene idea (action/shot), click Generate Director Plan, then follow steps. Use Skip Step / Hide Guide Overlay as needed. Load Sample Plan gives an offline example.'],
+    ['Director input rule','Director expects a scene idea, not a question. Question-like input is redirected to AI chat.'],
+    ['Director status/notes/suggestions','Panel shows plan status, notes, suggestions (can be added), and step checklist with active/completed/skipped states.']
+  ]},
+  {t:'Saving, exporting, and file behavior',items:[
+    ['Autosave','The app autosaves in browser storage (local) when possible. This is convenience, not a replacement for file saves.'],
+    ['Save project (.flipbook.json)','Best for full editable backup/sharing. Includes project structure (scenes, frames, layers, rigs, camera, props, etc.).'],
+    ['Open project','Loads a saved .flipbook.json project.'],
+    ['Frame PNG','Single frame image export. Good for thumbnails or quick sharing.'],
+    ['Spritesheet','One image containing a frame range in a grid. Good for game engines/pipelines.'],
+    ['PNG Seq (ZIP)','One PNG per frame in a ZIP. Good for external video editors/compositors.'],
+    ['Export clip / Export film','Video export. Clip = current scene range. Film = all scenes in sequence. Audio support depends on browser/export path.'],
+    ['Alpha exports','Use Alpha checkbox for transparent PNG/Spritesheet/PNG Seq. Video export does not use the same transparent-alpha workflow.']
+  ]},
+  {t:'Keyboard shortcuts and tips',items:[
+    ['Space','Play/Stop.'],
+    ['Left / Right Arrow','Previous / Next frame.'],
+    ['N','New frame.'],
+    ['B / E / G / L / R / O / X / M / T / S / A / P / Y','Select tool (Brush/Eraser/Fill/Line/Box/Ellipse/Text/Move/Rotate/Scale/Lasso/Stamp/Beam).'],
+    ['[ and ]','Decrease/increase brush size.'],
+    ['Ctrl/Cmd+Z','Undo.'],
+    ['Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z','Redo.'],
+    ['Ctrl/Cmd+C / Ctrl/Cmd+V','Copy/Paste frame.'],
+    ['0','Fit canvas to view.'],
+    ['Mouse wheel over stage','Zoom in/out.'],
+    ['Practical tip','For smooth action: use Duplicate frame, Onion skin, small pose changes, camera easing, and Action Polish (smear/trail/hit-freeze).']
+  ]},
+  {t:'Troubleshooting and known limits',items:[
+    ['AI says local file / CORS / 404','Open via deployed URL or run locally with `vercel dev` so `/api/chat` exists.'],
+    ['Director returns invalid plan / 502','Retry with a clear scene idea (not a question). Check Groq key/model availability. If needed, use AI chat for guidance.'],
+    ['Video export fails','Browser codec support varies. Try another browser, shorter range, or use PNG Seq/Spritesheet.'],
+    ['No sound in export/playback','Make sure audio files are imported and browser allows playback. Some exports depend on supported recorder/encoder paths.'],
+    ['Saved project missing some media','Use Save project for full project JSON; also keep original imported media files when possible.'],
+    ['Manual is master reference (IMPORTANT)','Whenever any UI/feature changes, update `USER_MANUAL_SECTIONS` in `js/app-core.js` (and bump `USER_MANUAL_VERSION`) in the same change. Keep `index.html` and `Flipbook Studio.html` synced.'],
+    ['Current limits','No full vector bezier/path editor, no full bone/mesh IK rig, no 3D/parallax camera, no node compositor, no arbitrary AI image generation, and shape tween/physics are basic.']
+  ]}
+];
+function openManual(){
+  const wrap=document.createElement('div');
+  wrap.style.maxWidth='min(1040px,94vw)';
+  wrap.style.maxHeight='80vh';
+  wrap.style.overflow='auto';
+  wrap.style.padding='6px 2px 2px';
+  wrap.style.lineHeight='1.45';
+  wrap.style.color='var(--tx)';
+
+  const h=document.createElement('div');
+  h.innerHTML='<h2 style="margin:0 0 6px 0;font-size:22px">Flipbook Studio User Manual</h2>'
+    + '<div style="color:var(--mu);font-size:12px;margin-bottom:8px">Master manual for this app. If a feature/UI changes, this manual must be updated in the same change. Version: <b>' + USER_MANUAL_VERSION + '</b></div>';
+  wrap.appendChild(h);
+
+  const tools=document.createElement('div');
+  tools.style.display='flex';
+  tools.style.gap='8px';
+  tools.style.flexWrap='wrap';
+  tools.style.alignItems='center';
+  tools.style.margin='0 0 10px 0';
+  tools.style.position='sticky';
+  tools.style.top='0';
+  tools.style.background='var(--panel)';
+  tools.style.padding='6px 0';
+  tools.style.zIndex='2';
+  const search=document.createElement('input');
+  search.type='search';
+  search.placeholder='Search manual (tool, export, rig, alpha, camera...)';
+  search.style.flex='1 1 260px';
+  search.style.minWidth='180px';
+  search.style.padding='8px 10px';
+  search.style.border='1px solid var(--line)';
+  search.style.borderRadius='8px';
+  search.style.background='var(--panel2)';
+  search.style.color='var(--tx)';
+  const count=document.createElement('div');
+  count.style.fontSize='12px';
+  count.style.color='var(--mu)';
+  tools.append(search,count);
+  wrap.appendChild(tools);
+
+  const nav=document.createElement('div');
+  nav.style.display='flex';
+  nav.style.flexWrap='wrap';
+  nav.style.gap='6px';
+  nav.style.margin='0 0 10px 0';
+  wrap.appendChild(nav);
+
+  const content=document.createElement('div');
+  wrap.appendChild(content);
+
+  function render(filter=''){
+    const q=(filter||'').trim().toLowerCase();
+    content.innerHTML=''; nav.innerHTML='';
+    let total=0;
+    USER_MANUAL_SECTIONS.forEach((sec,si)=>{
+      const items=sec.items.filter(([name,desc])=>!q || (name+' '+desc+' '+sec.t).toLowerCase().includes(q));
+      if(!items.length) return;
+      total += items.length;
+      const chip=document.createElement('button');
+      chip.textContent=sec.t;
+      chip.style.fontSize='11px';
+      chip.style.padding='4px 8px';
+      chip.onclick=()=>{ const el=content.querySelector('[data-sec="'+si+'"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); };
+      nav.appendChild(chip);
+
+      const s=document.createElement('section');
+      s.dataset.sec=String(si);
+      s.style.margin='0 0 12px 0';
+      s.style.padding='12px';
+      s.style.border='1px solid var(--line)';
+      s.style.borderRadius='10px';
+      s.style.background='var(--panel2)';
+      const sh=document.createElement('h3');
+      sh.textContent=sec.t;
+      sh.style.margin='0 0 10px 0';
+      sh.style.fontSize='16px';
+      s.appendChild(sh);
+
+      const list=document.createElement('div');
+      list.style.display='grid';
+      list.style.gap='8px';
+      items.forEach(([name,desc])=>{
+        const row=document.createElement('div');
+        row.style.padding='8px 10px';
+        row.style.border='1px solid var(--line)';
+        row.style.borderRadius='8px';
+        row.style.background='rgba(127,127,127,.04)';
+        const n=document.createElement('div');
+        n.style.fontWeight='700';
+        n.style.marginBottom='2px';
+        n.textContent=name;
+        const d=document.createElement('div');
+        d.style.color='var(--mu)';
+        d.style.fontSize='12px';
+        d.style.whiteSpace='pre-wrap';
+        d.textContent=desc;
+        row.appendChild(n); row.appendChild(d); list.appendChild(row);
+      });
+      s.appendChild(list); content.appendChild(s);
+    });
+    count.textContent = total + ' item' + (total===1?'':'s') + (q ? ' matching "'+filter+'"' : ' total');
+    if(!total){
+      const empty=document.createElement('div');
+      empty.style.padding='16px';
+      empty.style.border='1px dashed var(--line)';
+      empty.style.borderRadius='8px';
+      empty.style.color='var(--mu)';
+      empty.textContent='No manual items matched your search. Try: export, alpha, rig, camera, tween, onion, audio, director, save.';
+      content.appendChild(empty);
+    }
+  }
+  search.addEventListener('input',()=>render(search.value));
+  render('');
+  show(wrap,'Master manual: search, browse sections, then close by clicking outside the popup.',null);
+  setTimeout(()=>{ try{ search.focus(); }catch(e){} }, 50);
+}
+
+function crc32(u8){let c=~0;for(let i=0;i<u8.length;i++){c^=u8[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return (~c)>>>0;}
+function makeZip(files){ // files: [{name,data:Uint8Array}]
+  const enc=s=>new TextEncoder().encode(s); let local=[], central=[], offset=0;
+  for(const f of files){
+    const name=enc(f.name), data=f.data, crc=crc32(data);
+    const lh=new Uint8Array(30+name.length); const dv=new DataView(lh.buffer);
+    dv.setUint32(0,0x04034b50,true); dv.setUint16(4,20,true); dv.setUint16(6,0,true); dv.setUint16(8,0,true);
+    dv.setUint16(10,0,true); dv.setUint16(12,0,true); dv.setUint32(14,crc,true);
+    dv.setUint32(18,data.length,true); dv.setUint32(22,data.length,true); dv.setUint16(26,name.length,true); dv.setUint16(28,0,true);
+    lh.set(name,30); local.push(lh,data);
+    const ch=new Uint8Array(46+name.length); const cv=new DataView(ch.buffer);
+    cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true); cv.setUint16(8,0,true); cv.setUint16(10,0,true);
+    cv.setUint16(12,0,true); cv.setUint16(14,0,true); cv.setUint32(16,crc,true);
+    cv.setUint32(20,data.length,true); cv.setUint32(24,data.length,true); cv.setUint16(28,name.length,true); cv.setUint16(30,0,true);
+    cv.setUint16(32,0,true); cv.setUint16(34,0,true); cv.setUint16(36,0,true); cv.setUint32(38,0,true); cv.setUint32(42,offset,true);
+    ch.set(name,46); central.push(ch);
+    offset += lh.length + data.length;
+  }
+  const centralSize=central.reduce((n,p)=>n+p.length,0);
+  const end=new Uint8Array(22); const ev=new DataView(end.buffer);
+  ev.setUint32(0,0x06054b50,true); ev.setUint16(4,0,true); ev.setUint16(6,0,true); ev.setUint16(8,files.length,true); ev.setUint16(10,files.length,true);
+  ev.setUint32(12,centralSize,true); ev.setUint32(16,offset,true); ev.setUint16(20,0,true);
+  return new Blob([...local,...central,end], {type:'application/zip'});
+}
+$('exseq').onclick=async()=>{
+  if(busy) return; if(playing)stop(); commit(); busy=true; $('exseq').disabled=true;
+  try{
+  const a=LO(), b=HI(); const count=Math.max(1,b-a+1);
+  const alpha=$('expAlpha')&&$('expAlpha').checked;
+  const tmp=mk(), tx=tmp.getContext('2d'); const files=[]; const pad=Math.max(3,String(b+1).length);
+  $('info').textContent='Exporting PNG sequence...';
+  for(let i=0;i<count;i++){
+    const fi=a+i; const fr=frames[fi]; if(!fr) continue;
+    tx.setTransform(1,0,0,1,0,0); tx.clearRect(0,0,W,H);
+    camDraw(tx,fr,alpha?'transparent':bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
+    const blob = await new Promise(r=>tmp.toBlob(r,'image/png'));
+    if(!blob) continue;
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    files.push({name:`frame_${String(fi+1).padStart(pad,'0')}.png`, data:buf});
+    if(i%5===0){ $('info').textContent=`Exporting PNG sequence ${i+1}/${count}...`; await new Promise(r=>setTimeout(r,0)); }
+  }
+  const zip=makeZip(files);
+  const im=document.createElement('div'); im.textContent='PNG sequence ZIP ready.';
+  show(im,`PNG sequence exported (${count} frames${alpha?', transparent':''}).`,{b:zip,n:'frames-seq-'+(si+1)+'.zip'});
+  $('info').textContent=`PNG sequence exported (${count} frames).`;
+  } finally { busy=false; $('exseq').disabled=false; sync(); }
+};
+$('exp').onclick=()=>{const c=mk(),x=c.getContext('2d'); const alpha=$('expAlpha')&&$('expAlpha').checked; if(!alpha){x.fillStyle=bg;x.fillRect(0,0,W,H);} compose(frames[cur.f],x);const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,(alpha?'Transparent ':'')+'Frame PNG exported. Use Save file, or right-click/long-press the image.',{b,n:'frame-'+(cur.f+1)+(alpha?'-alpha':'')+'.png'}))};
+$('exs').onclick=async()=>{
+  if(playing)stop(); commit();
+  const a=LO(), b=HI();
+  const count=Math.max(1,b-a+1);
+  const cols=Math.ceil(Math.sqrt(count));
+  const rows=Math.ceil(count/cols);
+  const alpha=$('expAlpha')&&$('expAlpha').checked;
+  const sheet=document.createElement('canvas'); sheet.width=W*cols; sheet.height=H*rows;
+  const sx=sheet.getContext('2d'); if(!alpha){ sx.fillStyle=bg; sx.fillRect(0,0,sheet.width,sheet.height); }
+  const tmp=mk(), tx=tmp.getContext('2d');
+  for(let i=0;i<count;i++){
+    const fi=a+i; const fr=frames[fi]; if(!fr) continue;
+    tx.setTransform(1,0,0,1,0,0); tx.clearRect(0,0,W,H);
+    camDraw(tx,fr,alpha?'transparent':bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
+    const col=i%cols, row=Math.floor(i/cols);
+    sx.drawImage(tmp,col*W,row*H);
+  }
+  const im=new Image(); im.src=sheet.toDataURL('image/png');
+  sheet.toBlob(blob=>show(im,`Spritesheet exported (${count} frames, ${cols}x${rows}${alpha?', transparent':''}).`,{b:blob,n:'spritesheet-'+(si+1)+(alpha?'-alpha':'')+'.png'}));
+};
+$('exw').onclick=async()=>{if(playing)stop();commit();if(await fastExport([{s:SC[si],a:LO(),b:HI()}],'clip'))return;if(!window.MediaRecorder){flash('This browser cannot record video');return}
+const c=mk(),x=c.getContext('2d'),fps=+$('fps').value||12,m=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+const vs=c.captureStream(fps);let dst;if(hasAud()){await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t))}const rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6}),ch=[];rec.ondataavailable=e=>ch.push(e.data);
+const done=new Promise(r=>rec.onstop=r);$('exw').disabled=true;rec.start();if(dst){playAud(tOf(LO()));playFx(tOf(LO()),frames,fps,FX)}
+for(const f of frames.slice(LO(),HI()+1)){camDraw(x,f,bg,camAt(frames.indexOf(f)),CAPS,frames.indexOf(f),SC[si].flashes||FLASHES);await new Promise(r=>setTimeout(r,f.h*1000/fps))}
+rec.stop();adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();if(dst){G1.disconnect(dst);G2.disconnect(dst);G3.disconnect(dst)}await done;$('exw').disabled=false;const v=document.createElement('video');v.src=URL.createObjectURL(new Blob(ch,{type:rec.mimeType||'video/webm'}));v.controls=true;v.loop=true;v.autoplay=true;v.muted=true;
+show(v,'Clip recorded at '+fps+' FPS.',{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'clip'})};
+$('th').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme=='dark':!matchMedia('(prefers-color-scheme:light)').matches;r.dataset.theme=d?'light':'dark'};
+/* keys */
+addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const k=e.key.toLowerCase();
+if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();e.shiftKey?redoF():undo();return}
+if((e.ctrlKey||e.metaKey)&&k=='y'){e.preventDefault();redoF();return}
+if((e.ctrlKey||e.metaKey)&&k=='c'){$('fc').click();return}if((e.ctrlKey||e.metaKey)&&k=='v'){$('fp').click();return}
+const t=TOOLS.find(t=>t[2].toLowerCase()==k);if(t&&!e.ctrlKey&&!e.metaKey){setTool(t[0]);return}
+if(k==' '){e.preventDefault();$('pl').click()}else if(k=='arrowleft')go(cur.f-1);else if(k=='arrowright')go(cur.f+1);else if(k=='n')$('fa').click();else if(k=='0')$('fit').click();else if(k=='['){size=Math.max(1,size-2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}else if(k==']'){size=Math.min(200,size+2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}});
+function fitWrap(){const st=$('stage'),cs=getComputedStyle(st),aw=st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),ah=st.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);let w=aw,h=aw*H/W;if(ah>80&&h>ah){h=ah;w=ah*W/H}const wr=$('wrap');wr.style.width=Math.max(50,Math.floor(w))+'px';wr.style.height=Math.max(50,Math.floor(h))+'px'}
+function setSize(w,h){W=w;H=h;cv.width=w;cv.height=h;T.width=w;T.height=h;pivot={x:w/2,y:h/2};const K=Math.min(w,h)/540;size=Math.max(1,Math.round(6*K));const _sz=$('sz'),_szv=$('szv'); if(_sz) _sz.value=size; if(_szv) _szv.textContent=size;const v=w+'x'+h,o=$('cs');if(o&&!([...o.options].some(q=>q.value==v))){const q=document.createElement('option');q.value=v;q.textContent=w+' x '+h;o.append(q)}if(o)o.value=v;const csi=$('csi'); if(csi) csi.textContent='Canvas '+w+'x'+h;fitWrap()}
+new ResizeObserver(fitWrap).observe($('stage'));addEventListener('resize',fitWrap);
+{const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()}}
+setSize(W,H);
+fillSC();render();buildTL();buildLY();load();
+
+/* Mobile UI enhancements */
+(function(){
+  function setupPanelToggle(){
+    const btn=document.getElementById('panelBtn');
+    const app=document.getElementById('app');
+    if(!btn||!app) return;
+    const apply=(hidden)=>{
+      app.classList.toggle('side-hidden', !!hidden);
+      btn.classList.toggle('on', !hidden);
+      btn.textContent = hidden ? 'Show Panel' : 'Hide Panel';
+      btn.title = hidden ? 'Show side panel' : 'Hide side panel';
+    };
+    let hidden = window.innerWidth <= 900 ? true : false;
+    apply(hidden);
+    btn.addEventListener('click',()=>{ hidden=!hidden; apply(hidden); });
+    window.addEventListener('resize',()=>{
+      // keep user choice, but ensure layout sane
+      if(window.innerWidth>900 && hidden===false) apply(false);
+    });
+  }
+  function setupMobilePanel(){
+    const side=document.getElementById('side'); if(!side) return;
+    const hs=[...side.querySelectorAll('h4')];
+    hs.forEach((h,i)=>{
+      if(h.dataset.mob==='1') return;
+      h.dataset.mob='1';
+      h.style.cursor='pointer';
+      h.style.userSelect='none';
+      h.title='Tap to collapse/expand section';
+      const wrap=document.createElement('div');
+      wrap.className='side-sec';
+      wrap.style.display='contents';
+      let n=h.nextSibling;
+      const nodes=[];
+      while(n && !(n.nodeType===1 && n.tagName==='H4')){ const next=n.nextSibling; nodes.push(n); n=next; }
+      h.after(wrap);
+      nodes.forEach(node=>wrap.appendChild(node));
+      const toggle=()=>{
+        if(window.innerWidth>900){ wrap.style.display='contents'; h.style.opacity=''; return; }
+        const collapsed=wrap.dataset.collapsed==='1';
+        wrap.dataset.collapsed=collapsed?'0':'1';
+        wrap.style.display=collapsed?'contents':'none';
+        h.style.opacity=collapsed?'':'0.75';
+      };
+      h.addEventListener('click',()=>{ if(window.innerWidth<=900){ const collapsed=wrap.dataset.collapsed==='1'; wrap.dataset.collapsed=collapsed?'0':'1'; wrap.style.display=collapsed?'contents':'none'; h.style.opacity=collapsed?'':'0.75'; }});
+      // collapse some sections by default on small screens
+      if(i>2 && window.innerWidth<=900){ wrap.dataset.collapsed='1'; wrap.style.display='none'; h.style.opacity='0.75'; }
+      window.addEventListener('resize',()=>{ if(window.innerWidth>900){ wrap.style.display='contents'; h.style.opacity=''; wrap.dataset.collapsed='0'; } });
+    });
+  }
+  function init(){ const mb=document.getElementById('manualBtn'); if(mb && mb.dataset.bound!=='1'){ mb.dataset.bound='1'; mb.addEventListener('click',()=>{ try{ openManual(); }catch(e){ console.error(e); alert('Could not open manual: '+(e&&e.message?e.message:e)); } }); } setupPanelToggle(); setupMobilePanel(); }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
