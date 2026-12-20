@@ -183,16 +183,34 @@ function buildTL(){camUI();const t=$('tl');t.innerHTML='';frames.forEach((f,i)=>
 $('info').textContent=`Frame ${cur.f+1}/${frames.length} · ${(frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12)).toFixed(1)}s`;
 const sc=$('scrub'); if(sc){ sc.max=frames.length; sc.value=cur.f+1; }
 const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()}
-function buildLY(){const L=$('lys');L.innerHTML='';[...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l?' cur':'');
-const e=document.createElement('button');e.textContent=m.v?'\u25cf':'\u25cb';e.title='Show or hide';e.onclick=ev=>{ev.stopPropagation();m.v=!m.v;buildLY();render();frames.forEach((_,k)=>thumb(k))};
-const n=document.createElement('input');n.type='text';n.value=m.n;n.title='Layer name (click to rename)';n.placeholder='Layer name';n.onclick=ev=>ev.stopPropagation();n.oninput=()=>{m.n=n.value;save()};n.onfocus=()=>{cur.l=i;[...L.children].forEach(c=>c.classList.remove('cur'));d.classList.add('cur');syncRigUI()};
-const o=document.createElement('input');o.type='range';o.min=5;o.max=100;o.value=m.o*100;o.onclick=ev=>ev.stopPropagation();o.oninput=()=>{m.o=o.value/100;render();frames.forEach((_,k)=>thumb(k))};
-const hb=document.createElement('button');hb.textContent=m.type==='rig'?'R':'H';hb.title=m.type==='rig'?'Rig layer': 'Hold: show this drawing in every frame';hb.className=m.s?'on':'';hb.onclick=ev=>{ev.stopPropagation();if(m.type==='rig'){cur.l=i;buildLY();syncRigUI();return}toggleHold(i)};d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,n,hb,o);L.append(d)});syncRigUI();
-const lb=$('lblend'); if(lb && LM[cur.l]) lb.value=LM[cur.l].blend||'source-over';
-const mb=$('mblur'); if(mb && LM[cur.l]) mb.value=+(LM[cur.l].blur||0);
-const cb=$('chroma'); if(cb && LM[cur.l]) cb.value=+(LM[cur.l].chroma||0);
+function buildLY(){
+  const L=$('lys');
+  const active=document.activeElement;
+  const keepName = active && active.tagName==='INPUT' && active.dataset && active.dataset.layerName!=null ? {i:+active.dataset.layerName, start:active.selectionStart, end:active.selectionEnd} : null;
+  L.innerHTML='';[...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l?' cur':'');
+  const e=document.createElement('button');e.textContent=m.v?'\u25cf':'\u25cb';e.title='Show or hide';e.onclick=ev=>{ev.stopPropagation();m.v=!m.v;buildLY();render();frames.forEach((_,k)=>thumb(k))};
+  const n=document.createElement('input');n.type='text';n.value=m.n;n.title='Layer name (click to rename)';n.placeholder='Layer name';n.dataset.layerName=String(i);
+    n.onclick=ev=>ev.stopPropagation();
+    n.onpointerdown=ev=>ev.stopPropagation();
+    n.onmousedown=ev=>ev.stopPropagation();
+    n.ontouchstart=ev=>ev.stopPropagation();
+    n.onkeydown=ev=>{ev.stopPropagation(); if(ev.key==='Enter'){ev.preventDefault(); n.blur();}};
+    n.oninput=()=>{m.n=n.value;save();};
+    n.onchange=()=>{m.n=n.value;save();};
+    n.onblur=()=>{m.n=n.value;save();};
+    n.onfocus=()=>{cur.l=i;[...L.children].forEach(c=>c.classList.remove('cur'));d.classList.add('cur');syncRigUI()};
+  const o=document.createElement('input');o.type='range';o.min=5;o.max=100;o.value=m.o*100;o.onclick=ev=>ev.stopPropagation();o.oninput=()=>{m.o=o.value/100;render();frames.forEach((_,k)=>thumb(k))};
+  const hb=document.createElement('button');hb.textContent=m.type==='rig'?'R':'H';hb.title=m.type==='rig'?'Rig layer': 'Hold: show this drawing in every frame';hb.className=m.s?'on':'';hb.onclick=ev=>{ev.stopPropagation();if(m.type==='rig'){cur.l=i;buildLY();syncRigUI();return}toggleHold(i)};d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,n,hb,o);L.append(d)});
+  syncRigUI();
+  const lb=$('lblend'); if(lb && LM[cur.l]) lb.value=LM[cur.l].blend||'source-over';
+  const mb=$('mblur'); if(mb && LM[cur.l]) mb.value=+(LM[cur.l].blur||0);
+  const cb=$('chroma'); if(cb && LM[cur.l]) cb.value=+(LM[cur.l].chroma||0);
+  if(keepName){
+    const inp=L.querySelector('input[data-layer-name="'+keepName.i+'"]');
+    if(inp){ inp.focus({preventScroll:true}); try{ inp.setSelectionRange(keepName.start, keepName.end); }catch(e){} }
+  }
 }
-let _wt=0;function sync(){render();buildTL();buildLY();mouthUI();fxUI();save();clearTimeout(_wt);_wt=setTimeout(drawWave,120)}
+let _wt=0;function isEditingLayerName(){const a=document.activeElement; return !!(a && a.tagName==='INPUT' && a.dataset && a.dataset.layerName!=null);} function sync(opts={}){const keep = opts.keepLayerNameFocus || isEditingLayerName(); render();buildTL(); if(!keep) buildLY(); else { /* keep layer row inputs stable while renaming */ } mouthUI();fxUI();save();clearTimeout(_wt);_wt=setTimeout(drawWave,120)}
 let Z=1,PX=0,PY=0,pan=null,clip=null,ACX,ASRC,G1,G2,G3;const aud=new Audio(),aud2=new Audio(),aud3=new Audio();
 const applyV=()=>{$('wrap').style.transform=`translate(${PX}px,${PY}px) scale(${Z})`};
 $('stage').addEventListener('wheel',e=>{e.preventDefault();const r=$('wrap').getBoundingClientRect(),a0=r.left+r.width/2,b0=r.top+r.height/2,nz=Math.min(8,Math.max(.25,Z*(e.deltaY<0?1.15:1/1.15))),ux=(e.clientX-a0)/Z,uy=(e.clientY-b0)/Z;PX+=e.clientX-ux*nz-a0;PY+=e.clientY-uy*nz-b0;Z=nz;applyV()},{passive:false});
