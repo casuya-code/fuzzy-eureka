@@ -3,17 +3,97 @@ import io
 import json
 import os
 import re
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import audio_3view as audio
 
 ROOT = r'C:\Users\Admin\Desktop\Animation'
 W, H = 540, 960
 IMPACT = r'C:\Windows\Fonts\impact.ttf'
 ARIAL = r'C:\Windows\Fonts\arial.ttf'
+EMOJI = r'C:\Windows\Fonts\seguiemj.ttf'
+
+HOOK = 'MY REEL GOT 3 VIEWS.'
+WAIT = "Here's who they were."
+MOM = 'So proud of you baby ❤️'
+MOM_HANDLE = '— @mom_heart'
+MOM_REACT = "It's just my mom."
+BOT = 'CHECK MY PROFILE 🔥🔥 FREE FOLLOW BACK!!!'
+BOT_HANDLE = '— @crypto_king_99'
+BOT_REACT = "It's a bot. Of course."
+YOU = 'why did I post this 😭'
+YOU_HANDLE = '— @you'
+YOU_REACT = 'The third view was ME.'
+FINAL = "Tag someone who's also in the 3-view club 👇"
+FINAL_STEPS = [
+    "Tag someone who's",
+    "Tag someone who's also in the",
+    "Tag someone who's also in the 3-view club",
+    FINAL,
+]
 
 
-def f(size, bold=False):
-    return ImageFont.truetype(IMPACT if bold else ARIAL, size)
+def _font(size, emoji=False, bold=True):
+    path = EMOJI if emoji else (IMPACT if bold else ARIAL)
+    return ImageFont.truetype(path, size)
+
+
+def _is_emoji(ch):
+    o = ord(ch)
+    return o >= 0x1F000 or 0x2600 <= o <= 0x27BF or o in (0xFE0F, 0x20E3)
+
+
+def _runs(s):
+    out = []
+    for ch in s:
+        flag = _is_emoji(ch)
+        if out and out[-1][0] == flag:
+            out[-1][1].append(ch)
+        else:
+            out.append((flag, [ch]))
+    return [(flag, ''.join(chars)) for flag, chars in out]
+
+
+def _measure(d, s, size, bold=True):
+    total = 0
+    for emoji, run in _runs(s):
+        total += d.textlength(run, font=_font(size, emoji, bold))
+    return total
+
+
+def txt(d, xy, s, size=32, fill=(255, 255, 255, 255), bold=True,
+        anchor='mm', stroke=2, max_width=None):
+    """Text with Impact + Segoe UI Emoji fallback, optionally shrunk to fit."""
+    if max_width:
+        while size > 8 and _measure(d, s, size, bold) > max_width:
+            size -= 1
+    runs = _runs(s)
+    if len(runs) == 1 and not runs[0][0] and max_width is None:
+        d.text(xy, s, font=_font(size, False, bold), fill=fill,
+               anchor=anchor, stroke_width=stroke, stroke_fill=(0, 0, 0, 220))
+        return
+    fonts = [_font(size, emoji, bold) for emoji, _ in runs]
+    widths = [d.textlength(run, font=ft) for (_, run), ft in zip(runs, fonts)]
+    total = sum(widths)
+    if anchor.startswith('m'):
+        x = xy[0] - total / 2
+    elif anchor.startswith('r'):
+        x = xy[0] - total
+    else:
+        x = xy[0]
+    probe = fonts[0]
+    bb = d.textbbox((0, 0), 'M', font=probe)
+    if anchor.endswith('m'):
+        y = xy[1] - (bb[3] - bb[1]) / 2 - bb[1]
+    else:
+        y = xy[1] - bb[1]
+    for (_, run), ft, w in zip(runs, fonts, widths):
+        d.text((x, y), run, font=ft, fill=fill,
+               stroke_width=stroke, stroke_fill=(0, 0, 0, 220))
+        x += w
 
 
 def blank():
@@ -24,11 +104,6 @@ def png_url(img):
     b = io.BytesIO()
     img.save(b, format='PNG')
     return 'data:image/png;base64,' + base64.b64encode(b.getvalue()).decode('ascii')
-
-
-def txt(d, xy, s, size=32, fill=(255, 255, 255, 255), bold=True, anchor='mm', stroke=2):
-    d.text(xy, s, font=f(size, bold), fill=fill, anchor=anchor,
-           stroke_width=stroke, stroke_fill=(0, 0, 0, 220))
 
 
 # ---------- static layers ----------
@@ -45,20 +120,16 @@ def make_bg():
 def make_phone():
     im = blank()
     d = ImageDraw.Draw(im)
-    # phone shell
     d.rounded_rectangle([80, 110, 460, 786], radius=28,
                         fill=(9, 9, 11, 255), outline=(39, 39, 42, 255), width=3)
     d.rounded_rectangle([205, 118, 335, 124], radius=3, fill=(39, 39, 42, 255))
-    # header
     d.rounded_rectangle([96, 130, 444, 174], radius=8, fill=(24, 24, 27, 255))
     txt(d, (112, 152), 'Reels', 24, (244, 244, 245, 255), anchor='lm', stroke=0)
     d.rectangle([416, 140, 434, 156], outline=(228, 228, 231, 255), width=2)
     d.ellipse([420, 144, 430, 154], outline=(228, 228, 231, 255), width=1)
-    # progress bar
     d.rounded_rectangle([96, 752, 444, 758], radius=3, fill=(63, 63, 70, 255))
     d.rounded_rectangle([96, 752, 220, 758], radius=3, fill=(225, 48, 108, 255))
     d.ellipse([216, 748, 228, 760], fill=(225, 48, 108, 255))
-    # right action rail
     for cy in [270, 370, 470, 570]:
         d.ellipse([410, cy - 18, 446, cy + 18], fill=(39, 39, 42, 230),
                   outline=(82, 82, 91, 255), width=2)
@@ -67,29 +138,56 @@ def make_phone():
 
 # ---------- animated layers ----------
 
-COMMENTS = {
-    4: [],
-    5: [],
-    6: [],
-    7: [('@mom_heart', 'So proud of you baby', 100, 620, 340)],
-    8: [('@mom_heart', 'So proud of you baby', 100, 620, 340)],
-    9: [('@mom_heart', 'So proud of you baby', 100, 620, 340)],
-    10: [('@mom_heart', 'So proud of you baby', 100, 620, 340)],
-    11: [('@crypto_king_99', 'CHECK MY PROFILE FREE FOLLOW BACK!!!', 100, 620, 340)],
-    12: [('@crypto_king_99', 'CHECK MY PROFILE FREE FOLLOW BACK!!!', 100, 620, 340)],
-    13: [('@crypto_king_99', 'CHECK MY PROFILE FREE FOLLOW BACK!!!', 100, 620, 340)],
-    14: [('@crypto_king_99', 'CHECK MY PROFILE FREE FOLLOW BACK!!!', 100, 620, 340)],
-    15: [('@you', 'why did I post this', 100, 620, 340)],
-    16: [('@you', 'why did I post this', 100, 620, 340)],
-    17: [('@you', 'why did I post this', 100, 620, 340)],
-    18: [('@you', 'why did I post this', 100, 620, 340)],
-}
-for _fi in range(19, 25):
-    COMMENTS[_fi] = [
-        ('@mom_heart', 'So proud of you baby', 100, 470, 340),
-        ('@crypto_king_99', 'CHECK MY PROFILE FREE FOLLOW BACK!!!', 100, 570, 340),
-        ('@you', 'why did I post this', 100, 670, 340),
+def _bubble(handle, body, x, y, w=340):
+    return (handle, body, x, y, w)
+
+
+COMMENTS = {}
+for i in (7, 8, 9, 10):
+    COMMENTS[i] = [_bubble('@mom_heart', MOM, 100, 620)]
+for i in (11, 12, 13, 14):
+    COMMENTS[i] = [_bubble('@crypto_king_99', BOT, 100, 610)]
+for i in (15, 16, 17, 18):
+    COMMENTS[i] = [_bubble('@you', YOU, 100, 620)]
+for i in (19, 20, 21, 22, 23):
+    COMMENTS[i] = [
+        _bubble('@mom_heart', MOM, 100, 470),
+        _bubble('@crypto_king_99', BOT, 100, 570),
+        _bubble('@you', YOU, 100, 670),
     ]
+# Frame 24 is identical to frame 1 so the loop cut is invisible.
+
+TEXTS = {}
+for i in (1, 2, 3):
+    TEXTS[i] = [(HOOK, 50, 60)]
+TEXTS[2].append(('Posting...', 22, 830))
+TEXTS[3].append(('Posted', 22, 830))
+for i in (4, 5, 6):
+    TEXTS[i] = [(WAIT, 30, 60)]
+for i in (7, 8):
+    TEXTS[i] = [(MOM, 22, 50), (MOM_HANDLE, 16, 84)]
+for i in (9, 10):
+    TEXTS[i] = [(MOM_REACT, 30, 60)]
+for i in (11, 12):
+    TEXTS[i] = [(BOT, 19, 46), (BOT_HANDLE, 15, 80)]
+for i in (13, 14):
+    TEXTS[i] = [(BOT_REACT, 30, 60)]
+for i in (15, 16):
+    TEXTS[i] = [(YOU, 24, 50), (YOU_HANDLE, 15, 82)]
+for i in (17, 18):
+    TEXTS[i] = [(YOU_REACT, 30, 60)]
+for k, i in enumerate((19, 20, 21, 22)):
+    TEXTS[i] = [(FINAL_STEPS[k], 24, 52)]
+TEXTS[23] = [(FINAL, 24, 52)]
+TEXTS[24] = [(HOOK, 50, 60)]
+
+COUNTERS = {}
+for i in (4, 5, 6):
+    COUNTERS[i] = '0 views'
+for i in (7, 8, 9, 10, 11, 12, 13, 14):
+    COUNTERS[i] = '1 follower'
+for i in (15, 16, 17, 18, 19, 20, 21, 22, 23):
+    COUNTERS[i] = '3 views'
 
 
 def make_comments(idx):
@@ -99,18 +197,11 @@ def make_comments(idx):
         d.rounded_rectangle([x, y, x + w, y + 82], radius=12,
                             fill=(39, 39, 42, 245), outline=(63, 63, 70, 255), width=2)
         d.ellipse([x + 14, y + 18, x + 42, y + 46], fill=(82, 82, 91, 255))
-        txt(d, (x + 54, y + 28), handle, 15, (228, 228, 231, 255), anchor='lm', stroke=0)
-        txt(d, (x + 54, y + 56), body, 13, (161, 161, 170, 255), anchor='lm', stroke=0, bold=False)
+        txt(d, (x + 54, y + 28), handle, 15, (228, 228, 231, 255),
+            anchor='lm', stroke=0)
+        txt(d, (x + 54, y + 56), body, 13, (161, 161, 170, 255),
+            anchor='lm', stroke=0, bold=False, max_width=w - 66)
     return im
-
-
-COUNTERS = {}
-for _i in [4, 5, 6]:
-    COUNTERS[_i] = '0 views'
-for _i in [7, 8, 9, 10, 11, 12, 13, 14]:
-    COUNTERS[_i] = '1 follower'
-for _i in [15, 16, 17, 18, 19, 20, 21, 22, 23, 24]:
-    COUNTERS[_i] = '3 views'
 
 
 def make_counters(idx):
@@ -124,39 +215,11 @@ def make_counters(idx):
     return im
 
 
-TEXTS = {
-    1: [('MY REEL GOT 3 VIEWS.', 50, 60)],
-    2: [('MY REEL GOT 3 VIEWS.', 50, 60), ('Posting...', 22, 830)],
-    3: [('MY REEL GOT 3 VIEWS.', 50, 60), ('Posted', 22, 830)],
-    4: [("Here's who they were.", 30, 60)],
-    5: [("Here's who they were.", 30, 60)],
-    6: [("Here's who they were.", 30, 60)],
-    7: [("It's just my mom.", 30, 60)],
-    8: [("It's just my mom.", 30, 60)],
-    9: [("It's just my mom.", 30, 60)],
-    10: [("It's just my mom.", 30, 60)],
-    11: [("It's a bot. Of course.", 30, 60)],
-    12: [("It's a bot. Of course.", 30, 60)],
-    13: [("It's a bot. Of course.", 30, 60)],
-    14: [("It's a bot. Of course.", 30, 60)],
-    15: [('why did I post this', 24, 50), ('The third view was ME.', 30, 88)],
-    16: [('why did I post this', 24, 50), ('The third view was ME.', 30, 88)],
-    17: [('why did I post this', 24, 50), ('The third view was ME.', 30, 88)],
-    18: [('why did I post this', 24, 50), ('The third view was ME.', 30, 88)],
-    19: [('Tag someone in the 3-view club', 26, 52), ('👇', 26, 88)],
-    20: [('Tag someone in the 3-view club', 26, 52), ('👇', 26, 88)],
-    21: [('Tag someone in the 3-view club', 26, 52), ('👇', 26, 88)],
-    22: [('Tag someone in the 3-view club', 26, 52), ('👇', 26, 88)],
-    23: [('Tag someone in the 3-view club', 26, 52), ('👇', 26, 88)],
-    24: [('MY REEL GOT 3 VIEWS.', 50, 60)],
-}
-
-
 def make_text(idx):
     im = blank()
     d = ImageDraw.Draw(im)
     for s, size, y in TEXTS.get(idx, []):
-        txt(d, (270, y), s, size, (255, 255, 255, 255), stroke=3)
+        txt(d, (270, y), s, size, (255, 255, 255, 255), stroke=3, max_width=470)
     return im
 
 
@@ -167,40 +230,54 @@ def make_fx(idx):
         d.rounded_rectangle([80, 110, 460, 786], radius=28,
                             fill=(220, 38, 38, 45))
     if 15 <= idx <= 18:
-        # heart burst
         d.polygon([(270, 560), (230, 520), (210, 480), (250, 490), (270, 520),
                    (290, 490), (330, 480), (310, 520)], fill=(255, 46, 99, 240))
-    if idx == 24:
-        d.rectangle([0, 0, W, H], fill=(255, 255, 255, 45))
+    if 19 <= idx <= 23:
+        r = 120 + (idx - 19) * 18
+        d.ellipse([270 - r, 480 - r, 270 + r, 480 + r],
+                  outline=(225, 48, 108, 26 + (idx - 19) * 8), width=4)
     return im
 
 
 # ---------- rig poses ----------
 
-def make_pose(hy=280, lean=0.0, arms='neutral', facepalm=False, point=False):
+def make_pose(hy=280, lean=0.0, arms='neutral', facepalm=False, point=False,
+              stretch=1.0, scale=1.0, head='solid'):
     hip = (270, 620)
-    neck = (270 + lean * 18, hy + 55)
-    head = (270 + lean * 24, hy)
-    spine = (270 + lean * 9, (neck[1] + hip[1]) / 2)
-    lsh = (240 + lean * 15, hy + 70)
-    rsh = (300 + lean * 15, hy + 70)
+    neck = [270 + lean * 18, hy + 55]
+    head_pt = [270 + lean * 24, hy]
+    spine = [270 + lean * 9, (neck[1] + hip[1]) / 2]
+    lsh = [240 + lean * 15, hy + 70]
+    rsh = [300 + lean * 15, hy + 70]
     if arms == 'up':
-        lel, lha = (215, hy + 30), (195, hy - 10)
-        rel, rha = (325, hy + 30), (345, hy - 10)
+        lel, lha = [215, hy + 30], [195, hy - 10]
+        rel, rha = [325, hy + 30], [345, hy - 10]
+    elif arms == 'wave':
+        lel, lha = [210, hy + 35], [175, hy + 5]
+        rel, rha = [330, hy + 25], [365, hy - 5]
     elif arms == 'facepalm':
-        lel, lha = (250, hy + 35), (head[0], hy + 5)
-        rel, rha = (290, hy + 35), (head[0] + 10, hy + 10)
+        lel, lha = [250, hy + 35], [head_pt[0], hy + 5]
+        rel, rha = [290, hy + 35], [head_pt[0] + 10, hy + 10]
     elif point:
-        lel, lha = (245, hy + 120), (230, hy + 165)
-        rel, rha = (330, hy + 80), (430, hy + 40)
+        lel, lha = [245, hy + 120], [230, hy + 165]
+        rel, rha = [330, hy + 80], [430, hy + 40]
+    elif arms == 'shrug':
+        lel, lha = [220, hy + 110], [205, hy + 140]
+        rel, rha = [320, hy + 110], [335, hy + 140]
     else:
-        lel, lha = (220, hy + 125), (205, hy + 170)
-        rel, rha = (320, hy + 125), (335, hy + 170)
+        lel, lha = [220, hy + 125], [205, hy + 170]
+        rel, rha = [320, hy + 125], [335, hy + 170]
+    # scale joints away from the hip (same rule as the app's rig scale slider)
+    pts = [neck, head_pt, spine, lsh, rsh, lel, lha, rel, rha]
+    if scale != 1.0:
+        for p in pts:
+            p[0] = hip[0] + (p[0] - hip[0]) * scale
+            p[1] = hip[1] + (p[1] - hip[1]) * scale
     return {
-        'stroke': '#F97316', 'width': 6, 'head': 'solid', 'scale': 1,
-        'glow': 6, 'glowC': '#F97316',
+        'stroke': '#F97316', 'width': 6, 'head': head, 'scale': scale,
+        'stretch': stretch, 'glow': 6, 'glowC': '#F97316',
         'j': {
-            'head': {'x': head[0], 'y': head[1]},
+            'head': {'x': head_pt[0], 'y': head_pt[1]},
             'neck': {'x': neck[0], 'y': neck[1]},
             'spineCtrl': {'x': spine[0], 'y': spine[1]},
             'hip': {'x': hip[0], 'y': hip[1]},
@@ -219,40 +296,48 @@ def make_pose(hy=280, lean=0.0, arms='neutral', facepalm=False, point=False):
     }
 
 
+# hy, lean, arms, facepalm, point, stretch, scale
 POSE_SPEC = {
-    1: (250, 0.0, 'up', False, False),
-    2: (235, 0.0, 'up', False, False),
-    3: (250, 0.0, 'up', False, False),
-    4: (265, -0.1, 'neutral', False, False),
-    5: (285, -0.2, 'neutral', False, False),
-    6: (305, -0.3, 'neutral', False, False),
-    7: (245, 0.1, 'up', False, False),
-    8: (235, 0.1, 'up', False, False),
-    9: (265, 0.0, 'neutral', False, False),
-    10: (295, -0.2, 'neutral', False, False),
-    11: (275, 0.2, 'neutral', False, False),
-    12: (280, 0.25, 'neutral', False, False),
-    13: (270, 0.2, 'neutral', False, False),
-    14: (280, 0.25, 'neutral', False, False),
-    15: (300, 0.0, 'facepalm', True, False),
-    16: (295, 0.1, 'facepalm', True, False),
-    17: (305, -0.1, 'facepalm', True, False),
-    18: (295, 0.0, 'facepalm', True, False),
-    19: (280, 0.0, 'neutral', False, False),
-    20: (275, 0.0, 'neutral', False, False),
-    21: (270, 0.0, 'neutral', False, False),
-    22: (265, 0.0, 'neutral', False, False),
-    23: (260, 0.0, 'point', False, True),
-    24: (250, 0.0, 'point', False, True),
+    1: (250, 0.00, 'up', False, False, 1.00, 1.03),
+    2: (232, 0.00, 'up', False, False, 1.05, 1.06),
+    3: (250, 0.00, 'wave', False, False, 1.00, 1.03),
+    4: (268, -0.10, 'neutral', False, False, 0.98, 1.00),
+    5: (288, -0.20, 'neutral', False, False, 0.94, 0.98),
+    6: (308, -0.30, 'neutral', False, False, 0.90, 0.96),
+    7: (245, 0.10, 'up', False, False, 1.02, 1.02),
+    8: (232, 0.14, 'wave', False, False, 1.04, 1.04),
+    9: (266, 0.05, 'neutral', False, False, 1.00, 1.00),
+    10: (296, -0.18, 'neutral', False, False, 0.94, 0.97),
+    11: (276, 0.20, 'neutral', False, False, 0.98, 1.00),
+    12: (283, 0.26, 'neutral', False, False, 0.96, 0.99),
+    13: (272, 0.22, 'neutral', False, False, 0.98, 1.00),
+    14: (281, 0.25, 'neutral', False, False, 0.96, 0.99),
+    15: (300, 0.00, 'facepalm', True, False, 0.96, 1.00),
+    16: (292, 0.10, 'facepalm', True, False, 0.94, 0.99),
+    17: (305, -0.10, 'facepalm', True, False, 0.96, 1.01),
+    18: (295, 0.00, 'facepalm', True, False, 0.94, 1.00),
+    19: (282, 0.00, 'shrug', False, False, 1.00, 1.00),
+    20: (276, 0.00, 'shrug', False, False, 1.02, 1.01),
+    21: (270, 0.00, 'shrug', False, False, 1.02, 1.02),
+    22: (264, 0.00, 'neutral', False, False, 1.04, 1.03),
+    23: (258, 0.00, 'point', False, True, 1.05, 1.05),
+    24: (250, 0.00, 'up', False, False, 1.00, 1.03),
 }
 
+
+def pose_for(i):
+    hy, lean, arms, face, point, stretch, scale = POSE_SPEC[i]
+    return make_pose(hy, lean, arms, face, point, stretch, scale)
+
+
 POSE_LIBRARY = [
-    {'n': 'hopeful_bounce', 'd': make_pose(240, 0, 'up')},
-    {'n': 'refresh_slump', 'd': make_pose(300, -0.3)},
-    {'n': 'mom_perk', 'd': make_pose(235, 0.1, 'up')},
-    {'n': 'bot_tense', 'd': make_pose(280, 0.25)},
-    {'n': 'facepalm_spin', 'd': make_pose(300, 0, 'facepalm', True)},
-    {'n': 'point_camera', 'd': make_pose(260, 0, 'point', False, True)},
+    {'n': 'hopeful_bounce', 'd': make_pose(232, 0, 'up', stretch=1.05, scale=1.06)},
+    {'n': 'refresh_slump', 'd': make_pose(308, -0.3, stretch=0.90, scale=0.96)},
+    {'n': 'mom_perk', 'd': make_pose(232, 0.14, 'wave', stretch=1.04, scale=1.04)},
+    {'n': 'bot_tense', 'd': make_pose(283, 0.26, stretch=0.96, scale=0.99)},
+    {'n': 'shrug', 'd': make_pose(276, 0, 'shrug', stretch=1.02, scale=1.01)},
+    {'n': 'facepalm_spin', 'd': make_pose(300, 0, 'facepalm', True, stretch=0.96)},
+    {'n': 'point_camera', 'd': make_pose(258, 0, 'point', False, True, 1.05, 1.05)},
 ]
 
 
@@ -276,7 +361,7 @@ def layer(name, static, rig=False, sc=None):
         'type': 'rig' if rig else 'raster',
         'blend': 'source-over', 'blur': 0, 'chroma': 0,
         'glow': 0, 'glowC': '#7df9ff',
-        'rig': make_pose(260) if rig else None,
+        'rig': pose_for(1) if rig else None,
         'sc': sc,
     }
 
@@ -296,7 +381,6 @@ def build():
 
     frames = []
     for i in range(1, 25):
-        hy, lean, arms, face, point = POSE_SPEC[i]
         frames.append({
             'h': 12,
             'c': [
@@ -305,8 +389,14 @@ def build():
                 png_url(make_text(i)), png_url(make_fx(i)),
             ],
             't': [None] * 7,
-            'rig': {'2': make_pose(hy, lean, arms, face, point)},
+            'rig': {'2': pose_for(i)},
         })
+
+    _folder, music_sig, clips = audio.write_assets(ROOT)
+    fx = [
+        {'n': name, 'f': frame, 'v': vol, 'd': audio.wav_url(sig)}
+        for name, frame, vol, sig in clips
+    ]
 
     scene = {
         'n': 'The 3-View Club',
@@ -314,8 +404,10 @@ def build():
         'bg': '#12151E',
         'fps': 24,
         'd1': 0, 'd2': 0, 'd3': 0,
-        'au': '', 'auD': '', 'au2': '', 'au2D': '', 'au3': '', 'au3D': '',
-        'cam': [], 'caps': [], 'flashes': [], 'fx': [],
+        'au': '', 'auD': '',            # Dialogue: none
+        'au2': '', 'au2D': audio.wav_url(music_sig),  # Music: 120 BPM lo-fi
+        'au3': '', 'au3D': '',          # Fx track uses frame-placed clips below
+        'cam': [], 'caps': [], 'flashes': [], 'fx': fx,
         'mouth': [None, None, None, None],
         'ref': None,
         'frames': frames,
@@ -333,14 +425,20 @@ def build():
             'totalExposureFrames': 288,
             'timelineFrames': 24,
             'holdPerFrame': 12,
-            'note': 'Starter project: static BG/PhoneUI, rig creator, stamps and text placed. Animate rig poses per beat.'
+            'audio': {
+                'music': 'assets/audio/music.wav (120 BPM, seamless 12 s loop)',
+                'sfx': [{'name': n, 'frame': f + 1, 'volume': v}
+                        for n, f, v, _ in clips],
+            },
+            'note': 'Finished starter: exact on-screen text, 24 polished rig poses, '
+                    '7 frame-placed SFX and music. Frame 24 matches frame 1 for a clean loop.'
         }
     }
     out = os.path.join(ROOT, '3-view-club.flipbook.json')
     with open(out, 'w', encoding='utf-8') as fh:
-        json.dump(project, fh, ensure_ascii=False)
+        json.dump(project, fh, ensure_ascii=False, separators=(',', ':'))
     print('wrote', out)
-    print('frames', len(frames), 'props', len(project['props']))
+    print('frames', len(frames), 'props', len(project['props']), 'fx', len(fx))
 
 
 if __name__ == '__main__':
