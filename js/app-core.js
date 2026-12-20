@@ -788,7 +788,30 @@ function makePose(name){ // built-in poses relative to canvas
   if(name==='Knockback'){for(const k in J){J[k].x-=s*0.4;J[k].y-=s*0.05}J.head.x-=s*0.2;J.neck.x-=s*0.1;J.rHa.x=cx+s*0.2;J.rHa.y=cy-s*0.3;J.lHa.x=cx-s*0.1;J.lHa.y=cy-s*0.2;J.rFo.x=cx+s*0.3;}
   return b;
 }
-function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();pose.stroke=curp.stroke;pose.width=curp.width;pose.head=curp.head; // keep style
+function normalizePoseToRigScale(pose, refPose){
+  try{
+    // Use limb lengths (stable across sit/crouch poses) to detect old under-scaled imports.
+    const segs=[['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo'],['neck','hip'],['lSh','lEl'],['lEl','lHa'],['rSh','rEl'],['rEl','rHa']];
+    const avg=(p)=>{
+      let n=0,sum=0; for(const [a,b] of segs){ const A=p.j[a],B=p.j[b]; if(!A||!B) continue; const d=Math.hypot(A.x-B.x,A.y-B.y); if(d>0){sum+=d;n++;} }
+      return n?sum/n:0;
+    };
+    const ps=avg(pose), rs=avg(refPose);
+    if(!ps || !rs) return pose;
+    const ratio = rs / ps;
+    // Only fix clearly tiny imports (old bug produced ~0.5x). Avoid resizing intentional poses.
+    if(ratio < 1.35 || ratio > 2.6) return pose;
+    const cx=pose.j.hip.x, cy=pose.j.hip.y;
+    for(const k in pose.j){
+      pose.j[k].x = cx + (pose.j[k].x-cx) * ratio;
+      pose.j[k].y = cy + (pose.j[k].y-cy) * ratio;
+    }
+    pose.scale = (pose.scale||1) * ratio;
+  }catch(e){}
+  return pose;
+}
+function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();const before=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); normalizePoseToRigScale(pose, curp); const after=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); if(p.d && before!==after){ p.d = rigCopy(pose); save(); }
+  pose.stroke=curp.stroke;pose.width=curp.width;pose.head=curp.head; // keep style
   // scale/translate pose to current hip position
   const dx=curp.j.hip.x-pose.j.hip.x, dy=curp.j.hip.y-pose.j.hip.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy}
   commitRigPose(pose);};g.appendChild(b);});updateCoachHighlights()}
@@ -811,7 +834,7 @@ function mapImportedPosePreset(name, src, meta={}){
   };
   const pose=defRig(1);
   // keep current style if rig selected
-  pose.stroke=base.stroke||pose.stroke; pose.width=base.width||pose.width; pose.head=base.head||pose.head; pose.scale=base.scale||pose.scale;
+  pose.stroke=base.stroke||pose.stroke; pose.width=base.width||pose.width; pose.head=base.head||pose.head; pose.scale=base.scale||1;
   for(const [k,pt] of Object.entries(src||{})){
     const dst = map[k] && map[k][0];
     if(!dst || !pt || !Number.isFinite(+pt.x) || !Number.isFinite(+pt.y)) continue;
@@ -821,6 +844,8 @@ function mapImportedPosePreset(name, src, meta={}){
   if(!src.spineCtrl && pose.j.neck && pose.j.hip){
     pose.j.spineCtrl = { x:(pose.j.neck.x + pose.j.hip.x)/2, y:(pose.j.neck.y + pose.j.hip.y)/2 };
   }
+  // guarantee size matches app rig (handles odd source units/metadata)
+  normalizePoseToRigScale(pose, defRig(1));
   return {n:String(name||'Imported Pose').slice(0,40), d:pose};
 }
 function mirrorPosePreset(preset, newName){
@@ -1314,7 +1339,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.8';
+const USER_MANUAL_VERSION='2026-03-13.9';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -1442,7 +1467,7 @@ const USER_MANUAL_SECTIONS=[
     ['Int. Rig Poses','Interpolates rig poses between keyed poses.'],
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
-    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost. Imported poses are scaled to match the app rig size (re-import if you imported before this fix).'],
+    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost. Imported poses are scaled to match the app rig size. Older imported poses auto-rescale when you click them (or re-import).'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
