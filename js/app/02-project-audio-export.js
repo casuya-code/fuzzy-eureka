@@ -1,8 +1,8 @@
 let busy=false,stopF=false,SC=[{n:'Scene 1',au:''}],si=0;
 function commit(){const s=SC[si];s.LM=LM;s.frames=frames;s.bg=bg;s.fps=+$('fps').value||12;s.d1=+$('d1').value||0;s.d2=+$('d2').value||0;s.d3=+$('d3').value||0;s.cam=CAM;s.ref=REF;s.caps=CAPS;s.mouth=MS;s.fx=FX;s.flashes=FLASHES}
-function pack(){commit();return{v:2,si,w:W,h:H,poses:POSES,flashes:SC[si]?SC[si].flashes||[]:[],props:PROPS.map(p=>({n:p.n,u:p.c.toDataURL()})),scenes:SC.map(s=>({n:s.n,LM:s.LM.map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():''})),bg:s.bg,fps:s.fps,cam:s.cam||[],caps:s.caps||[],flashes:s.flashes||[],mouth:(s.mouth||[]).map(c=>c?c.toDataURL():''),ref:s.ref?s.ref.toDataURL():'',frames:s.frames.map(f=>({h:f.h,c:f.c.map(c=>c.toDataURL()),t:f.c.map(c=>c._t||null),rig:f.rig||{}}))}))}}
+function pack(){commit();return{v:2,si,w:W,h:H,poses:POSES,flashes:SC[si]?SC[si].flashes||[]:[],props:PROPS.map(p=>({n:p.n,u:p.c.toDataURL()})),scenes:SC.map(s=>({n:s.n,LM:s.LM.map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():''})),bg:s.bg,fps:s.fps,d1:s.d1||0,d2:s.d2||0,d3:s.d3||0,au:'',auD:s.auD||'',au2:'',au2D:s.au2D||'',au3:'',au3D:s.au3D||'',cam:s.cam||[],caps:s.caps||[],flashes:s.flashes||[],fx:(s.fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d||'',dur:c.dur||0})),mouth:(s.mouth||[]).map(c=>c?c.toDataURL():''),ref:s.ref?s.ref.toDataURL():'',frames:s.frames.map(f=>({h:f.h,c:f.c.map(c=>c.toDataURL()),t:f.c.map(c=>c._t||null),rig:f.rig||{}}))}))}}
 const img=u=>new Promise(res=>{const i=new Image(),c=mk();i.onload=()=>{c.getContext('2d').drawImage(i,0,0);res(c)};i.src=u});
-async function unpack(r){setSize(r.w||960,r.h||540);if(r.frames)r={si:0,scenes:[{n:'Scene 1',LM:r.LM,bg:r.bg,fps:r.fps,frames:r.frames}]};if(r.poses)POSES=r.poses; /* legacy global flashes */PROPS=await Promise.all((r.props||[]).map(async q=>({n:q.n,c:await imgN(q.u)})));PSEL=PROPS.length?0:-1;propUI();SC=await Promise.all(r.scenes.map(async s=>({n:s.n,LM:await Promise.all(s.LM.map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null}))),bg:s.bg,fps:s.fps,d1:s.d1||0,d2:s.d2||0,d3:s.d3||0,au:s.auD?bu(s.auD):'',auD:s.auD||'',au2:s.au2D?bu(s.au2D):'',au2D:s.au2D||'',au3:s.au3D?bu(s.au3D):'',au3D:s.au3D||'',cam:s.cam||[],caps:s.caps||[],flashes:s.flashes||[],fx:await Promise.all((s.fx||[]).filter(c=>c.d).map(async c=>({n:c.n,f:c.f,v:c.v,d:c.d,b:await decBuf(c.d)}))),mouth:await Promise.all([0,1,2,3].map(async k=>s.mouth&&s.mouth[k]?await img(s.mouth[k]):null)),ref:s.ref?await img(s.ref):null,frames:await Promise.all(s.frames.map(async f=>{const c=await Promise.all((f.c||[]).map(img));if(f.t)c.forEach((q,i)=>{if(f.t[i])q._t=f.t[i]});return{h:f.h||1,c,rig:f.rig||{}}}))})));enter(Math.min(r.si||0,SC.length-1))}
+async function unpack(r){setSize(r.w||960,r.h||540);if(r.frames)r={si:0,scenes:[{n:'Scene 1',LM:r.LM,bg:r.bg,fps:r.fps,frames:r.frames}]};if(r.poses)POSES=r.poses; /* legacy global flashes */PROPS=await Promise.all((r.props||[]).map(async q=>({n:q.n,c:await imgN(q.u)})));PSEL=PROPS.length?0:-1;propUI();SC=await Promise.all(r.scenes.map(async s=>({n:s.n,LM:await Promise.all(s.LM.map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null}))),bg:s.bg,fps:s.fps,d1:s.d1||0,d2:s.d2||0,d3:s.d3||0,au:'',auD:s.auD||'',au2:'',au2D:s.au2D||'',au3:'',au3D:s.au3D||'',cam:s.cam||[],caps:s.caps||[],flashes:s.flashes||[],fx:(s.fx||[]).filter(c=>c.d).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:c.dur||0,b:null})),mouth:await Promise.all([0,1,2,3].map(async k=>s.mouth&&s.mouth[k]?await img(s.mouth[k]):null)),ref:s.ref?await img(s.ref):null,frames:await Promise.all(s.frames.map(async f=>{const c=await Promise.all((f.c||[]).map(img));if(f.t)c.forEach((q,i)=>{if(f.t[i])q._t=f.t[i]});return{h:f.h||1,c,rig:f.rig||{}}}))})));enter(Math.min(r.si||0,SC.length-1))}
 function setAud(u){if(u)aud.src=u;else{aud.removeAttribute('src');aud.load()}}
 const _wcache={};
 async function decBufCached(d){if(!d)return null;if(_wcache[d]!==undefined)return _wcache[d];const b=await decBuf(d);_wcache[d]=b;return b}
@@ -23,7 +23,7 @@ async function drawWave(){
   await drawTrack(s?.auD,'#4fb0ff',2,12,d1);
   await drawTrack(s?.au2D,'#7ee787',16,12,d2);
   await drawTrack(s?.au3D,'#ffb86b',30,12,d3);
-  if(s&&s.fx){ for(const c0 of s.fx){ if(!c0.d) continue; try{ const buf=await decBufCached(c0.d); if(!buf) continue; let ts=0; for(let i=0;i<c0.f&&i<s.frames.length;i++) ts+=s.frames[i].h/fps; const x0=xForSec(ts), x1=xForSec(ts+buf.duration); g.strokeStyle='#ff6b6b'; g.strokeRect(x0,30,Math.max(2,x1-x0),12);}catch(e){} } }
+  if(s&&s.fx){ for(const c0 of s.fx){ if(!c0.d) continue; let ts=0; for(let i=0;i<c0.f&&i<s.frames.length;i++) ts+=s.frames[i].h/fps; const x0=xForSec(ts), x1=xForSec(ts+(c0.dur||0.4)); g.strokeStyle='#ff6b6b'; g.strokeRect(x0,30,Math.max(2,x1-x0),12); } }
 }
 function fillSC(){$('sc').innerHTML=SC.map((s,i)=>`<option value="${i}"${i==si?' selected':''}>${i+1}. ${s.n}</option>`).join('')}
 function enter(i){si=i;const s=SC[i];LM=s.LM;frames=s.frames;bg=s.bg;$('bgc').value=bg;$('fps').value=s.fps||12;$('d1').value=s.d1||0;$('d2').value=s.d2||0;$('d3').value=s.d3||0;CAM=s.cam||[];REF=s.ref||null;CAPS=s.caps||[];MS=s.mouth||[null,null,null,null];s.fx=s.fx||[];FX=s.fx;FLASHES=s.flashes||[];s.flashes=FLASHES;cur={f:0,l:Math.min(1,LM.length-1)};hist=[];redo=[];setAud(s.au);setAud2(s.au2);setAud3(s.au3);fillSC()}
@@ -42,15 +42,31 @@ const m=MIMES.find(t=>MediaRecorder.isTypeSupported(t))||'',vs=c.captureStream(f
 rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6});rec.ondataavailable=e=>ch.push(e.data);done=new Promise(r=>rec.onstop=r);rec.start()}
 if(SC.some(q=>(q.fx||[]).some(c=>c.b)))try{await acx()}catch(e){}
 busy=true;stopF=false;$('pf').textContent=record?'Recording…':'Stop film';$('ef').disabled=record;
-for(let k=0;k<SC.length&&!stopF;k++){const s=SC[k];LM=s.LM;setAud(s.au);setAud2(s.au2);setAud3(s.au3);playAud(0,s.d1||0,s.d2||0,s.d3||0);playFx(0,s.frames,s.fps||12,s.fx);
+for(let k=0;k<SC.length&&!stopF;k++){const s=SC[k];await ensureAudioReady(s);LM=s.LM;setAud(s.au);setAud2(s.au2);setAud3(s.au3);playAud(0,s.d1||0,s.d2||0,s.d3||0);playFx(0,s.frames,s.fps||12,s.fx);
 for(const f of s.frames){if(stopF)break;const t=record?x:cx;camDraw(t,f,s.bg,camAt(s.frames.indexOf(f),s.cam),s.caps,s.frames.indexOf(f),s.flashes||[]);$('info').textContent=`Scene ${k+1}/${SC.length}`;await new Promise(r=>setTimeout(r,f.h*1000/(s.fps||12)))}}
 adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();LM=keep;setAud(keepAu);setAud2(keepAu2);setAud3(keepAu3);busy=false;$('pf').textContent='Preview film';$('ef').disabled=false;
 if(record){rec.stop();G1.disconnect(dst);G2.disconnect(dst);G3.disconnect(dst);await done;const v=document.createElement('video');v.src=URL.createObjectURL(new Blob(ch,{type:rec.mimeType||'video/webm'}));v.controls=true;v.loop=true;v.autoplay=true;v.muted=true;show(v,'Film with '+SC.length+' scene(s).',{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'film'})}
 sync()}
 $('pf').onclick=()=>{if(busy){stopF=true;return}film(false)};$('ef').onclick=async()=>{if(busy||pre())return;if(await fastExport(SC.map(s=>({s,a:0,b:s.frames.length-1})),'film'))return;film(true)};
 let pivot={x:W/2,y:H/2};
+let _muxP;
+function ensureMp4Muxer(){
+  if(window.Mp4Muxer) return Promise.resolve(true);
+  if(_muxP) return _muxP;
+  _muxP=new Promise(res=>{
+    const s=document.createElement('script');
+    s.src='./js/vendor-mp4muxer.js';
+    s.onload=()=>res(!!window.Mp4Muxer);
+    s.onerror=()=>res(false);
+    document.head.appendChild(s);
+  });
+  return _muxP;
+}
 async function fastExport(segs,name){
+ if(!window.Mp4Muxer && !(await ensureMp4Muxer())) return false;
 if(!(window.VideoEncoder&&window.AudioEncoder&&window.AudioData&&window.VideoFrame&&window.Mp4Muxer&&window.OfflineAudioContext))return false;
+// Decode lazily only for export: opening a project must not wait on audio.
+for(const g of segs){try{await ensureAudioReady(g.s)}catch(e){}}
 if(segs.some(g=>(g.s.au&&!g.s.auD)||(g.s.au2&&!g.s.au2D)||(g.s.au3&&!g.s.au3D)||(g.s.fx||[]).some(c=>!c.b)))return false;
 const SR=48000,hasA=segs.some(g=>g.s.auD||g.s.au2D||g.s.au3D||(g.s.fx||[]).some(c=>c.b));let vc='';
 for(const c of['avc1.640028','avc1.42001f']){try{const r=await VideoEncoder.isConfigSupported({codec:c,width:W,height:H,bitrate:W*H>1e6?12e6:6e6,framerate:24});if(r.supported){vc=c;break}}catch(e){}}
@@ -85,9 +101,9 @@ let DLP;
 function _downloadShim(){return{save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename||'file';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}}}
 const useDL=()=>DLP||(DLP=(window.claude&&window.claude.use?window.claude.use('downloads').then(d=>d||_downloadShim()).catch(()=>_downloadShim()):Promise.resolve(_downloadShim())));
 const bu=d=>{const[h,b]=d.split(','),m=h.match(/:(.*?);/)[1],bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:m}))};
-$('psv').onclick=async()=>{if(pre())return;const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}const p=pack();p.v=1;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d}))});try{await dl.save({filename:'my-animation.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
+$('psv').onclick=async()=>{if(pre())return;const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}const p=pack();p.v=1;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:c.dur||0}))});try{await dl.save({filename:'my-animation.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
 {const b=$('pop');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Replace current project?';setTimeout(()=>{b.dataset.a='';b.textContent='Open project'},3000);return}b.dataset.a='';b.textContent='Open project';$('pif').click()}}
-$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;try{const r=JSON.parse(await f.text());if(!r.scenes||!r.scenes.length)throw 0;await unpack(r);sync();$('info').textContent='Project opened'}catch(x){$('info').textContent='That file is not a Flipbook project'}};
+$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;$('info').textContent='Opening project...';try{const r=JSON.parse(await f.text());if(!r.scenes||!r.scenes.length)throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){$('info').textContent='That file is not a Flipbook project'}};
 let REF=null,CAPS=[],MS=[null,null,null,null],PROPS=[],PSEL=-1,FX=[],TK={}; // Transform Keyframes per layer
 function capDraw(t,caps,i){const c=(caps||[]).filter(k=>i>=k.a&&i<=k.b);if(!c.length)return;t.save();const K=Math.min(W,H)/540;t.font='600 '+34*K+'px "IBM Plex Sans",system-ui,sans-serif';t.textAlign='center';t.textBaseline='bottom';t.lineJoin='round';t.lineWidth=7*K;t.strokeStyle='#000c';t.fillStyle='#fff';let y=H-34*K;for(const k of c.reverse()){const L=[];let ln='';for(const w of k.t.split(' ')){const q=ln?ln+' '+w:w;if(t.measureText(q).width>W-120*K&&ln){L.push(ln);ln=w}else ln=q}L.push(ln);for(let j=L.length-1;j>=0;j--){t.strokeText(L[j],W/2,y);t.fillText(L[j],W/2,y);y-=42*K}y-=8*K}t.restore()}
 $('rib').onclick=()=>$('rif').click();

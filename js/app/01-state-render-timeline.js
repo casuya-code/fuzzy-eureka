@@ -20,7 +20,7 @@ $('tools').innerHTML=TOOLS.map(t=>`<button class="tb" data-t="${t[0]}">${t[1]}<i
 const _col=$('col'); if(_col) _col.oninput=e=>color=e.target.value;
 const _sz=$('sz'); if(_sz) _sz.oninput=e=>{size=+e.target.value; const v=$('szv'); if(v) v.textContent=size};
 const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
-function setTool(t){tool=t;requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
+function setTool(t){tool=t;if(window.__flipbookBooted)requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
 function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
 function drawRig(c,pose,opts={}){
@@ -210,11 +210,12 @@ function buildLY(){
   }
 }
 let _wt=0;function isEditingLayerName(){const a=document.activeElement; return !!(a && a.tagName==='INPUT' && a.dataset && a.dataset.layerName!=null);}
+function scheduleWave(){clearTimeout(_wt);_wt=setTimeout(()=>{const run=()=>drawWave().catch(()=>{});if(window.requestIdleCallback)requestIdleCallback(run,{timeout:1500});else run();},650)}
 function sync(opts={}){
   const keep = !!(opts.keepLayerNameFocus && isEditingLayerName());
   render();buildTL();
   if(!keep) buildLY(); // buildLY preserves caret when a layer-name input is focused
-  mouthUI();fxUI();save();clearTimeout(_wt);_wt=setTimeout(drawWave,120)
+  mouthUI();fxUI();save();scheduleWave()
 }
 let Z=1,PX=0,PY=0,pan=null,clip=null,ACX,ASRC,G1,G2,G3;const aud=new Audio(),aud2=new Audio(),aud3=new Audio();
 const applyV=()=>{$('wrap').style.transform=`translate(${PX}px,${PY}px) scale(${Z})`};

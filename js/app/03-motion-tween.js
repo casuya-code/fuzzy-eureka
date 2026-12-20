@@ -75,6 +75,23 @@ function setM(q,M){if(Math.abs(M[0]-1)<1e-6&&Math.abs(M[3]-1)<1e-6&&Math.abs(M[1
 function bake(f,l){const q=frames[f]&&frames[f].c[l];if(!q||!q._t)return;const t=q._t,c=mk(),x=c.getContext('2d');x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(q,0,0);const qx=q.getContext('2d');qx.clearRect(0,0,W,H);qx.drawImage(c,0,0);delete q._t}
 $('lrt').onclick=()=>{if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=defRig(LM[cur.l].rig?.scale||1);p.stroke=LM[cur.l].rig?.stroke||'#16202b';p.width=LM[cur.l].rig?.width||6;p.head=LM[cur.l].rig?.head||'solid';hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});redo=[];setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();return}const q=frames[cur.f].c[cur.l];if(!q._t){flash('This layer has no transform in this frame');return}hist.push({f:cur.f,l:cur.l,t:[...q._t]});redo=[];delete q._t;sync()};
 async function decBuf(d){try{const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;return await new AC(2,1,44100).decodeAudioData(dAB(d))}catch(e){return null}}
+// Audio is decoded only when playback/export needs it, so large projects open fast.
+function ensureSceneAudio(s){
+  if(!s)return;
+  if(s.auD&&!s.au)s.au=bu(s.auD);
+  if(s.au2D&&!s.au2)s.au2=bu(s.au2D);
+  if(s.au3D&&!s.au3)s.au3=bu(s.au3D);
+  setAud(s.au);setAud2(s.au2);setAud3(s.au3);
+}
+async function ensureFxBuffers(s){
+  for(const c of (s?.fx||[])){
+    if(c.b||!c.d)continue;
+    if(c._decoding){await c._decoding;continue}
+    c._decoding=decBuf(c.d).then(b=>{c.b=b;c._decoding=null});
+    await c._decoding;
+  }
+}
+async function ensureAudioReady(s=SC[si]){if(!s)return;ensureSceneAudio(s);await ensureFxBuffers(s)}
 let fxs=[];
 function stopFx(){fxs.forEach(n=>{try{n.stop()}catch(e){}});fxs=[]}
 function playFx(t,fr,fps,clips){stopFx();if(!ACX||!G3||!clips||!clips.length)return;const now=ACX.currentTime+.03;for(const c of clips){if(!c.b)continue;let ts=0;for(let i=0;i<c.f&&i<fr.length;i++)ts+=fr[i].h/fps;const off=t-ts;if(off>=c.b.duration)continue;const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();g.gain.value=c.v==null?1:c.v;src.connect(g);g.connect(G3);if(off>0)src.start(now,off);else src.start(now-off);fxs.push(src)}}
@@ -103,7 +120,7 @@ const pick=k=>{for(let j=k;j>=0;j--)if(MS[j])return j;return have[0]};
 for(let i=lo;i<=hi;i++){const q=frames[i].c[cur.l];delete q._t;const x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(MS[pick(q[i-lo])],0,0)}
 hist=[];redo=[];sync();flash('Mouth shapes applied to frames '+(lo+1)+' to '+(hi+1))}}
 const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
-let st=0;function save(){clearTimeout(st);st=setTimeout(async()=>{try{const d=await DB();d.transaction('p','readwrite').objectStore('p').put(pack(),'cur')}catch(e){}},W*H>1e6?6000:1500)}
+let st=0;function save(){clearTimeout(st);const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(async()=>{try{const d=await DB();d.transaction('p','readwrite').objectStore('p').put(pack(),'cur')}catch(e){}},wait)}
 async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
 $('nw').onclick=()=>{const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()};
 const lay=()=>LM[cur.l].s&&LM[cur.l].sc?LM[cur.l].sc:frames[cur.f].c[cur.l],lc=()=>lay().getContext('2d');

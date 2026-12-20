@@ -333,6 +333,38 @@
     return null;
   }
 
+  // One resilient request path for both chat and director mode: offline detection,
+  // short timeout, one retry on transient/network failures, no client-side TDZ bugs.
+  async function postChat(body, timeoutMs=15000){
+    if(navigator.onLine===false) throw new Error('You are offline. Built-in local actions still work.');
+    let last=null;
+    for(let attempt=0;attempt<2;attempt++){
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),timeoutMs);
+      try{
+        const r=await fetch('/api/chat',{
+          method:'POST',
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+(groqApiKey||'')},
+          signal:controller.signal,
+          body:JSON.stringify(body)
+        });
+        const data=await r.json().catch(()=>({}));
+        if(!r.ok){
+          const err=new Error(data?.error?.message||data?.error||('API error '+r.status));
+          err.status=r.status; err.data=data;
+          if(r.status===401 || r.status===404 || r.status===501 || (r.status>=400 && r.status<500)){ err.noRetry=true; throw err; }
+          last=err;
+        } else return {r,data};
+      }catch(e){
+        if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
+        if(e.noRetry) throw e;
+        last=e;
+      }finally{ clearTimeout(timer); }
+      if(attempt===0 && !(last && last.status===401)) await new Promise(r=>setTimeout(r,600));
+    }
+    throw last||new Error('Request failed');
+  }
+
   async function ask(q){
     if(asking) return;
     let s=(q||'').trim(); if(!s){ addMsg('Please enter a message.'); return; }
@@ -341,104 +373,68 @@
     if(localAction){ addMsg(localAction,'bot'); remember(s,localAction); addSuggestions(suggestionsFor(s, localAction)); return; }
     asking=true;
     send.disabled=true;
-    // Try server-configured GROQ_API_KEY first; prompt only if server rejects.
-
+    send.setAttribute('aria-busy','true');
     const pending = addMsg('Thinking...','bot');
-    const send = async ()=>{
-      const controller = new AbortController();
-      const timeout = setTimeout(()=>controller.abort(),30000);
-      let r;
-      try{
-        r = await fetch('/api/chat', {
-        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+(groqApiKey||'')},
-        signal:controller.signal,
-        body: JSON.stringify({
-          message: s,
-          history: history.slice(-10),
-          actionSchema: {
-            note:'Return JSON with {"reply":"...","actions":[...]} when user asks to create/generate/do animation actions. Actions are optional.',
-            supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','motion_path','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','add_window','add_popup','caption','play','stop']
-          }
-        })
-        });
-      } catch(e){
-        clearTimeout(timeout);
-        if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
-        throw e;
+    const body={
+      message:s,
+      history:history.slice(-10),
+      actionSchema:{
+        note:'Return JSON with {"reply":"...","actions":[...]} when user asks to create/generate/do animation actions. Actions are optional.',
+        supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','motion_path','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','add_window','add_popup','caption','play','stop']
       }
-      clearTimeout(timeout);
-      const data = await r.json().catch(()=>({}));
-      return {r,data};
     };
     try{
-      let {r,data} = await send();
-      if(!r.ok && r.status===401 && !groqApiKey){
-        groqApiKey=(window.prompt('Enter your Groq API key for online AI (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
-        if(!groqApiKey){ pending.textContent='Online AI needs a Groq API key. Built-in local actions still work.'; return; }
-        ({r,data} = await send());
+      let res;
+      try{ res=await postChat(body); }
+      catch(e){
+        if(e.status===401 && !groqApiKey){
+          groqApiKey=(window.prompt('Enter your Groq API key for online AI (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
+          if(!groqApiKey){ pending.textContent='Online AI needs a Groq API key. Built-in local actions still work.'; return; }
+          res=await postChat(body);
+        } else throw e;
       }
+      const {r,data}=res;
       if(!r.ok){
         if(r.status===401) groqApiKey='';
-        const errMsg = data?.error?.message || data?.error || ('API error ' + r.status);
-        throw new Error('Online AI error: ' + errMsg);
+        throw new Error('Online AI error: '+(data?.error?.message||data?.error||('API error '+r.status)));
       }
       let reply = (data && data.reply) ? String(data.reply) : '';
       let actions = Array.isArray(data?.actions) ? data.actions : null;
-
-      // if model returned JSON in text, try to parse
       if(!actions && reply){ try{ const j=JSON.parse(reply); if(j && typeof j==='object'){ if(Array.isArray(j.actions)) actions=j.actions; if(typeof j.reply==='string') reply=j.reply; } }catch(e){} }
-
       let actionReport='';
       if(actions && actions.length){
         try{ const results=runActions(actions); actionReport = "\n\nActions executed:\n- " + results.join('\n- '); }
         catch(e){ actionReport = "\n\nAction execution error: " + (e.message||e); }
       }
-
       const finalReply = (reply || localAnswer(s)) + actionReport;
       pending.textContent = finalReply;
       addSuggestions(suggestionsFor(s, finalReply));
       remember(s,finalReply);
     }catch(err){
       const fallback = localAnswer(s);
-      pending.textContent = fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant. Enter your own Groq API key when prompted to use online AI.)";
+      pending.textContent = fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant.)";
       remember(s,fallback);
     }finally{
       asking=false;
       send.disabled=false;
+      send.removeAttribute('aria-busy');
     }
   }
 
   window.generateDirectorPlan = async function(promptText){
-    const send = async ()=>{
-      const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),30000);
-      let response;
-      try{
-        response=await fetch('/api/chat',{
-          method:'POST',
-          headers:{'Content-Type':'application/json','Authorization':'Bearer '+(groqApiKey||'')},
-          signal:controller.signal,
-          body:JSON.stringify({message:promptText,mode:'director_plan'})
-        });
-      } catch(e){
-        clearTimeout(timeout);
-        if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
-        throw e;
-      }
-      clearTimeout(timeout);
-      const data=await response.json().catch(()=>({}));
-      return {response,data};
+    const call=async()=>{
+      const {r,data}=await postChat({message:promptText,mode:'director_plan'},20000);
+      if(!r.ok) throw new Error(data?.error?.message||data?.error||('API error '+r.status));
+      return data;
     };
-    let {response,data} = await send();
-    if(!response.ok && response.status===401 && !groqApiKey){
-      groqApiKey=(window.prompt('Enter your Groq API key for AI Director (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
-      if(!groqApiKey) throw new Error('No Groq API key provided.');
-      ({response,data} = await send());
-    }
-    if(!response.ok){
-      if(response.status===401) groqApiKey='';
-      const errMsg = data?.error?.message || data?.error || ('API error ' + response.status);
-      throw new Error('Online AI error: ' + errMsg);
+    let data;
+    try{ data=await call(); }
+    catch(e){
+      if(e.status===401 && !groqApiKey){
+        groqApiKey=(window.prompt('Enter your Groq API key for AI Director (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
+        if(!groqApiKey) throw new Error('No Groq API key provided.');
+        data=await call();
+      } else throw e;
     }
     if(!data.plan||!Array.isArray(data.plan.steps))throw new Error('AI returned an invalid director plan.');
     return data.plan;

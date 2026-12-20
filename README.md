@@ -25,7 +25,8 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 +-- index.html                # Main entry point
 +-- Flipbook Studio.html      # Synced copy of index.html
 +-- favicon.svg
-+-- vercel.json               # Vercel config
++-- favicon.ico               # browser tab fallback icon
++-- vercel.json               # Vercel config (cache headers)
 +-- README.md
 +-- css/app.css               # Styles
 +-- js/
@@ -49,7 +50,7 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 +-- 3-view-club.mp4           # rendered reel with sound (540x960, 24 fps)
 +-- zero-followers-reel.flipbook.json
 +-- scripts/                  # build/maintenance helper scripts
-`
+```
 
 ## Bundled demo reel — "The 3-View Club"
 
@@ -90,6 +91,21 @@ vercel dev
 Online AI asks each visitor for their own Groq API key. The key is held in memory for the current tab only and sent to `/api/chat` in an authorization header; the serverless function forwards it to Groq and does not store it. The app does not use a shared server-side Groq key, so visitors use their own Groq account and are responsible for its usage. Use HTTPS when deploying.
 
 `GROQ_MODEL` is optional. Without it, the API tries its built-in Groq model fallback chain; setting it selects only that model.
+
+## Loading and connectivity
+
+- App scripts use `defer` with a cache-busted `?v=` query; both HTML entry files stay identical.
+- The 75 KB MP4 muxer is loaded only when **Export film** is used, not on page load.
+- Opening a project no longer decodes all audio up front. Music/SFX buffers are decoded on first play or export, and the waveform is drawn during browser idle time.
+- Autosave is debounced longer for audio-heavy projects so typing/drawing stays responsive.
+- The AI client detects offline mode, uses a 15 s timeout, retries once only for transient failures, and falls back to the built-in local assistant immediately for 401/404/501. The server uses current Groq model IDs with a hard 45 s ceiling across the fallback chain.
+- `vercel.json` serves static assets with cache headers and keeps `/api/chat` uncached.
+
+Measure local load/open time with:
+
+```bash
+python scripts/benchmark_load.py
+```
 
 ## Deploy (Vercel)
 
