@@ -1142,6 +1142,135 @@ const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.st
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
 if(file){const bt=document.createElement('button');bt.textContent='Save file';bt.onclick=async()=>{const dl=await useDL();if(!dl){p.textContent='Saving files is not available in this view. Right-click or long-press to save.';return}try{await dl.save({filename:file.n.includes('.')?file.n:file.n+(file.b.type.includes('mp4')?'.mp4':'.webm'),data:file.b});p.textContent='Saved.'}catch(e){p.textContent=e&&e.code=='declined'?'Save cancelled.':'Could not save: '+((e&&e.message)||'error')}};mb.append(bt)}
 modal.style.display='flex'}
+
+const USER_MANUAL_VERSION='2026-03-13';
+const USER_MANUAL_SECTIONS=[
+  {t:'Quick start',items:[
+    ['Canvas','Draw directly on the canvas in the center. Use mouse/touch/stylus. The first hint disappears after you start drawing.'],
+    ['Pick a tool','Use the left tool panel. Active tool is highlighted. Keyboard shortcuts are shown on tool buttons (B Brush, E Eraser, G Fill, L Line, R Box, O Ellipse, X Text, M Move, T Rotate, S Scale, A Lasso, P Stamp, Y Beam).'],
+    ['Play','Press Play to preview animation. Play from here starts at the current frame. Space also toggles play. Use Loop to repeat.']
+  ]},
+  {t:'Top bar (project/export/view)',items:[
+    ['Undo / Redo','Undo/redo drawing and frame/layer edits (Ctrl/Cmd+Z, Ctrl/Cmd+Y or Shift+Z).'],
+    ['Export clip','Records current scene range (From/To) as video. Uses fast MP4 path when supported; falls back to browser recording when needed. Includes audio when available.'],
+    ['Frame PNG','Exports the current frame as PNG. Turn on Alpha to export transparent background (no paper color).'],
+    ['Spritesheet','Exports the selected frame range as one spritesheet PNG. Alpha checkbox applies here too.'],
+    ['PNG Seq','Exports selected frame range as PNG files in a ZIP. Alpha checkbox applies here too.'],
+    ['Alpha','When checked, Frame PNG/Spritesheet/PNG Seq export with transparent background. Alpha means transparent background (no paper).'],
+    ['Scene selector / + Scene / Copy / Move / Delete','Manage scenes. Copy scene duplicates current scene. Delete asks for a second click for safety.'],
+    ['Preview film / Export film','Preview or export all scenes in order as one film.'],
+    ['Fit','Resets canvas zoom/pan to fit view.'],
+    ['Canvas size + New at size','Choose a canvas size and click New at size (double-click confirm) to start a new project at that size. This clears the current project.'],
+    ['Save project / Open project','Save/load full project as .flipbook.json (frames, layers, rigs, camera, audio refs/data where supported, props, scenes).'],
+    ['New','Clears current project (double-click confirm).'],
+    ['Theme','Switch light/dark theme.'],
+    ['Panel','Show/hide the right side panel (useful on mobile).'],
+    ['Manual','Opens this user manual. This is the master manual and should be updated whenever UI/features change.'],
+    ['AI','Opens AI assistant panel for help, QA checks, and safe animation actions.']
+  ]},
+  {t:'Left tools panel',items:[
+    ['Brush','Draw strokes. Color picker and swatches set stroke/fill color. Size controls brush width. Smoothing reduces jitter.'],
+    ['Eraser','Erases pixels on raster layers. Eraser mode (in side panel) changes rough behavior: Normal / Fills only (rough) / Lines only (rough).'],
+    ['Fill','Flood-fills an area with current color.'],
+    ['Line / Box / Ellipse','Draw basic shapes. Hold and drag on canvas.'],
+    ['Text','Set text/font/size in side panel, choose Text tool, then click canvas to place text.'],
+    ['Move / Rotate / Scale','Transform the active layer content/frame. Rotate/Scale use pivot (Pivot X/Y in rig/transform area). Use Reset transform to clear move/rotate/scale for active layer/frame.'],
+    ['Lasso','Select an area. Useful before shape tween (Set Shape A uses lasso selection).'],
+    ['Stamp','Select a prop or built-in UI stamp, then click/drag on canvas to place it.'],
+    ['Beam','Draw a beam/glow line effect (uses Beam length).'],
+    ['Color / Size / Smoothing / Beam length','Tool settings used by drawing/stamp/beam tools.']
+  ]},
+  {t:'Timeline and playback',items:[
+    ['Frame thumbnails','Click a frame to select. Shows frame number, hold count (xN), camera key marker, and FX marker.'],
+    ['New frame / Duplicate / Delete','Add blank frame, duplicate current frame, or delete current frame.'],
+    ['Copy / Paste','Copy current frame and paste as a new frame.'],
+    ['Play / Play from here','Play full/selected range or from current frame.'],
+    ['Onion / Onion frames','Onion skin shows previous/next frame ghosts for drawing in-between frames.'],
+    ['FPS / 12 FPS / 24 FPS','Set playback speed. 12 is common for rough animation, 24 for smoother action.'],
+    ['Loop','Repeats playback.'],
+    ['From / To','Sets export/playback frame range.'],
+    ['Move <- / Move -> / Hold + / Hold -','Reorder frame or change how long current frame is held.'],
+    ['Scrub','Drag slider to move through frames quickly.']
+  ]},
+  {t:'Layers and rigging',items:[
+    ['Layers list','Select active layer. Eye toggles visibility. Name can be edited. Opacity slider controls transparency. H/R marks hold/static layer or rig layer.'],
+    ['Add / + Rig / Delete / Up / Down / Merge down','Manage layers. + Rig creates a stickman rig layer. Merge down merges raster content downward.'],
+    ['Copy to range','Copies active layer content/settings to a frame range.'],
+    ['Reset transform','Removes move/rotate/scale transform from active layer in current frame.'],
+    ['Blend / Motion blur / Chroma','Per-layer visual controls: blend mode, motion blur amount, chromatic aberration amount.'],
+    ['Stickman Rig controls','Select a rig layer, drag joints on canvas. Hand/foot drags use IK. Double-click joint to pin pivot. Stroke/width/head/scale control appearance. Set Keyframe pose saves pose on frame. Reset pose resets. Interpolate rig poses between keyed frames. Flip/duplicate rig supported.'],
+    ['Prop attach / Throw','Attach selected prop to left/right hand or detach. Throw Prop gives the prop a simple throw motion (basic physics/arc).'],
+    ['Pose presets','Save/apply/delete reusable rig poses.']
+  ]},
+  {t:'Camera, motion, and effects',items:[
+    ['Camera','Set camera center X/Y, Zoom %, Angle. Set key to keyframe camera at current frame. Remove key/Clear keys as needed. Easing controls interpolation between keys. Preview graph shows easing curve.'],
+    ['Layer Transform Keyframes','Set/remove/clear transform keyframes for selected layer. Easing and frame count used for generated motion.'],
+    ['Motion path','Apply AvA motion paths (arc, bounce, dash, settle, whip, ricochet, orbit, figure8, jitter) to the active raster layer over frame count.'],
+    ['Tween active layer','Generate frames with move/rotate/scale tween for active layer.'],
+    ['VFX / Camera FX','Impact shake, impact flash, debris burst, add window/popup stamps. Angle/Spread control debris direction. Glow controls add glow look on active layer.'],
+    ['Backdrop / UI Stamps / Starter template','Quickly add desktop/window/grid backgrounds and starter desktop fight (AvA) template. Built-in UI stamps can be selected then stamped with Stamp tool.'],
+    ['Action polish','Smear blends toward next frame, Motion trail adds fading trail frames, Hit-freeze inserts hold frames for impact.']
+  ]},
+  {t:'Audio, captions, lip-sync',items:[
+    ['Dialogue/Music/Fx track','Import audio tracks. Fx track is a persistent effect track; + Effect here adds sound effects starting at current frame.'],
+    ['Sound delay (s)','Delay dialogue/music/effects playback to sync with animation.'],
+    ['Fx/Music volume','Adjust effect and music volume.'],
+    ['Audio Waveform','Shows loaded tracks/effect clips and playhead position.'],
+    ['Captions','Add text caption at current frame for a frame length, or remove caption at current frame.'],
+    ['Lip-sync','Draw mouth shapes on a dedicated layer, capture Shut/Small/Mid/Wide shapes on representative frames, then Apply to range using dialogue track sensitivity.']
+  ]},
+  {t:'Props and images',items:[
+    ['Reference image','Import a reference image for tracing/guidance. Adjust opacity or remove it. Reference is for guidance and not part of normal export drawing unless drawn.'],
+    ['Props','Import PNG/JPG/SVG props, select one, then stamp onto active layer. Control size, rotation, flip, and silhouette fill (uses current color).']
+  ]},
+  {t:'AI Assistant and Director Coach',items:[
+    ['AI button','Opens AI chat panel. It can answer app questions, explain where features are, do QA checks, and run safe predefined animation actions.'],
+    ['AI API key','Online AI asks for your Groq API key (per visitor/tab). Key is used for requests and cleared on errors. If server-side GROQ_API_KEY exists, it may be used as fallback depending on deployment setup.'],
+    ['Director Coach','Generates a structured scene plan (steps/checklist/overlay). Enter a scene idea (not a question). Question-style input is redirected to AI chat.'],
+    ['Director limits','Director/AI uses safe predefined tools/actions and cannot generate arbitrary drawings/images. It can place rigs/props, set camera/motion, and guide workflow.'],
+    ['Alpha meaning','Alpha = transparent background for Frame PNG, Spritesheet, and PNG Seq exports.']
+  ]},
+  {t:'Save, troubleshooting, and limits',items:[
+    ['Autosave','Project autosaves locally in browser storage (when available). Still use Save project for a file backup.'],
+    ['If AI fails','Make sure you are using vercel dev or deployed HTTPS URL (not file://). Check Groq key/model availability. For Director invalid-plan errors, retry with a clear scene idea.'],
+    ['Known limits','No full vector bezier editor, no full IK bone/mesh system, no 3D/parallax camera, no full node compositor, limited shape tween/physics, and no arbitrary AI image generation.'],
+    ['Manual maintenance','This manual is the master reference. Whenever a feature/UI changes, update USER_MANUAL_SECTIONS in js/app-core.js and keep both HTML files in sync.']
+  ]}
+];
+function openManual(){
+  const wrap=document.createElement('div');
+  wrap.style.maxWidth='min(980px,92vw)';
+  wrap.style.maxHeight='78vh';
+  wrap.style.overflow='auto';
+  wrap.style.padding='4px 2px';
+  wrap.style.lineHeight='1.45';
+  const h=document.createElement('div');
+  h.innerHTML='<h2 style="margin:0 0 6px 0;font-size:20px">Flipbook Studio User Manual</h2>'
+    + '<div style="color:var(--mu);font-size:12px;margin-bottom:10px">Master manual (update this whenever features/UI change). Version: '
+    + USER_MANUAL_VERSION + '</div>'
+    + '<div style="color:var(--mu);font-size:12px;margin-bottom:10px">Tip: Use this as the source of truth for UI behavior. When adding/changing controls, update this section in <code>js/app-core.js</code>.</div>';
+  wrap.appendChild(h);
+  USER_MANUAL_SECTIONS.forEach(sec=>{
+    const s=document.createElement('section');
+    s.style.margin='0 0 12px 0';
+    s.style.padding='10px 12px';
+    s.style.border='1px solid var(--line)';
+    s.style.borderRadius='8px';
+    s.style.background='var(--panel2)';
+    const sh=document.createElement('h3'); sh.textContent=sec.t; sh.style.margin='0 0 8px 0'; sh.style.fontSize='15px'; s.appendChild(sh);
+    const list=document.createElement('div'); list.style.display='grid'; list.style.gap='6px';
+    sec.items.forEach(([name,desc])=>{
+      const row=document.createElement('div');
+      const n=document.createElement('div'); n.style.fontWeight='700'; n.textContent=name;
+      const d=document.createElement('div'); d.style.color='var(--mu)'; d.style.fontSize='12px'; d.style.whiteSpace='pre-wrap'; d.textContent=desc;
+      row.appendChild(n); row.appendChild(d); list.appendChild(row);
+    });
+    s.appendChild(list); wrap.appendChild(s);
+  });
+  show(wrap,'Use this manual to learn what every UI control does. Close by clicking outside the popup.',null);
+}
+
+
 function crc32(u8){let c=~0;for(let i=0;i<u8.length;i++){c^=u8[i];for(let k=0;k<8;k++)c=(c>>>1)^(0xEDB88320&-(c&1));}return (~c)>>>0;}
 function makeZip(files){ // files: [{name,data:Uint8Array}]
   const enc=s=>new TextEncoder().encode(s); let local=[], central=[], offset=0;
@@ -1282,6 +1411,6 @@ fillSC();render();buildTL();buildLY();load();
       window.addEventListener('resize',()=>{ if(window.innerWidth>900){ wrap.style.display='contents'; h.style.opacity=''; wrap.dataset.collapsed='0'; } });
     });
   }
-  function init(){ setupPanelToggle(); setupMobilePanel(); }
+  function init(){ const mb=document.getElementById('manualBtn'); if(mb && mb.dataset.bound!=='1'){ mb.dataset.bound='1'; mb.addEventListener('click',()=>{ try{ openManual(); }catch(e){ console.error(e); alert('Could not open manual: '+(e&&e.message?e.message:e)); } }); } setupPanelToggle(); setupMobilePanel(); }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
