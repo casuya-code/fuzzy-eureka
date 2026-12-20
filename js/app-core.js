@@ -788,7 +788,7 @@ function makePose(name){ // built-in poses relative to canvas
   if(name==='Knockback'){for(const k in J){J[k].x-=s*0.4;J[k].y-=s*0.05}J.head.x-=s*0.2;J.neck.x-=s*0.1;J.rHa.x=cx+s*0.2;J.rHa.y=cy-s*0.3;J.lHa.x=cx-s*0.1;J.lHa.y=cy-s*0.2;J.rFo.x=cx+s*0.3;}
   return b;
 }
-function normalizePoseToRigScale(pose, refPose){
+function normalizePoseToRigScale(pose, refPose, opts={}){
   try{
     // Use limb lengths (stable across sit/crouch poses) to detect old under-scaled imports.
     const segs=[['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo'],['neck','hip'],['lSh','lEl'],['lEl','lHa'],['rSh','rEl'],['rEl','rHa']];
@@ -799,8 +799,11 @@ function normalizePoseToRigScale(pose, refPose){
     const ps=avg(pose), rs=avg(refPose);
     if(!ps || !rs) return pose;
     const ratio = rs / ps;
-    // Only fix clearly tiny imports (old bug produced ~0.5x). Avoid resizing intentional poses.
-    if(ratio < 1.35 || ratio > 2.6) return pose;
+    const force = !!opts.force;
+    // Default: only fix clearly tiny imports (old bug produced ~0.5x). Force mode is used on fresh import.
+    if(!force && (ratio < 1.35 || ratio > 2.6)) return pose;
+    if(force && ratio > 0.92 && ratio < 1.08) return pose;
+    if(force && (ratio < 0.35 || ratio > 3.5)) return pose;
     const cx=pose.j.hip.x, cy=pose.j.hip.y;
     for(const k in pose.j){
       pose.j[k].x = cx + (pose.j[k].x-cx) * ratio;
@@ -833,8 +836,8 @@ function mapImportedPosePreset(name, src, meta={}){
     knee_L:['lKn'], foot_L:['lFo'], knee_R:['rKn'], foot_R:['rFo']
   };
   const pose=defRig(1);
-  // keep current style if rig selected
-  pose.stroke=base.stroke||pose.stroke; pose.width=base.width||pose.width; pose.head=base.head||pose.head; pose.scale=base.scale||1;
+  // keep style from selected rig, but keep default rig proportions/scale
+  pose.stroke=base.stroke||pose.stroke; pose.width=base.width||pose.width; pose.head=base.head||pose.head; pose.scale=1;
   for(const [k,pt] of Object.entries(src||{})){
     const dst = map[k] && map[k][0];
     if(!dst || !pt || !Number.isFinite(+pt.x) || !Number.isFinite(+pt.y)) continue;
@@ -845,7 +848,8 @@ function mapImportedPosePreset(name, src, meta={}){
     pose.j.spineCtrl = { x:(pose.j.neck.x + pose.j.hip.x)/2, y:(pose.j.neck.y + pose.j.hip.y)/2 };
   }
   // guarantee size matches app rig (handles odd source units/metadata)
-  normalizePoseToRigScale(pose, defRig(1));
+  normalizePoseToRigScale(pose, defRig(1), {force:true});
+  pose.scale = 1;
   return {n:String(name||'Imported Pose').slice(0,40), d:pose};
 }
 function mirrorPosePreset(preset, newName){
@@ -1339,7 +1343,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.9';
+const USER_MANUAL_VERSION='2026-03-13.10';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
