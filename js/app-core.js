@@ -820,11 +820,89 @@ function mapImportedPosePreset(name, src, meta={}){
   if(!src.spineCtrl && pose.j.neck && pose.j.hip){
     pose.j.spineCtrl = { x:(pose.j.neck.x + pose.j.hip.x)/2, y:(pose.j.neck.y + pose.j.hip.y)/2 };
   }
-  return {n:String(name||'Imported Pose').slice(0,32), d:pose};
+  return {n:String(name||'Imported Pose').slice(0,40), d:pose};
+}
+function mirrorPosePreset(preset, newName){
+  const p=rigCopy(preset.d||defRig(1));
+  const cxp=p.j.hip.x;
+  const mirrorX=k=>{ if(p.j[k]) p.j[k].x = cxp - (p.j[k].x-cxp); };
+  const pairs=[['lSh','rSh'],['lEl','rEl'],['lHa','rHa'],['lKn','rKn'],['lFo','rFo']];
+  pairs.forEach(([l,r])=>{ if(!p.j[l]||!p.j[r]) return; const lx=p.j[l].x,ly=p.j[l].y; p.j[l].x=p.j[r].x; p.j[l].y=p.j[r].y; p.j[r].x=lx; p.j[r].y=ly; });
+  ['head','neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'].forEach(mirrorX);
+  return {n:newName||preset.n, d:p};
+}
+function makeNamedPose(name){
+  // First: built-in named poses in this app
+  const builtIn = ['Idle','Guard','Wind-Up','Punch','Flying Kick','Knockback','Neutral','Tucked Flip','Landing Crouch','Hover Guard'];
+  if(builtIn.includes(name)) return {n:name,d:makePose(name)};
+  const base=defRig(1), J=base.j, cx=W/2, cy=H/2, s=Math.min(W,H)*0.18;
+  const set=(k,x,y)=>{ if(J[k]){ J[k].x=x; J[k].y=y; } };
+  const move=(dx,dy)=>{ Object.keys(J).forEach(k=>{ J[k].x+=dx; J[k].y+=dy; }); };
+  // helper approximations for animation-plan pose refs
+  const presets={
+    sprint_lean:()=>{ move(s*0.2,0); set('head',cx+s*0.35,cy-s*1.45); set('neck',cx+s*0.18,cy-s*1.0); set('spineCtrl',cx+s*0.1,cy-s*0.55); set('lEl',cx-s*0.1,cy-s*0.7); set('lHa',cx-s*0.45,cy-s*0.45); set('rEl',cx+s*0.75,cy-s*0.7); set('rHa',cx+s*1.0,cy-s*0.35); set('lKn',cx-s*0.15,cy+s*0.55); set('lFo',cx-s*0.45,cy+s*1.15); set('rKn',cx+s*0.45,cy+s*0.45); set('rFo',cx+s*0.3,cy+s*1.15); },
+    hang_titlebar:()=>{ set('head',cx,cy-s*0.9); set('neck',cx,cy-s*0.55); set('spineCtrl',cx,cy-s*0.15); set('hip',cx,cy+s*0.2); set('lSh',cx-s*0.35,cy-s*0.5); set('rSh',cx+s*0.35,cy-s*0.5); set('lEl',cx-s*0.5,cy-s*0.9); set('rEl',cx+s*0.5,cy-s*0.9); set('lHa',cx-s*0.35,cy-s*1.3); set('rHa',cx+s*0.35,cy-s*1.3); set('lKn',cx-s*0.2,cy+s*0.8); set('rKn',cx+s*0.2,cy+s*0.8); set('lFo',cx-s*0.2,cy+s*1.35); set('rFo',cx+s*0.2,cy+s*1.35); },
+    stomp_anticipation:()=>{ set('hip',cx,cy+s*0.25); set('spineCtrl',cx,cy-s*0.15); set('neck',cx,cy-s*0.45); set('head',cx,cy-s*0.8); set('lKn',cx-s*0.2,cy+s*0.8); set('rKn',cx+s*0.25,cy+s*0.55); set('lFo',cx-s*0.2,cy+s*1.35); set('rFo',cx+s*0.35,cy+s*0.95); set('lHa',cx-s*0.2,cy-s*0.1); set('rHa',cx+s*0.2,cy-s*0.1); },
+    catch_spin_brush:()=>{ set('rEl',cx+s*0.8,cy-s*0.8); set('rHa',cx+s*1.2,cy-s*1.0); set('lEl',cx-s*0.5,cy-s*0.4); set('lHa',cx-s*0.8,cy-s*0.1); set('lKn',cx-s*0.35,cy+s*0.6); set('rKn',cx+s*0.25,cy+s*0.6); },
+    combat_stance_wide:()=>{ set('head',cx+s*0.05,cy-s*1.45); set('neck',cx+s*0.02,cy-s*1.0); set('lEl',cx-s*0.7,cy-s*0.75); set('lHa',cx-s*0.95,cy-s*0.35); set('rEl',cx+s*0.6,cy-s*0.65); set('rHa',cx+s*1.0,cy-s*0.35); set('lKn',cx-s*0.35,cy+s*0.7); set('rKn',cx+s*0.45,cy+s*0.7); set('lFo',cx-s*0.55,cy+s*1.35); set('rFo',cx+s*0.75,cy+s*1.35); },
+    combat_stance_agile:()=>{ set('head',cx-s*0.05,cy-s*1.45); set('neck',cx-s*0.02,cy-s*1.0); set('lEl',cx-s*0.55,cy-s*0.6); set('lHa',cx-s*0.85,cy-s*0.2); set('rEl',cx+s*0.55,cy-s*0.75); set('rHa',cx+s*0.85,cy-s*0.45); set('lKn',cx-s*0.3,cy+s*0.7); set('rKn',cx+s*0.35,cy+s*0.7); set('lFo',cx-s*0.55,cy+s*1.3); set('rFo',cx+s*0.45,cy+s*1.35); },
+    dash_slash_windup:()=>{ move(s*0.1,0); set('rEl',cx-s*0.2,cy-s*0.7); set('rHa',cx-s*0.7,cy-s*0.45); set('lEl',cx+s*0.2,cy-s*0.4); set('lHa',cx+s*0.45,cy-s*0.1); set('lFo',cx-s*0.65,cy+s*1.2); set('rFo',cx+s*0.35,cy+s*1.25); set('head',cx+s*0.2,cy-s*1.45); },
+    back_handspring_evade:()=>{ set('head',cx-s*0.2,cy-s*0.2); set('neck',cx-s*0.1,cy-s*0.45); set('spineCtrl',cx,cy-s*0.65); set('hip',cx+s*0.1,cy-s*0.35); set('lEl',cx-s*0.7,cy-s*0.7); set('rEl',cx+s*0.2,cy-s*0.8); set('lHa',cx-s*1.0,cy-s*1.0); set('rHa',cx+s*0.1,cy-s*1.2); set('lKn',cx+s*0.4,cy+s*0.1); set('rKn',cx+s*0.55,cy-s*0.05); set('lFo',cx+s*0.8,cy+s*0.5); set('rFo',cx+s*0.95,cy+s*0.25); },
+    leap_aside_L:()=>{ move(-s*0.25,-s*0.15); set('lKn',cx-s*0.45,cy+s*0.45); set('rKn',cx+s*0.1,cy+s*0.55); set('lFo',cx-s*0.8,cy+s*1.0); set('rFo',cx+s*0.35,cy+s*1.2); set('lHa',cx-s*1.0,cy-s*0.4); set('rHa',cx+s*0.2,cy-s*0.7); },
+    leap_aside_R:()=>{ move(s*0.25,-s*0.15); set('rKn',cx+s*0.45,cy+s*0.45); set('lKn',cx-s*0.1,cy+s*0.55); set('rFo',cx+s*0.8,cy+s*1.0); set('lFo',cx-s*0.35,cy+s*1.2); set('rHa',cx+s*1.0,cy-s*0.4); set('lHa',cx-s*0.2,cy-s*0.7); },
+    vault_plant_hands:()=>{ set('hip',cy+s*0.1,cy+s*0.1); set('hip',cx,cy+s*0.05); set('spineCtrl',cx,cy-s*0.35); set('neck',cx,cy-s*0.7); set('head',cx+s*0.05,cy-s*1.0); set('lEl',cx-s*0.45,cy-s*0.1); set('rEl',cx+s*0.45,cy-s*0.1); set('lHa',cx-s*0.6,cy+s*0.45); set('rHa',cx+s*0.6,cy+s*0.45); set('lKn',cx-s*0.2,cy+s*0.65); set('rKn',cx+s*0.2,cy+s*0.65); set('lFo',cx-s*0.25,cy+s*1.2); set('rFo',cx+s*0.25,cy+s*1.2); },
+    vault_launch_air:()=>{ move(0,-s*0.35); set('lHa',cx-s*0.2,cy-s*0.2); set('rHa',cx+s*0.2,cy-s*0.2); set('lKn',cx-s*0.2,cy+s*0.35); set('rKn',cx+s*0.25,cy+s*0.2); set('lFo',cx-s*0.35,cy+s*0.9); set('rFo',cx+s*0.55,cy+s*0.6); },
+    fist_bump_R:()=>{ set('rEl',cx+s*0.55,cy-s*0.75); set('rHa',cx+s*0.85,cy-s*0.95); set('lEl',cx-s*0.35,cy-s*0.45); set('lHa',cx-s*0.2,cy-s*0.1); },
+    fist_bump_L:()=>{ set('lEl',cx-s*0.55,cy-s*0.75); set('lHa',cx-s*0.85,cy-s*0.95); set('rEl',cx+s*0.35,cy-s*0.45); set('rHa',cx+s*0.2,cy-s*0.1); },
+    victory_pose:()=>{ set('lEl',cx-s*0.5,cy-s*1.0); set('lHa',cx-s*0.55,cy-s*1.45); set('rEl',cx+s*0.5,cy-s*1.0); set('rHa',cx+s*0.55,cy-s*1.45); set('lFo',cx-s*0.45,cy+s*1.35); set('rFo',cx+s*0.45,cy+s*1.35); },
+    air_exit_drop:()=>{ move(0,-s*0.15); set('lHa',cx-s*0.4,cy-s*0.8); set('rHa',cx+s*0.4,cy-s*0.8); set('lKn',cx-s*0.15,cy+s*0.65); set('rKn',cx+s*0.15,cy+s*0.55); set('lFo',cx-s*0.2,cy+s*1.25); set('rFo',cx+s*0.2,cy+s*1.1); },
+    land_ready:()=>{ set('hip',cx,cy+s*0.15); set('spineCtrl',cx,cy-s*0.25); set('neck',cx,cy-s*0.6); set('head',cx,cy-s*0.95); set('lKn',cx-s*0.35,cy+s*0.75); set('rKn',cx+s*0.35,cy+s*0.75); set('lFo',cx-s*0.45,cy+s*1.3); set('rFo',cx+s*0.45,cy+s*1.3); set('lHa',cx-s*0.35,cy-s*0.05); set('rHa',cx+s*0.35,cy-s*0.05); },
+    swipe_up_gesture:()=>{ set('rEl',cx+s*0.5,cy-s*0.35); set('rHa',cx+s*0.45,cy-s*0.95); set('lEl',cx-s*0.4,cy-s*0.35); set('lHa',cx-s*0.25,cy+s*0.05); },
+    tap_heart_rapid:()=>{ set('rEl',cx+s*0.45,cy-s*0.45); set('rHa',cx+s*0.55,cy-s*0.75); set('lEl',cx-s*0.35,cy-s*0.35); set('lHa',cx-s*0.2,cy+s*0.0); },
+    drag_scrubber:()=>{ set('rEl',cx+s*0.75,cy-s*0.35); set('rHa',cx+s*1.2,cy-s*0.25); set('lEl',cx-s*0.3,cy-s*0.4); set('lHa',cx-s*0.1,cy-s*0.05); },
+    high_five_R:()=>{ set('rEl',cx+s*0.55,cy-s*0.95); set('rHa',cx+s*0.75,cy-s*1.35); set('lEl',cx-s*0.3,cy-s*0.4); set('lHa',cx-s*0.15,cy-s*0.05); },
+    high_five_L:()=>{ set('lEl',cx-s*0.55,cy-s*0.95); set('lHa',cx-s*0.75,cy-s*1.35); set('rEl',cx+s*0.3,cy-s*0.4); set('rHa',cx+s*0.15,cy-s*0.05); },
+    breakout_launch:()=>{ move(0,-s*0.3); set('head',cx,cy-s*1.7); set('neck',cx,cy-s*1.2); set('spineCtrl',cx,cy-s*0.7); set('lHa',cx-s*0.6,cy-s*1.1); set('rHa',cx+s*0.6,cy-s*1.1); set('lEl',cx-s*0.45,cy-s*0.8); set('rEl',cx+s*0.45,cy-s*0.8); set('lKn',cx-s*0.2,cy+s*0.4); set('rKn',cx+s*0.2,cy+s*0.4); set('lFo',cx-s*0.3,cy+s*1.0); set('rFo',cx+s*0.3,cy+s*1.0); },
+    reach_cable:()=>{ set('rEl',cx+s*0.75,cy-s*0.75); set('rHa',cx+s*1.25,cy-s*0.85); set('lEl',cx-s*0.35,cy-s*0.4); set('lHa',cx-s*0.2,cy-s*0.05); set('hip',cx,cy+s*0.1); set('lKn',cx-s*0.3,cy+s*0.8); set('rKn',cx+s*0.35,cy+s*0.75); },
+    press_core_L:()=>{ set('lEl',cx-s*0.45,cy-s*0.75); set('lHa',cx-s*0.25,cy-s*1.0); set('rEl',cx+s*0.35,cy-s*0.45); set('rHa',cx+s*0.2,cy-s*0.1); },
+    press_core_R:()=>{ set('rEl',cx+s*0.45,cy-s*0.75); set('rHa',cx+s*0.25,cy-s*1.0); set('lEl',cx-s*0.35,cy-s*0.45); set('lHa',cx-s*0.2,cy-s*0.1); },
+    dash_figure_eight:()=>{ move(s*0.2,-s*0.05); set('head',cx+s*0.35,cy-s*1.35); set('lHa',cx-s*0.9,cy-s*0.5); set('rHa',cx+s*1.0,cy-s*0.6); set('lEl',cx-s*0.45,cy-s*0.7); set('rEl',cx+s*0.55,cy-s*0.8); set('lFo',cx-s*0.8,cy+s*1.0); set('rFo',cx+s*0.7,cy+s*1.15); },
+    leap_phase:()=>{ move(0,-s*0.35); set('lKn',cx-s*0.2,cy+s*0.25); set('rKn',cx+s*0.35,cy+s*0.25); set('lFo',cx-s*0.35,cy+s*0.7); set('rFo',cx+s*0.7,cy+s*0.55); set('lHa',cx-s*0.8,cy-s*0.6); set('rHa',cx+s*0.3,cy-s*0.9); }
+  };
+  if(presets[name]) { presets[name](); return {n:name,d:base}; }
+  // Auto-mirror if opposite side exists
+  const mirror = name.endsWith('_L') ? name.slice(0,-2)+'_R' : name.endsWith('_R') ? name.slice(0,-2)+'_L' : null;
+  if(mirror && presets[mirror]){
+    const p = makeNamedPose(mirror);
+    return mirrorPosePreset(p, name);
+  }
+  // Fallback: neutral pose but keep name so it is supported/selectable
+  return {n:name,d:defRig(1)};
+}
+function collectReferencedPoseNames(obj){
+  const out=new Set();
+  const scan=(v, key='')=>{
+    if(!v) return;
+    if(Array.isArray(v)){ v.forEach(x=>scan(x,key)); return; }
+    if(typeof v!=='object') return;
+    for(const [kk,vv] of Object.entries(v)){
+      if(kk==='posePreset' && typeof vv==='string') out.add(vv);
+      if(kk.startsWith('rig_') && vv && typeof vv==='object' && typeof vv.posePreset==='string') out.add(vv.posePreset);
+      if((kk==='rig'||kk==='rigs') && vv && typeof vv==='object' && typeof vv.posePreset==='string') out.add(vv.posePreset);
+      scan(vv, kk);
+    }
+  };
+  scan(obj);
+  return [...out];
 }
 function importPoseLibraryObject(obj){
   let presets=null; let meta={};
   if(obj && obj.poseLibrary && obj.poseLibrary.presets){ presets=obj.poseLibrary.presets; meta=obj.poseLibrary.meta||{}; }
+  else if(obj && obj.poseLibrary && typeof obj.poseLibrary==='object' && !Array.isArray(obj.poseLibrary)){
+    const keys=Object.keys(obj.poseLibrary);
+    const looksLikeMap = keys.length && keys.every(k=>obj.poseLibrary[k] && typeof obj.poseLibrary[k]==='object' && ('hip' in obj.poseLibrary[k] || 'head' in obj.poseLibrary[k]));
+    if(looksLikeMap) presets=obj.poseLibrary;
+  }
   else if(obj && obj.presets && typeof obj.presets==='object'){ presets=obj.presets; meta=obj.meta||{}; }
   else if(obj && typeof obj==='object' && !Array.isArray(obj)){
     // maybe direct name->pose map
@@ -832,20 +910,28 @@ function importPoseLibraryObject(obj){
     const looksLikeMap = keys.length && keys.every(k=>obj[k] && typeof obj[k]==='object' && ('hip' in obj[k] || 'head' in obj[k]));
     if(looksLikeMap) presets=obj;
   }
-  if(!presets) throw new Error('No pose presets found. Expected {poseLibrary:{presets:{...}}}.');
+  if(!presets) presets={};
   const names=Object.keys(presets);
-  if(!names.length) throw new Error('Pose library is empty.');
-  let added=0;
+  let added=0, synthesized=0;
   names.forEach(name=>{
     const src=presets[name]; if(!src || typeof src!=='object') return;
     const p=mapImportedPosePreset(name, src, meta);
-    // replace same-name imported preset
     const i=POSES.findIndex(x=>x.n===p.n);
     if(i>=0) POSES[i]=p; else POSES.push(p);
     added++;
   });
+  // Also support pose refs used in beats even when the preset coordinates are missing.
+  const refs = collectReferencedPoseNames(obj);
+  refs.forEach(name=>{
+    if(!name) return;
+    if(POSES.some(x=>x.n===name)) return;
+    const p = makeNamedPose(name);
+    POSES.push(p);
+    synthesized++;
+  });
+  if(!names.length && !refs.length) throw new Error('No pose presets or pose references found in this JSON.');
   renderPoseList(); save();
-  return added;
+  return {added, synthesized, total:added+synthesized, refs:refs.length};
 }
 $('pimPose').onclick=()=>{ $('pifPose').click(); };
 $('pifPose').onchange=async(e)=>{
@@ -853,8 +939,10 @@ $('pifPose').onchange=async(e)=>{
   try{
     const txt=await f.text();
     const obj=JSON.parse(txt);
-    const n=importPoseLibraryObject(obj);
-    flash('Imported '+n+' pose preset(s). Select a Rig layer, then click a pose.');
+    const r=importPoseLibraryObject(obj);
+    const total=(r&&r.total)!=null?r.total:r;
+    const extra=(r&&r.synthesized)?(' ('+r.synthesized+' missing pose ref(s) auto-added)'):'';
+    flash('Imported '+total+' pose preset(s)'+extra+'. Select a Rig layer, then click a pose.');
   }catch(err){ console.error(err); flash('Pose import failed: '+((err&&err.message)||err)); }
 };
 renderPoseList();
@@ -1225,7 +1313,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.6';
+const USER_MANUAL_VERSION='2026-03-13.7';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -1353,7 +1441,7 @@ const USER_MANUAL_SECTIONS=[
     ['Int. Rig Poses','Interpolates rig poses between keyed poses.'],
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
-    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer.'],
+    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost.'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
