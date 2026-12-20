@@ -794,6 +794,69 @@ function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=
   commitRigPose(pose);};g.appendChild(b);});updateCoachHighlights()}
 $('psvPose').onclick=()=>{if(!isRig(cur.l))return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; POSES.push({n:n.slice(0,24),d:rigCopy(getEditPose())});renderPoseList();save();};
 $('pdlPose').onclick=()=>{if(!POSES.length)return;const n=prompt('Delete pose name (exact):'); const i=POSES.findIndex(p=>p.n===n); if(i<0)return flash('Pose not found'); POSES.splice(i,1);renderPoseList();save();};
+function mapImportedPosePreset(name, src, meta={}){
+  const base=isRig(cur.l)?rigCopy(getEditPose()):defRig(1);
+  const hip0 = (src && src.hip) ? src.hip : {x:0,y:0};
+  const origin = (base && base.j && base.j.hip) ? {x:base.j.hip.x, y:base.j.hip.y} : {x:W/2,y:H/2+20};
+  // scale relative to app default proportions (hip->head distance ~= 140px at default 960x540)
+  const def=defRig(1); const defHipToHead = Math.abs((def.j.hip.y-def.j.head.y)||140);
+  const srcHeight = +meta.standingHeight || 150;
+  const scale = defHipToHead / srcHeight;
+  const map = {
+    head:['head'], neck:['neck'], hip:['hip'],
+    shoulder_L:['lSh'], elbow_L:['lEl'], hand_L:['lHa'],
+    shoulder_R:['rSh'], elbow_R:['rEl'], hand_R:['rHa'],
+    knee_L:['lKn'], foot_L:['lFo'], knee_R:['rKn'], foot_R:['rFo']
+  };
+  const pose=defRig(1);
+  // keep current style if rig selected
+  pose.stroke=base.stroke||pose.stroke; pose.width=base.width||pose.width; pose.head=base.head||pose.head; pose.scale=base.scale||pose.scale;
+  for(const [k,pt] of Object.entries(src||{})){
+    const dst = map[k] && map[k][0];
+    if(!dst || !pt || !Number.isFinite(+pt.x) || !Number.isFinite(+pt.y)) continue;
+    pose.j[dst] = { x: origin.x + ((+pt.x - (+hip0.x||0)) * scale), y: origin.y + ((+pt.y - (+hip0.y||0)) * scale) };
+  }
+  // derive spineCtrl if missing
+  if(!src.spineCtrl && pose.j.neck && pose.j.hip){
+    pose.j.spineCtrl = { x:(pose.j.neck.x + pose.j.hip.x)/2, y:(pose.j.neck.y + pose.j.hip.y)/2 };
+  }
+  return {n:String(name||'Imported Pose').slice(0,32), d:pose};
+}
+function importPoseLibraryObject(obj){
+  let presets=null; let meta={};
+  if(obj && obj.poseLibrary && obj.poseLibrary.presets){ presets=obj.poseLibrary.presets; meta=obj.poseLibrary.meta||{}; }
+  else if(obj && obj.presets && typeof obj.presets==='object'){ presets=obj.presets; meta=obj.meta||{}; }
+  else if(obj && typeof obj==='object' && !Array.isArray(obj)){
+    // maybe direct name->pose map
+    const keys=Object.keys(obj);
+    const looksLikeMap = keys.length && keys.every(k=>obj[k] && typeof obj[k]==='object' && ('hip' in obj[k] || 'head' in obj[k]));
+    if(looksLikeMap) presets=obj;
+  }
+  if(!presets) throw new Error('No pose presets found. Expected {poseLibrary:{presets:{...}}}.');
+  const names=Object.keys(presets);
+  if(!names.length) throw new Error('Pose library is empty.');
+  let added=0;
+  names.forEach(name=>{
+    const src=presets[name]; if(!src || typeof src!=='object') return;
+    const p=mapImportedPosePreset(name, src, meta);
+    // replace same-name imported preset
+    const i=POSES.findIndex(x=>x.n===p.n);
+    if(i>=0) POSES[i]=p; else POSES.push(p);
+    added++;
+  });
+  renderPoseList(); save();
+  return added;
+}
+$('pimPose').onclick=()=>{ $('pifPose').click(); };
+$('pifPose').onchange=async(e)=>{
+  const f=e.target.files && e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const txt=await f.text();
+    const obj=JSON.parse(txt);
+    const n=importPoseLibraryObject(obj);
+    flash('Imported '+n+' pose preset(s). Select a Rig layer, then click a pose.');
+  }catch(err){ console.error(err); flash('Pose import failed: '+((err&&err.message)||err)); }
+};
 renderPoseList();
 
 const directorMotionNames=['dampedBounce','parabolicArc','anticipationSnap','overshootSettle','sCurveWhip','zigZagRicochet','spiralVortex','figureEightLoop','jitterVibration'];
@@ -1162,7 +1225,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.5';
+const USER_MANUAL_VERSION='2026-03-13.6';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -1290,7 +1353,7 @@ const USER_MANUAL_SECTIONS=[
     ['Int. Rig Poses','Interpolates rig poses between keyed poses.'],
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
-    ['Pose Presets + Save/Delete','Store and reuse rig poses.'],
+    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer.'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
