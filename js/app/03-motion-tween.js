@@ -1,0 +1,167 @@
+$('mpApply').onclick=()=>{ if(pre())return; const mp=window.AvAMotionPaths; if(!mp){ flash('Motion path engine not loaded'); return; }
+  const L=cur.l; if(L<0||!LM[L]) return; if(LM[L].s){ $('info').textContent='Turn off Hold (H) on this layer to apply a motion path'; return; }
+  if(isRig(L)){ $('info').textContent='Motion Path applies to raster/image layers. Use rig presets for rig layers.'; return; }
+  const n=Math.min(60,Math.max(2,+$('mpFrames').value||16));
+  const kind=$('mpPath').value||'arc';
+  const src=frames[cur.f]; if(!src) return;
+  const baseT = (src.c[L] && src.c[L]._t) ? [...src.c[L]._t] : [1,0,0,1,0,0];
+  const out=[];
+  const getPt=(t)=>{
+    if(kind==='arc') return mp.parabolicArc(t, 0,0, 120,0, 140);
+    if(kind==='bounce') return mp.dampedBounce(t, 0,-120, 0,0, 3, 3.2);
+    if(kind==='dash') return mp.anticipationSnap(t, 0,0, 160,0, 0.25);
+    if(kind==='settle') return mp.overshootSettle(t, -80,0, 80,0, 2.2);
+    if(kind==='whip') return mp.sCurveWhip(t, 0,0, 140,0, 60);
+    if(kind==='ricochet') return mp.zigZagRicochet(t, -120,140, -100,60, 3);
+    if(kind==='orbit') return mp.spiralVortex(t, 0,0, 120,20, 2);
+    if(kind==='figure8') return mp.figureEightLoop(t, 0,0, 180,100);
+    if(kind==='jitter') return mp.jitterVibration(t, 0,0, 40,0, 14, 45);
+    return mp.parabolicArc(t,0,0,120,0,120);
+  };
+  for(let i=1;i<=n;i++){
+    const t=i/n; const pt=getPt(t);
+    const f=clone(src); f.h=1;
+    const M=[...baseT]; M[4]=(baseT[4]||0) + (pt.x||0); M[5]=(baseT[5]||0) + (pt.y||0);
+    setM(f.c[L], M);
+    out.push(f);
+  }
+  frames.splice(cur.f+1,0,...out); hist=[]; go(cur.f+1); save();
+  flash(`Applied ${kind} motion path to layer ${L+1} (${n} frames).`);
+};
+const cloneC=c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m};
+function toggleHold(i){if(playing)stop();const m=LM[i];if(m.s){frames.forEach(f=>{delete f.c[i]._t;const x=f.c[i].getContext('2d');x.clearRect(0,0,W,H);x.drawImage(m.sc,0,0)});m.s=false;m.sc=null}else{bake(cur.f,i);m.sc=cloneC(frames[cur.f].c[i]);m.s=true}hist=[];redo=[];sync()}
+{const b=$('lcp');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite range?';setTimeout(()=>{b.dataset.a='';b.textContent='Copy to range'},3000);return}b.dataset.a='';b.textContent='Copy to range';if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig); for(let i=LO();i<=HI();i++){if(i==cur.f)continue; setRigPose(i,cur.l,rigCopy(p)); } hist=[];sync(); return}
+const s=lay();for(let i=LO();i<=HI();i++){if(i==cur.f)continue;const q=frames[i].c[cur.l],x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(s,0,0);if(s._t)q._t=[...s._t];else delete q._t}hist=[];sync()}}
+function cutLasso(P){if(busy||LM[cur.l].s)return; lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
+const L=cur.l,src=lay(),path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach((q,i)=>{i?path.lineTo(q.x,q.y):path.moveTo(q.x,q.y);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});path.closePath();
+const nc=mk(),x=nc.getContext('2d');x.save();x.clip(path);x.drawImage(src,0,0);x.restore();const sx=src.getContext('2d');sx.save();sx.globalCompositeOperation='destination-out';sx.fill(path);sx.restore();
+LM.splice(L+1,0,{n:'Cut '+LM.length,v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach((f,i)=>f.c.splice(L+1,0,i==cur.f?nc:mk()));cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync(); flash('Lasso cut created. You can also use Set Shape A for shape tween.');}
+$('lm').onclick=()=>{if(pre()||cur.l<1||LM[cur.l].s||LM[cur.l-1].s||isRig(cur.l)||isRig(cur.l-1))return;const L=cur.l,o=LM[L].o,vis=LM[L].v;frames.forEach((f,fi)=>{if(vis){bake(fi,L-1);const x=f.c[L-1].getContext('2d'),u=f.c[L],t=u._t;x.globalAlpha=o;if(t){x.save();x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(u,0,0);x.restore()}else x.drawImage(u,0,0);x.globalAlpha=1}f.c.splice(L,1)});LM.splice(L,1);cur.l=L-1;hist=[];sync()};
+const hasAud=()=>aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b);
+const LO=()=>Math.min(frames.length,Math.max(1,+$('rf').value||1))-1,HI=()=>Math.min(frames.length,Math.max(LO()+1,+$('rt').value||frames.length))-1;
+const tOf=i=>frames.slice(0,i).reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);
+let adt=[];
+function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||0){adt.forEach(clearTimeout);adt=[];[[aud,d1],[aud2,d2],[aud3,d3]].forEach(([a,d])=>{if(!a.getAttribute('src'))return;if(t>=d){a.currentTime=t-d;a.play().catch(()=>{})}else{a.pause();a.currentTime=0;adt.push(setTimeout(()=>a.play().catch(()=>{}),(d-t)*1000))}})}
+function setAud2(u){if(u)aud2.src=u;else{aud2.removeAttribute('src');aud2.load()}}
+function setAud3(u){if(u)aud3.src=u;else{aud3.removeAttribute('src');aud3.load()}}
+$('ab3').onclick=()=>$('au3').click();
+$('au3').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(aud3.src)URL.revokeObjectURL(aud3.src);aud3.src=URL.createObjectURL(f);SC[si].au3=aud3.src;{const r=new FileReader(),sc=SC[si];r.onload=()=>sc.au3D=r.result;r.readAsDataURL(f)}await acx();$('info').textContent='Effects loaded: '+f.name; drawWave();};
+$('fv').oninput=()=>{const v=$('fv').value/100;if(G3)G3.gain.value=v;else aud3.volume=v};
+$('ab2').onclick=()=>$('au2').click();
+$('au2').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(aud2.src)URL.revokeObjectURL(aud2.src);aud2.src=URL.createObjectURL(f);SC[si].au2=aud2.src;{const r=new FileReader(),sc=SC[si];r.onload=()=>sc.au2D=r.result;r.readAsDataURL(f)}await acx();$('info').textContent='Music loaded: '+f.name; drawWave();};
+$('mv').oninput=()=>{const v=$('mv').value/100;if(G2)G2.gain.value=v;else aud2.volume=v};
+$('tg').onclick=()=>{if(pre())return;if(LM[cur.l].s){$('info').textContent='Turn off Hold (H) on this layer to tween it';return}const n=Math.min(120,Math.max(1,+$('tn').value|0)),dx=+$('tx').value||0,dy=+$('ty').value||0,rt=(+$('tr').value||0)*Math.PI/180,sc=Math.max(.05,(+$('ts').value||100)/100),m=+$('te').value,ez=t=>m==1?t*t*(3-2*t):m==2?1-(1-t)*(1-t):t,src=frames[cur.f],L=cur.l,out=[];const easeT=(tt,mode)=>mode===1?tt*tt*(3-2*tt):mode===2?1-(1-tt)*(1-tt):tt;function getEasing(fr){const k=+$('tce').value||1;return easeT(fr,k);} if(isRig(L)){const p0=rigCopy(rigPoseFor(cur.f,L)||LM[L].rig); const q0=pivot; let target=null; const noXform=(dx===0&&dy===0&&rt===0&&sc===1); if(noXform){ for(let i=cur.f+1;i<frames.length;i++){ if(frames[i].rig&&frames[i].rig[L]){ target=rigCopy(frames[i].rig[L]); break; } } } for(let i=1;i<=n;i++){const t=ez(i/n); const f=clone(src); f.h=1; let pose; if(target){ pose=rigLerp(p0,target,t); } else { pose=rigCopy(p0); const k=1+(sc-1)*t; const ang=rt*t; const cos=Math.cos(ang),sin=Math.sin(ang); for(const key in pose.j){let x=pose.j[key].x,y=pose.j[key].y; let ox=x-q0.x, oy=y-q0.y; ox*=k; oy*=k; const rx=ox*cos-oy*sin, ry=ox*sin+oy*cos; pose.j[key].x=q0.x+rx+dx*t; pose.j[key].y=q0.y+ry+dy*t; } } if(!f.rig)f.rig={}; f.rig[L]=pose; out.push(f); } frames.splice(cur.f+1,0,...out);hist=[];go(cur.f+1); return; } const q0=pivot,M0=src.c[L]._t||[1,0,0,1,0,0]; let kf=(TK[L]||[]).slice().sort((a,b)=>a.f-b.f);
+  if(kf.length>1){
+    const kA=kf[0], kB=kf[kf.length-1];
+    for(let i=1;i<=n;i++){const T=i/n; const ee=getEasing(T); const A=[kA[0]??1,kA[1]??0,kA[2]??0,kA[3]??1,kA[4]??0,kA[5]??0]; const B=[kB[0]??1,kB[1]??0,kB[2]??0,kB[3]??1,kB[4]??0,kB[5]??0]; const M=A.map((v,idx)=>v+(B[idx]-v)*ee); const f=clone(src); f.h=1; setM(f.c[L],M); out.push(f);}
+  } else {
+    for(let i=1;i<=n;i++){const t=ez(i/n),f=clone(src);f.h=1;const k=1+(sc-1)*t,D=mul([1,0,0,1,dx*t,dy*t],about(q0,mul(rotM(rt*t),[k,0,0,k,0,0])));setM(f.c[L],mul(D,M0));out.push(f)}
+  }
+  frames.splice(cur.f+1,0,...out);hist=[];go(cur.f+1)};
+function imgN(u){return new Promise(res=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth||1;c.height=i.naturalHeight||1;c.getContext('2d').drawImage(i,0,0);res(c)};i.onerror=()=>res(document.createElement('canvas'));i.src=u})}
+function stampAt(x,p){const pr=PROPS[PSEL];if(!pr)return;const w=pr.c.width,h=pr.c.height,k=(+$('stz').value/100)*H/Math.max(w,h);let src=pr.c;
+if($('stt').checked){const t=document.createElement('canvas');t.width=w;t.height=h;const y=t.getContext('2d');y.drawImage(pr.c,0,0);y.globalCompositeOperation='source-in';y.fillStyle=color;y.fillRect(0,0,w,h);src=t}
+x.save();x.globalCompositeOperation='source-over';x.translate(p.x,p.y);x.rotate((+$('str').value||0)*Math.PI/180);x.scale($('stf').checked?-k:k,k);x.drawImage(src,-w/2,-h/2);x.restore()}
+function propUI(){const g=$('pgrid');if(!g)return;g.innerHTML='';PROPS.forEach((q,i)=>{const c=document.createElement('canvas');c.width=c.height=64;c.title=q.n;const y=c.getContext('2d'),k=Math.min(60/q.c.width,60/q.c.height);y.drawImage(q.c,32-q.c.width*k/2,32-q.c.height*k/2,q.c.width*k,q.c.height*k);if(i==PSEL)c.className='cur';c.onclick=()=>{PSEL=i;propUI();setTool('stamp')};g.append(c)})}
+$('stB').onclick=()=>setTool('stamp');
+$('stI').onclick=()=>$('stfile').click();
+$('stfile').onchange=async e=>{const fs=[...e.target.files];e.target.value='';for(const f of fs){const u=URL.createObjectURL(f);try{const i=await new Promise((res,rej)=>{const m=new Image();m.onload=()=>res(m);m.onerror=rej;m.src=u});const w=i.naturalWidth||512,h=i.naturalHeight||512,k=Math.min(1,1024/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);PROPS.push({n:f.name,c});PSEL=PROPS.length-1}catch(x){flash('Could not read '+f.name)}URL.revokeObjectURL(u)}propUI();if(PROPS.length)setTool('stamp');save()};
+$('stD').onclick=()=>{if(PSEL<0)return;PROPS.splice(PSEL,1);PSEL=Math.min(PSEL,PROPS.length-1);propUI();save()};
+propUI();
+function mul(A,B){return[A[0]*B[0]+A[2]*B[1],A[1]*B[0]+A[3]*B[1],A[0]*B[2]+A[2]*B[3],A[1]*B[2]+A[3]*B[3],A[0]*B[4]+A[2]*B[5]+A[4],A[1]*B[4]+A[3]*B[5]+A[5]]}
+const rotM=a=>[Math.cos(a),Math.sin(a),-Math.sin(a),Math.cos(a),0,0];
+const about=(q,M)=>mul([1,0,0,1,q.x,q.y],mul(M,[1,0,0,1,-q.x,-q.y]));
+function setM(q,M){if(Math.abs(M[0]-1)<1e-6&&Math.abs(M[3]-1)<1e-6&&Math.abs(M[1])<1e-6&&Math.abs(M[2])<1e-6&&Math.abs(M[4])<1e-3&&Math.abs(M[5])<1e-3)delete q._t;else q._t=M}
+function bake(f,l){const q=frames[f]&&frames[f].c[l];if(!q||!q._t)return;const t=q._t,c=mk(),x=c.getContext('2d');x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(q,0,0);const qx=q.getContext('2d');qx.clearRect(0,0,W,H);qx.drawImage(c,0,0);delete q._t}
+$('lrt').onclick=()=>{if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=defRig(LM[cur.l].rig?.scale||1);p.stroke=LM[cur.l].rig?.stroke||'#16202b';p.width=LM[cur.l].rig?.width||6;p.head=LM[cur.l].rig?.head||'solid';hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});redo=[];setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();return}const q=frames[cur.f].c[cur.l];if(!q._t){flash('This layer has no transform in this frame');return}hist.push({f:cur.f,l:cur.l,t:[...q._t]});redo=[];delete q._t;sync()};
+async function decBuf(d){try{const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;return await new AC(2,1,44100).decodeAudioData(dAB(d))}catch(e){return null}}
+let fxs=[];
+function stopFx(){fxs.forEach(n=>{try{n.stop()}catch(e){}});fxs=[]}
+function playFx(t,fr,fps,clips){stopFx();if(!ACX||!G3||!clips||!clips.length)return;const now=ACX.currentTime+.03;for(const c of clips){if(!c.b)continue;let ts=0;for(let i=0;i<c.f&&i<fr.length;i++)ts+=fr[i].h/fps;const off=t-ts;if(off>=c.b.duration)continue;const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();g.gain.value=c.v==null?1:c.v;src.connect(g);g.connect(G3);if(off>0)src.start(now,off);else src.start(now-off);fxs.push(src)}}
+function fxUI(){const g=$('fxl');if(!g)return;g.innerHTML='';FX.forEach((c,i)=>{const r=document.createElement('div');r.className='ly';const b=document.createElement('button');b.textContent='Fr '+(c.f+1);b.title='Go to this frame';b.onclick=()=>go(c.f);const n=document.createElement('span');n.textContent=c.n;n.title=c.n;n.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';const v=document.createElement('input');v.type='range';v.min=5;v.max=100;v.value=(c.v==null?1:c.v)*100;v.oninput=()=>{c.v=v.value/100};const x=document.createElement('button');x.textContent='✕';x.title='Remove this effect';x.onclick=()=>{FX.splice(i,1);fxUI();buildTL();save()};r.append(b,n,v,x);g.append(r)})}
+$('fxa').onclick=()=>{if(busy)return;$('fxf').click()};
+$('fxf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const f0=cur.f,sc=SC[si];for(const f of fs){const d=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(f)});const b=await decBuf(d);if(!b){flash('Could not read '+f.name);continue}(SC[si]===sc?FX:(sc.fx=sc.fx||[])).push({n:f.name,f:f0,d,b,v:1})}fxUI();buildTL();save();flash('Effect added at frame '+(f0+1)); drawWave();};
+$('fxr').onclick=()=>{if(busy)return;const k=FX.filter(c=>c.f!=cur.f);FX.splice(0,FX.length,...k);fxUI();buildTL();save()};
+const MN=['Shut','Small','Mid','Wide'];
+function mouthUI(){MN.forEach((n,i)=>{const b=$('ms'+i);if(b)b.textContent=n+(MS[i]?' ✓':'')})}
+MN.forEach((n,i)=>$('ms'+i).onclick=()=>{if(busy)return;if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}bake(cur.f,cur.l);MS[i]=cloneC(lay());mouthUI();flash('Saved mouth shape: '+n);save()});
+$('mc').onclick=()=>{MS.fill(null);mouthUI();flash('Mouth shapes cleared');save()};
+const dAB=d=>{const bin=atob(d.split(',')[1]),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a.buffer};
+{const b=$('ma');b.onclick=async()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite layer?';setTimeout(()=>{b.dataset.a='';b.textContent='Apply to range'},3000);return}b.dataset.a='';b.textContent='Apply to range';
+if(pre())return;const s=SC[si];
+if(!s.auD){flash('Add a dialogue track first, and wait a moment for it to load');return}
+if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}
+const have=MS.map((m,i)=>m?i:-1).filter(i=>i>=0);if(!have.length){flash('Save at least one mouth shape first');return}
+flash('Analysing dialogue...');let buf;
+try{const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;buf=await new AC(1,1,44100).decodeAudioData(dAB(s.auD))}catch(e){flash('Could not read the dialogue audio');return}
+const ch=buf.getChannelData(0),sr=buf.sampleRate,fps=+$('fps').value||12,d1=s.d1||0,lo=LO(),hi=HI(),R=[];
+for(let i=lo;i<=hi;i++){const t0=tOf(i)-d1,t1=t0+frames[i].h/fps,a=Math.max(0,Math.floor(t0*sr)),z=Math.min(ch.length,Math.floor(t1*sr));let e=0,n=0;const st=Math.max(1,Math.floor((z-a)/400));for(let k=a;k<z;k+=st){e+=ch[k]*ch[k];n++}R.push(n?Math.sqrt(e/n):0)}
+const srt=[...R].sort((a,b)=>a-b),pk=srt[Math.floor(srt.length*.95)]||srt[srt.length-1]||0,sens=(+$('msn').value||50)/50;
+const q=R.map(v=>{const l=pk>0?v/pk*sens:0;return l<.1?0:l<.35?1:l<.65?2:3});
+for(let i=1;i<q.length-1;i++)if(q[i]!=q[i-1]&&q[i]!=q[i+1]&&q[i-1]==q[i+1])q[i]=q[i-1];
+const pick=k=>{for(let j=k;j>=0;j--)if(MS[j])return j;return have[0]};
+for(let i=lo;i<=hi;i++){const q=frames[i].c[cur.l];delete q._t;const x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(MS[pick(q[i-lo])],0,0)}
+hist=[];redo=[];sync();flash('Mouth shapes applied to frames '+(lo+1)+' to '+(hi+1))}}
+const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
+let st=0;function save(){clearTimeout(st);st=setTimeout(async()=>{try{const d=await DB();d.transaction('p','readwrite').objectStore('p').put(pack(),'cur')}catch(e){}},W*H>1e6?6000:1500)}
+async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
+$('nw').onclick=()=>{const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()};
+const lay=()=>LM[cur.l].s&&LM[cur.l].sc?LM[cur.l].sc:frames[cur.f].c[cur.l],lc=()=>lay().getContext('2d');
+function bindLayerFX(){
+  const lb=$('lblend'); if(lb) lb.onchange=()=>{ if(!LM[cur.l])return; LM[cur.l].blend=lb.value; render(); frames.forEach((_,k)=>thumb(k)); save(); };
+  const mb=$('mblur'); if(mb) mb.oninput=()=>{ if(!LM[cur.l])return; LM[cur.l].blur=+mb.value||0; render(); frames.forEach((_,k)=>thumb(k)); save(); };
+  const cb=$('chroma'); if(cb) cb.oninput=()=>{ if(!LM[cur.l])return; LM[cur.l].chroma=+cb.value||0; render(); frames.forEach((_,k)=>thumb(k)); save(); };
+  const em=$('eraseMode'); if(em) em.onchange=()=>{ eraseMode=em.value; };
+}
+let eraseMode='normal';
+let shapeA=null; // {points:[{x,y}], layer, frame}
+let lastLassoPts=null;
+bindLayerFX();
+const txtBtn=$('txtBtn'); if(txtBtn) txtBtn.onclick=()=>{ setTool('text'); flash('Text tool: click canvas to place text.'); };
+
+
+function shapeFromLasso(pts, sample=40){
+  if(!pts || pts.length<3) return null;
+  // resample polyline to fixed count
+  const seg=[]; let total=0;
+  for(let i=0;i<pts.length;i++){ const a=pts[i], b=pts[(i+1)%pts.length]; const d=Math.hypot(b.x-a.x,b.y-a.y); seg.push({a,b,d}); total+=d; }
+  if(total<=0) return null;
+  const out=[]; for(let i=0;i<sample;i++){ let t=i/sample*total; for(const s0 of seg){ if(t<=s0.d || s0===seg[seg.length-1]){ const r=s0.d? t/s0.d:0; out.push({x:s0.a.x+(s0.b.x-s0.a.x)*r, y:s0.a.y+(s0.b.y-s0.a.y)*r}); break;} t-=s0.d; } }
+  return out;
+}
+function drawShapePoints(ctx, pts, close=true){
+  if(!pts||!pts.length) return;
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x, pts[i].y); if(close) ctx.closePath();
+}
+function lerpPts(a,b,t){ const n=Math.min(a.length,b.length); const out=[]; for(let i=0;i<n;i++){ out.push({x:a[i].x+(b[i].x-a[i].x)*t, y:a[i].y+(b[i].y-a[i].y)*t}); } return out; }
+function captureShapeFromCurrentSelectionOrLayer(){
+  if(lastLassoPts && lastLassoPts.length>5) return {pts:shapeFromLasso(lastLassoPts, 48), layer:cur.l, frame:cur.f};
+  // fallback: use bounding box of non-transparent pixels on current layer
+  const c=lay(), x=c.getContext('2d'), im=x.getImageData(0,0,W,H).data; let x0=W,y0=H,x1=-1,y1=-1;
+  for(let y=0;y<H;y+=2){ for(let xx=0;xx<W;xx+=2){ const a=im[(y*W+xx)*4+3]; if(a>10){ if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(y<y0)y0=y; if(y>y1)y1=y; } } }
+  if(x1<0) return null; const pad=6; x0=Math.max(0,x0-pad); y0=Math.max(0,y0-pad); x1=Math.min(W-1,x1+pad); y1=Math.min(H-1,y1+pad);
+  const pts=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}];
+  return {pts:shapeFromLasso(pts,48), layer:cur.l, frame:cur.f};
+}
+function bindShapeTweenUI(){
+  const aBtn=$('stA'), gBtn=$('stGen'), cBtn=$('stClr');
+  if(aBtn) aBtn.onclick=()=>{ const s=captureShapeFromCurrentSelectionOrLayer(); if(!s){flash('No shape found. Draw something or use Lasso first.'); return;} shapeA=s; flash('Shape A saved (frame '+(s.frame+1)+', layer '+(s.layer+1)+'). Now edit/draw Shape B on same layer and click Shape Tween.'); };
+  if(cBtn) cBtn.onclick=()=>{ shapeA=null; flash('Shape tween cleared.'); };
+  if(gBtn) gBtn.onclick=()=>{
+    if(pre()) return;
+    if(!shapeA){ flash('Set Shape A first (use Lasso or draw a shape).'); return; }
+    if(shapeA.layer!==cur.l){ flash('Shape tween: switch to the same layer used for Shape A (layer '+(shapeA.layer+1)+').'); cur.l=shapeA.layer; sync(); return; }
+    const b= captureShapeFromCurrentSelectionOrLayer(); if(!b||!b.pts){ flash('Could not read Shape B.'); return; }
+    const n=Math.max(1,Math.min(60, +($('stFrames')?.value||8)));
+    const start=cur.f; const out=[];
+    for(let i=1;i<=n;i++){ const t=i/(n+1); const pts=lerpPts(shapeA.pts,b.pts,t); const fr=clone(frames[start]); fr.h=1; // clear target layer then draw morphed shape
+      const c=fr.c[cur.l]; const x=c.getContext('2d'); x.clearRect(0,0,W,H); x.save(); x.strokeStyle=color; x.fillStyle=color; x.lineWidth=size; x.lineJoin='round'; x.lineCap='round';
+      // simple morph stroke/fill
+      drawShapePoints(x,pts,true); x.globalAlpha=0.15; x.fill(); x.globalAlpha=1; x.stroke(); x.restore();
+      out.push(fr);
+    }
+    frames.splice(start+1,0,...out); hist=[]; go(start+1); flash(`Shape tween generated (${out.length} frames). Tip: use line/shape drawings for best results.`);
+  };
+}
+bindShapeTweenUI();
+

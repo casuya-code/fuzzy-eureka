@@ -1,0 +1,20 @@
+from playwright.sync_api import sync_playwright
+html = 'file:///' + r'C:\Users\Admin\Desktop\Animation\index.html'.replace('\\', '/')
+p = sync_playwright().start()
+browser = p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True)
+context = browser.new_context(viewport={'width': 1400, 'height': 900})
+page = context.new_page()
+page.goto(html, wait_until='load', timeout=30000)
+page.wait_for_timeout(1500)
+page.evaluate("""() => { const el=document.getElementById('uiprops'); if(el){ el.scrollTop=el.scrollHeight/2; el.scrollIntoView({block:'center'});} }""")
+page.wait_for_timeout(300)
+page.locator('#uiprops').screenshot(path=r'C:\Users\Admin\Desktop\Animation\stamp_panel_mid.png')
+page.evaluate("""() => { const el=document.getElementById('uiprops'); if(el){ el.scrollTop=el.scrollHeight; } }""")
+page.wait_for_timeout(200)
+page.locator('#uiprops').screenshot(path=r'C:\Users\Admin\Desktop\Animation\stamp_panel_bottom.png')
+# also full right panel context
+page.evaluate("""() => { const el=document.getElementById('uiprops'); if(el){ el.scrollTop=0; el.scrollIntoView({block:'center'});} }""")
+page.wait_for_timeout(200)
+# capture the area around it
+page.screenshot(path=r'C:\Users\Admin\Desktop\Animation\stamp_context_top.png', full_page=False)
+browser.close(); p.stop(); print('ok')

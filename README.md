@@ -20,20 +20,32 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 
 ## Project structure
 
-```text
+`	ext
 .
-+-- index.html              # Main app entry
-+-- Flipbook Studio.html    # Synced copy of the app entry
-+-- css/app.css             # Styles
-+-- js/
-�   +-- app-core.js         # Main app logic
-�   +-- ai-assistant.js     # AI panel, local actions, Groq chat client
-�   +-- ava-engine.js       # AvA motion paths / impact FX / rig engine module
-�   +-- vendor-mp4muxer.js  # MP4 muxer vendor script
-+-- api/
-�   +-- chat.js             # Vercel serverless Groq proxy
++-- index.html                # Main entry point
++-- Flipbook Studio.html      # Synced copy of index.html
 +-- favicon.svg
-```
++-- vercel.json               # Vercel config
++-- README.md
++-- css/app.css               # Styles
++-- js/
+|   +-- app/                  # app-core split into smaller modules (loaded in order)
+|   |   +-- 01-state-render-timeline.js
+|   |   +-- 02-project-audio-export.js
+|   |   +-- 03-motion-tween.js
+|   |   +-- 04-input-history-tools.js
+|   |   +-- 05-rig-poses.js
+|   |   +-- 06-pose-import-director.js
+|   |   +-- 07-stamps-fx-backdrops.js
+|   |   +-- 08-frames-manual-boot.js
+|   +-- app-core.js           # original monolith (kept as reference, not loaded)
+|   +-- ai-assistant.js       # AI panel, local actions, Groq chat client
+|   +-- ava-engine.js         # AvA motion paths / impact FX / rig engine module
+|   +-- vendor-mp4muxer.js    # MP4 muxer vendor script
++-- api/
+|   +-- chat.js               # Vercel serverless Groq proxy
++-- scripts/                  # build/maintenance helper scripts
+`
 
 ## Run locally
 

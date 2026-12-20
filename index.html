@@ -59,7 +59,7 @@
 <h4>Audio Waveform</h4><canvas id="wave" width="600" height="44"></canvas><div style="color:var(--mu);font-size:12px">Shows dialogue/music/fx mix. Playhead follows current frame.</div>
 <h4>Props</h4><div style="color:var(--mu);font-size:12px">Import PNG, JPG or SVG pictures, pick one, then click or drag on the canvas to stamp it on the active layer.</div><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="stI">Import</button><button id="stD">Remove</button><button id="stB">Stamp tool</button></div><input type="file" id="stfile" accept="image/*" multiple hidden><div id="pgrid"></div><label>Size (% of canvas height)<input type="range" id="stz" min="2" max="100" value="30"></label><label>Rotate °<input type="number" id="str" value="0" style="width:100%"></label><label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="stf">Flip</label><label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="stt">Fill with current colour (silhouette)</label><h4>Effect clips</h4><div style="color:var(--mu);font-size:12px">Go to a frame, click + Effect here in the timeline bar, and choose a sound file. It starts on that frame.</div><div id="fxl" style="display:flex;flex-direction:column;gap:4px"></div><h4>Lip-sync</h4><div style="color:var(--mu);font-size:12px">Draw a mouth on its own layer. On a frame showing each shape, click its button to save it. Then apply to the From/To range (dialogue track needed).</div><div id="msw" style="display:grid;grid-template-columns:1fr 1fr;gap:4px"><button id="ms0">Shut</button><button id="ms1">Small</button><button id="ms2">Mid</button><button id="ms3">Wide</button></div><label>Sensitivity<input type="range" id="msn" min="10" max="100" value="50"></label><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="ma">Apply to range</button><button id="mc">Clear shapes</button></div><h4>Tween active layer</h4><div id="tw" style="display:grid;grid-template-columns:1fr 1fr;gap:4px"><label>Frames<input type="number" id="tn" value="8" min="1" max="120"></label><label>Easing<select id="te"><option value="0">Linear</option><option value="1" selected>Ease in-out</option><option value="2">Ease out</option></select></label><label>Move X<input type="number" id="tx" value="0"></label><label>Move Y<input type="number" id="ty" value="0"></label><label>Rotate °<input type="number" id="tr" value="0"></label><label>Scale %<input type="number" id="ts" value="100"></label></div><button id="tg">Generate frames</button></aside>
 <section id="tlw"><div id="bar">
-<button id="pl" class="on">Play</button><button id="plh" title="Play starting from the current frame">Play from here</button><label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="onT" checked>Onion</label><input type="range" id="scrub" min="1" max="1" value="1" style="width:120px" title="Scrub frames"><button id="pv">◀</button><button id="nx">▶</button>
+<button id="pl" class="on">Play</button><button id="plh" title="Play starting from the current frame">Play from here</button><label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="onT" checked>Onion</label><input type="range" id="scrub" min="1" max="1" value="1" style="width:120px" title="Scrub frames"><button id="pv" title="Previous frame">◀</button><button id="nx" title="Next frame">▶</button>
 <label style="flex-direction:row;align-items:center;gap:4px">FPS<input type="number" id="fps" value="12" min="1" max="60"></label><button id="fps12" title="Quick preset">12 FPS</button><button id="fps24" title="Quick preset">24 FPS</button>
 <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="lp" checked>Loop</label>
 <button id="fa">New frame</button><button id="fd">Duplicate</button><button id="fx">Delete</button><button id="fc">Copy</button><button id="fp">Paste</button><button id="ab">Dialogue</button><button id="ab2">Music</button><input type="file" id="au2" accept="audio/*" hidden><button id="ab3">Fx track</button><button id="fxa" title="Add a sound effect that starts at the current frame">+ Effect here</button><button id="fxr" title="Remove the effects that start at this frame">− Effect</button><input type="file" id="fxf" accept="audio/*" multiple hidden><input type="file" id="au3" accept="audio/*" hidden><label style="flex-direction:row;align-items:center;gap:4px">Fx vol<input type="range" id="fv" min="0" max="100" value="70" style="width:70px"></label><label style="flex-direction:row;align-items:center;gap:4px">Music vol<input type="range" id="mv" min="0" max="100" value="40" style="width:70px"></label><label style="flex-direction:row;align-items:center;gap:4px">From<input type="number" id="rf" min="1" placeholder="1"></label><label style="flex-direction:row;align-items:center;gap:4px">To<input type="number" id="rt" min="1" placeholder="end"></label><input type="file" id="au" accept="audio/*" hidden><button id="fl">Move ◀</button><button id="fr2">Move ▶</button><button id="h1">Hold +</button><button id="h0">Hold −</button><span id="info" style="color:var(--mu)"></span></div>
@@ -81,7 +81,7 @@
 <aside id="directorPanel" aria-label="AI Director Coach">
   <div class="director-head"><div><strong id="directorTitle">AI Director</strong><span id="directorStatus">Paste a scene idea to begin.</span></div><button id="directorClose" type="button">Close</button></div>
   <label for="directorIdea">Scene idea</label>
-  <textarea id="directorIdea" rows="4" placeholder="Describe the scene you want to animate…"></textarea>
+  <textarea id="directorIdea" rows="4" placeholder="Describe the scene you want to animate..."></textarea>
   <button id="directorGenerate" type="button">Generate Director Plan</button>
   <button id="directorSample" type="button">Load Sample Plan</button>
   <div id="directorNotes" style="font-size:12px;color:var(--mu);margin:6px 0;white-space:pre-wrap"></div>
@@ -90,9 +90,16 @@
   <div class="director-actions"><button id="directorSkip" type="button">Skip Step</button><button id="directorOverlayToggle" type="button">Hide Guide Overlay</button></div>
 </aside>
 <div id="modal"><div id="mb"></div></div>
-<link rel="stylesheet" href="./css/app.css">
+<link rel="stylesheet" href="./css/app.css?v=uistamps53c">
 <script src="./js/vendor-mp4muxer.js"></script>
 <script src="./js/ava-engine.js"></script>
-<script src="./js/app-core.js"></script>
+<script src="./js/app/01-state-render-timeline.js?v=split1"></script>
+<script src="./js/app/02-project-audio-export.js?v=split1"></script>
+<script src="./js/app/03-motion-tween.js?v=split1"></script>
+<script src="./js/app/04-input-history-tools.js?v=split1"></script>
+<script src="./js/app/05-rig-poses.js?v=split1"></script>
+<script src="./js/app/06-pose-import-director.js?v=split1"></script>
+<script src="./js/app/07-stamps-fx-backdrops.js?v=split1"></script>
+<script src="./js/app/08-frames-manual-boot.js?v=split1"></script>
 <script src="./js/ai-assistant.js"></script>
 </body></html>

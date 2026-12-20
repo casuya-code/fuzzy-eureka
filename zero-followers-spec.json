@@ -1,0 +1,215 @@
+{
+  "projectMeta": {
+    "title": "Zero Followers & The Comment Section",
+    "version": "1.0.0",
+    "resolution": { "width": 1280, "height": 720 },
+    "fps": 24,
+    "totalFrames": 288,
+    "durationSeconds": 12,
+    "backgroundColor": "#12151E",
+    "floorY": 640,
+    "taskbarTopY": 670
+  },
+  "backdropUiStamps": {
+    "frameMode": "reel_9x16_centered",
+    "phoneShell": {
+      "id": "ui_ig_reel_shell",
+      "bounds": { "x": 455, "y": 32, "width": 370, "height": 624 },
+      "cornerRadius": 28,
+      "borderColor": "#27272A",
+      "fillColor": "#09090B"
+    },
+    "stamps": {
+      "topHeader": {
+        "id": "stamp_reel_header",
+        "bounds": { "x": 475, "y": 54, "width": 330, "height": 42 },
+        "elements": {
+          "title": "Reels",
+          "cameraIcon": { "x": 782, "y": 75 }
+        }
+      },
+      "creatorProfileBar": {
+        "id": "stamp_creator_profile",
+        "bounds": { "x": 475, "y": 468, "width": 260, "height": 54 },
+        "avatar": { "x": 500, "y": 495, "radius": 18, "strokeColor": "#E1306C" },
+        "handle": "@late_night_rig",
+        "followButton": {
+          "id": "btn_follow",
+          "x": 635,
+          "y": 480,
+          "width": 84,
+          "height": 28,
+          "states": {
+            "default": { "label": "Follow", "bg": "#3B82F6", "scale": 1.0 },
+            "pressed": { "label": "Following", "bg": "#27272A", "scale": 1.12 }
+          }
+        }
+      },
+      "followerCounterBadge": {
+        "id": "stamp_follower_counter",
+        "bounds": { "x": 475, "y": 108, "width": 176, "height": 36 },
+        "keyframes": [
+          { "frame": 1, "followers": 3, "label": "3 followers" },
+          { "frame": 96, "followers": 4, "label": "4 followers" },
+          { "frame": 180, "followers": 19, "label": "19 followers" },
+          { "frame": 240, "followers": 1420, "label": "1.4K followers" },
+          { "frame": 288, "followers": 10400, "label": "10.4K followers" }
+        ]
+      },
+      "rightActionRail": {
+        "id": "stamp_action_rail",
+        "x": 786,
+        "items": [
+          { "id": "stamp_like", "y": 355, "label": "12", "activeColor": "#FF2E63" },
+          { "id": "stamp_comment_btn", "y": 425, "label": "4", "activeColor": "#FFFFFF" },
+          { "id": "stamp_share", "y": 495, "label": "Share", "activeColor": "#E4E4E7" },
+          { "id": "stamp_audio_disc", "y": 565, "spinDegPerFrame": 4.5 }
+        ]
+      },
+      "bottomScrubber": {
+        "id": "stamp_progress_bar",
+        "x": 455,
+        "y": 648,
+        "width": 370,
+        "height": 4,
+        "fillColor": "#E1306C"
+      },
+      "commentsDrawer": {
+        "id": "stamp_comments_sheet",
+        "closedBounds": { "x": 455, "y": 656, "width": 370, "height": 320 },
+        "openBounds": { "x": 455, "y": 276, "width": 370, "height": 380 },
+        "headerLabel": "Comments",
+        "visibleComments": [
+          { "id": "c1", "user": "@pixel_critic", "text": "bro rendered at 2 fps 💀", "likes": 1, "frameIn": 48 },
+          { "id": "c2", "user": "@no_skip", "text": "who asked for this", "likes": 0, "frameIn": 96 },
+          { "id": "c3", "user": "@motion_lab", "text": "wait the lighting actually slaps", "likes": 48, "frameIn": 185 },
+          { "id": "c4", "user": "@daily_reels", "text": "okay W comeback 🔥", "likes": 620, "frameIn": 244 }
+        ]
+      },
+      "algorithmStatusToast": {
+        "id": "stamp_reach_toast",
+        "x": 640,
+        "y": 168,
+        "states": [
+          { "frame": 1, "text": "Reach: 14 views", "tone": "muted" },
+          { "frame": 144, "text": "Testing with 50 viewers...", "tone": "neutral" },
+          { "frame": 240, "text": "Trending in Reels", "tone": "accent" }
+        ]
+      }
+    }
+  },
+  "rigs": [
+    {
+      "id": "rig_creator",
+      "name": "Struggling Creator",
+      "jointCount": 12,
+      "strokeColor": "#F97316",
+      "strokeWidth": 6,
+      "glow": { "enabled": true, "color": "#F97316", "blur": 12 }
+    }
+  ],
+  "beats": [
+    {
+      "beatNumber": 1,
+      "title": "Posting Into the Void",
+      "startFrame": 1,
+      "endFrame": 72,
+      "uiState": { "drawerOpen": false, "followClicked": false },
+      "rig_creator": { "posePreset": "slump_scroll", "position": { "x": 575, "y": 410 } }
+    },
+    {
+      "beatNumber": 2,
+      "title": "Reading Harsh Comments",
+      "startFrame": 73,
+      "endFrame": 144,
+      "uiState": { "drawerOpen": true, "highlightCommentId": "c1" },
+      "rig_creator": { "posePreset": "squint_read_phone", "position": { "x": 575, "y": 425 } }
+    },
+    {
+      "beatNumber": 3,
+      "title": "One Good Comment Sparks Momentum",
+      "startFrame": 145,
+      "endFrame": 216,
+      "uiState": { "drawerOpen": true, "highlightCommentId": "c3" },
+      "rig_creator": { "posePreset": "double_take_hope", "position": { "x": 575, "y": 395 } }
+    },
+    {
+      "beatNumber": 4,
+      "title": "Follower Spike & Relief",
+      "startFrame": 217,
+      "endFrame": 288,
+      "uiState": { "drawerOpen": false, "followClicked": true, "counterFlash": true },
+      "rig_creator": { "posePreset": "exhausted_cheer", "position": { "x": 575, "y": 385 } }
+    }
+  ],
+  "poseLibrary": {
+    "meta": {
+      "coordinateSpace": "hip_relative_local",
+      "unit": "pixels",
+      "standingHeight": 150,
+      "facing": "right (+x)"
+    },
+    "presets": {
+      "slump_scroll": {
+        "head": { "x": 16, "y": -64 },
+        "neck": { "x": 10, "y": -42 },
+        "shoulder_L": { "x": 2, "y": -38 },
+        "elbow_L": { "x": 18, "y": -20 },
+        "hand_L": { "x": 34, "y": -26 },
+        "shoulder_R": { "x": 12, "y": -38 },
+        "elbow_R": { "x": 24, "y": -16 },
+        "hand_R": { "x": 40, "y": -12 },
+        "hip": { "x": 0, "y": 0 },
+        "knee_L": { "x": 26, "y": 10 },
+        "foot_L": { "x": 32, "y": 54 },
+        "knee_R": { "x": 34, "y": 14 },
+        "foot_R": { "x": 40, "y": 58 }
+      },
+      "squint_read_phone": {
+        "head": { "x": 22, "y": -70 },
+        "neck": { "x": 12, "y": -46 },
+        "shoulder_L": { "x": 4, "y": -42 },
+        "elbow_L": { "x": 24, "y": -34 },
+        "hand_L": { "x": 44, "y": -42 },
+        "shoulder_R": { "x": 14, "y": -42 },
+        "elbow_R": { "x": 26, "y": -22 },
+        "hand_R": { "x": 36, "y": -8 },
+        "hip": { "x": 0, "y": 0 },
+        "knee_L": { "x": -12, "y": 30 },
+        "foot_L": { "x": -16, "y": 62 },
+        "knee_R": { "x": 14, "y": 30 },
+        "foot_R": { "x": 18, "y": 62 }
+      },
+      "double_take_hope": {
+        "head": { "x": 4, "y": -86 },
+        "neck": { "x": 2, "y": -58 },
+        "shoulder_L": { "x": -8, "y": -54 },
+        "elbow_L": { "x": -22, "y": -74 },
+        "hand_L": { "x": -14, "y": -94 },
+        "shoulder_R": { "x": 10, "y": -54 },
+        "elbow_R": { "x": 28, "y": -72 },
+        "hand_R": { "x": 42, "y": -88 },
+        "hip": { "x": 0, "y": 0 },
+        "knee_L": { "x": -16, "y": 30 },
+        "foot_L": { "x": -22, "y": 65 },
+        "knee_R": { "x": 16, "y": 30 },
+        "foot_R": { "x": 22, "y": 65 }
+      },
+      "exhausted_cheer": {
+        "head": { "x": 2, "y": -85 },
+        "neck": { "x": 0, "y": -57 },
+        "shoulder_L": { "x": -10, "y": -53 },
+        "elbow_L": { "x": -28, "y": -76 },
+        "hand_L": { "x": -34, "y": -98 },
+        "shoulder_R": { "x": 10, "y": -53 },
+        "elbow_R": { "x": 28, "y": -76 },
+        "hand_R": { "x": 34, "y": -98 },
+        "hip": { "x": 0, "y": 0 },
+        "knee_L": { "x": -14, "y": 32 },
+        "foot_L": { "x": -18, "y": 65 },
+        "knee_R": { "x": 14, "y": 32 },
+        "foot_R": { "x": 18, "y": 65 }
+      }
+    }
+  }
+}
