@@ -6,9 +6,9 @@ import os
 from playwright.sync_api import sync_playwright
 
 ROOT = r'C:\Users\Admin\Desktop\Animation'
-HTML = 'file:///' + os.path.join(ROOT, 'index.html').replace('\\', '/')
+HTML = os.environ.get('FLIPBOOK_URL', 'file:///' + os.path.join(ROOT, 'index.html').replace('\\', '/'))
 PROJECT = os.path.join(ROOT, '3-view-club.flipbook.json')
-OUT = os.path.join(ROOT, '3-view-club.mp4')
+OUT = os.environ.get('FLIPBOOK_EXPORT_OUT', os.path.join(ROOT, '3-view-club.mp4'))
 
 p = sync_playwright().start()
 browser = p.chromium.launch(
@@ -24,7 +24,7 @@ page.evaluate("""() => {
   URL.createObjectURL = (b) => { if (b instanceof Blob) window.__lastBlob = b; return orig(b); };
 }""")
 page.set_input_files('#pif', PROJECT)
-page.wait_for_timeout(5000)
+page.wait_for_function("() => document.getElementById('info')?.textContent === 'Project opened'", timeout=60000)
 page.click('#ef')
 page.wait_for_function("() => document.getElementById('mb').textContent.includes('Exported at full speed')", timeout=60000)
 data = page.evaluate("""async () => {

@@ -227,11 +227,14 @@ export default async function handler(req, res) {
     }
     // Active model fallback chain (Groq). Override with GROQ_MODEL env var (single model) if needed.
     const envModel = (process.env.GROQ_MODEL || '').trim();
+    // Current production Groq model IDs (verified against the Groq docs).
+    // Deprecated IDs such as qwen/qwen3-32b and gemma2-9b-it cause slow
+    // model-not-found fallback chains, so they are deliberately excluded.
     const ACTIVE_MODELS = envModel ? [envModel] : [
       'openai/gpt-oss-20b',
-      'qwen/qwen3-32b',
       'llama-3.3-70b-versatile',
-      'gemma2-9b-it'
+      'llama-3.1-8b-instant',
+      'openai/gpt-oss-120b'
     ];
     const model = ACTIVE_MODELS[0];
     const messages = [
@@ -245,10 +248,16 @@ export default async function handler(req, res) {
     let lastErr = null;
     let data = null;
     let usedModel = model;
+    // Cap the whole fallback chain so one request can never hang for minutes.
+    const deadline = Date.now() + 45000;
     for (const tryModel of ACTIVE_MODELS) {
+      if (Date.now() > deadline) {
+        lastErr = new Error('AI provider timed out across all models.');
+        break;
+      }
       usedModel = tryModel;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 60000);
+      const timeout = setTimeout(() => controller.abort(), 20000);
       let r;
       try {
         r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -287,7 +296,11 @@ export default async function handler(req, res) {
       break;
     }
     if (lastErr) {
-      res.status(502).json({ error: lastErr.message || 'All AI models failed. Please check your Groq API key and model access.', modelsTried: ACTIVE_MODELS });
+      const timedOut = /timed out|abort/i.test(lastErr.message || '');
+      res.status(timedOut ? 504 : 502).json({
+        error: lastErr.message || 'All AI models failed. Please check your Groq API key and model access.',
+        modelsTried: ACTIVE_MODELS
+      });
       return;
     }
 
