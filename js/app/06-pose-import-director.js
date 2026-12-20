@@ -189,6 +189,7 @@ $('directorGenerate').onclick=async()=>{
     if(aiIn && aiSend){
       if(aiPanel) aiPanel.classList.add('show');
       if(aiBtn) aiBtn.setAttribute('aria-expanded','true');
+      if(typeof window.loadAIAssistant==='function') await window.loadAIAssistant();
       aiIn.value = promptText;
       aiSend.click();
       $('directorStatus').textContent='That looks like a question - sent to AI chat for an answer.';
@@ -199,6 +200,7 @@ $('directorGenerate').onclick=async()=>{
   }
   const button=$('directorGenerate');button.disabled=true;$('directorStatus').textContent='Generating a step-by-step plan...';
   try{
+   if(typeof window.loadAIAssistant==='function') await window.loadAIAssistant();
    if(typeof window.generateDirectorPlan!=='function')throw new Error('Online director service is unavailable.');
    loadDirectorPlan(await window.generateDirectorPlan(promptText));
   }catch(error){
