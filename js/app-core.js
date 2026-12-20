@@ -798,10 +798,11 @@ function mapImportedPosePreset(name, src, meta={}){
   const base=isRig(cur.l)?rigCopy(getEditPose()):defRig(1);
   const hip0 = (src && src.hip) ? src.hip : {x:0,y:0};
   const origin = (base && base.j && base.j.hip) ? {x:base.j.hip.x, y:base.j.hip.y} : {x:W/2,y:H/2+20};
-  // scale relative to app default proportions (hip->head distance ~= 140px at default 960x540)
-  const def=defRig(1); const defHipToHead = Math.abs((def.j.hip.y-def.j.head.y)||140);
+  // Scale to match app rig proportions. Source meta.standingHeight is full body height (head-to-foot) in source units.
+  const def=defRig(1);
+  const defHeight = Math.abs(((def.j.lFo.y + def.j.rFo.y)/2) - def.j.head.y) || 320;
   const srcHeight = +meta.standingHeight || 150;
-  const scale = defHipToHead / srcHeight;
+  const scale = (defHeight / srcHeight) * 1.0;
   const map = {
     head:['head'], neck:['neck'], hip:['hip'],
     shoulder_L:['lSh'], elbow_L:['lEl'], hand_L:['lHa'],
@@ -1313,7 +1314,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.7';
+const USER_MANUAL_VERSION='2026-03-13.8';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -1441,7 +1442,7 @@ const USER_MANUAL_SECTIONS=[
     ['Int. Rig Poses','Interpolates rig poses between keyed poses.'],
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
-    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost.'],
+    ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost. Imported poses are scaled to match the app rig size (re-import if you imported before this fix).'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
