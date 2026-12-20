@@ -19,8 +19,10 @@ $('tools').innerHTML=TOOLS.map(t=>`<button class="tb" data-t="${t[0]}">${t[1]}<i
 <label>Size <span id="szv">6</span><input type="range" id="sz" min="1" max="200" value="6"></label>
 <label>Smoothing<input type="range" id="sm" min="0" max="90" value="40"></label>
 <label>Beam length<input type="range" id="bl" min="10" max="300" value="100"></label>`;
-['#16202b','#ffffff','#e5484d','#f5a524','#f7d84a','#46a758','#3e9fe8','#6e56cf','#ff8fb1','#8b5e3c','#8d99a6','#2fd1c5'].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.onclick=()=>{color=c;$('col').value=c};$('sw').append(s)});
-$('col').oninput=e=>color=e.target.value;$('sz').oninput=e=>{size=+e.target.value;$('szv').textContent=size};$('sm').oninput=e=>smooth=e.target.value/100;
+['#16202b','#ffffff','#e5484d','#f5a524','#f7d84a','#46a758','#3e9fe8','#6e56cf','#ff8fb1','#8b5e3c','#8d99a6','#2fd1c5'].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c;}; const sw=$('sw'); if(sw) sw.append(s);});
+const _col=$('col'); if(_col) _col.oninput=e=>color=e.target.value;
+const _sz=$('sz'); if(_sz) _sz.oninput=e=>{size=+e.target.value; const v=$('szv'); if(v) v.textContent=size};
+const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
 function setTool(t){tool=t;requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
 function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
@@ -210,7 +212,13 @@ function buildLY(){
     if(inp){ inp.focus({preventScroll:true}); try{ inp.setSelectionRange(keepName.start, keepName.end); }catch(e){} }
   }
 }
-let _wt=0;function isEditingLayerName(){const a=document.activeElement; return !!(a && a.tagName==='INPUT' && a.dataset && a.dataset.layerName!=null);} function sync(opts={}){const keep = opts.keepLayerNameFocus || isEditingLayerName(); render();buildTL(); if(!keep) buildLY(); else { /* keep layer row inputs stable while renaming */ } mouthUI();fxUI();save();clearTimeout(_wt);_wt=setTimeout(drawWave,120)}
+let _wt=0;function isEditingLayerName(){const a=document.activeElement; return !!(a && a.tagName==='INPUT' && a.dataset && a.dataset.layerName!=null);}
+function sync(opts={}){
+  const keep = !!(opts.keepLayerNameFocus && isEditingLayerName());
+  render();buildTL();
+  if(!keep) buildLY(); // buildLY preserves caret when a layer-name input is focused
+  mouthUI();fxUI();save();clearTimeout(_wt);_wt=setTimeout(drawWave,120)
+}
 let Z=1,PX=0,PY=0,pan=null,clip=null,ACX,ASRC,G1,G2,G3;const aud=new Audio(),aud2=new Audio(),aud3=new Audio();
 const applyV=()=>{$('wrap').style.transform=`translate(${PX}px,${PY}px) scale(${Z})`};
 $('stage').addEventListener('wheel',e=>{e.preventDefault();const r=$('wrap').getBoundingClientRect(),a0=r.left+r.width/2,b0=r.top+r.height/2,nz=Math.min(8,Math.max(.25,Z*(e.deltaY<0?1.15:1/1.15))),ux=(e.clientX-a0)/Z,uy=(e.clientY-b0)/Z;PX+=e.clientX-ux*nz-a0;PY+=e.clientY-uy*nz-b0;Z=nz;applyV()},{passive:false});
@@ -1343,7 +1351,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.10';
+const USER_MANUAL_VERSION='2026-03-13.11';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -1403,6 +1411,7 @@ const USER_MANUAL_SECTIONS=[
     ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform.'],
     ['Rotate (T)','Rotates active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
     ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
+    ['Tool options bar (top, under tools)','Use Color, Brush size, Smooth, Beam length, and color swatches to control drawing/stamp/beam tools. If this bar was missing, right-panel features could appear broken because the app script failed to initialize.'],
     ['Lasso (A)','Draw a freeform selection around an object. When you release, the selected pixels are CUT from the active layer and moved onto a new layer (then tool switches to Move). Use this to separate one object so you can animate it independently. Also used for Shape Tween source selection (Set Shape A).'],
     ['Stamp (P)','Stamps selected prop/UI stamp onto active layer. Click to place, or drag to place while moving. Uses prop size/rotate/flip/silhouette settings.'],
     ['Beam (Y)','Draws a glowing beam line between two points. Beam length slider affects beam behavior/length setting.'],
@@ -1734,9 +1743,9 @@ if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();e.shiftKey?redoF():undo();
 if((e.ctrlKey||e.metaKey)&&k=='y'){e.preventDefault();redoF();return}
 if((e.ctrlKey||e.metaKey)&&k=='c'){$('fc').click();return}if((e.ctrlKey||e.metaKey)&&k=='v'){$('fp').click();return}
 const t=TOOLS.find(t=>t[2].toLowerCase()==k);if(t&&!e.ctrlKey&&!e.metaKey){setTool(t[0]);return}
-if(k==' '){e.preventDefault();$('pl').click()}else if(k=='arrowleft')go(cur.f-1);else if(k=='arrowright')go(cur.f+1);else if(k=='n')$('fa').click();else if(k=='0')$('fit').click();else if(k=='[')$('sz').value=size=Math.max(1,size-2),$('szv').textContent=size;else if(k==']')$('sz').value=size=Math.min(200,size+2),$('szv').textContent=size});
+if(k==' '){e.preventDefault();$('pl').click()}else if(k=='arrowleft')go(cur.f-1);else if(k=='arrowright')go(cur.f+1);else if(k=='n')$('fa').click();else if(k=='0')$('fit').click();else if(k=='['){size=Math.max(1,size-2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}else if(k==']'){size=Math.min(200,size+2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}});
 function fitWrap(){const st=$('stage'),cs=getComputedStyle(st),aw=st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),ah=st.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);let w=aw,h=aw*H/W;if(ah>80&&h>ah){h=ah;w=ah*W/H}const wr=$('wrap');wr.style.width=Math.max(50,Math.floor(w))+'px';wr.style.height=Math.max(50,Math.floor(h))+'px'}
-function setSize(w,h){W=w;H=h;cv.width=w;cv.height=h;T.width=w;T.height=h;pivot={x:w/2,y:h/2};const K=Math.min(w,h)/540;size=Math.max(1,Math.round(6*K));$('sz').value=size;$('szv').textContent=size;const v=w+'x'+h,o=$('cs');if(![...o.options].some(q=>q.value==v)){const q=document.createElement('option');q.value=v;q.textContent=w+' × '+h;o.append(q)}o.value=v;$('csi').textContent='Canvas '+w+'×'+h;fitWrap()}
+function setSize(w,h){W=w;H=h;cv.width=w;cv.height=h;T.width=w;T.height=h;pivot={x:w/2,y:h/2};const K=Math.min(w,h)/540;size=Math.max(1,Math.round(6*K));const _sz=$('sz'),_szv=$('szv'); if(_sz) _sz.value=size; if(_szv) _szv.textContent=size;const v=w+'x'+h,o=$('cs');if(o&&!([...o.options].some(q=>q.value==v))){const q=document.createElement('option');q.value=v;q.textContent=w+' x '+h;o.append(q)}if(o)o.value=v;const csi=$('csi'); if(csi) csi.textContent='Canvas '+w+'x'+h;fitWrap()}
 new ResizeObserver(fitWrap).observe($('stage'));addEventListener('resize',fitWrap);
 {const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;setAud('');setAud2('');setAud3('');fillSC();sync()}}
 setSize(W,H);
