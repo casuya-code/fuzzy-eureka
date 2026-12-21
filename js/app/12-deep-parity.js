@@ -161,12 +161,12 @@ function autoPickup(){
 }
 
 function deepSceneData(){
-  return {light:{...DEEP.light},live:DEEP.live.map(b=>{const {_canvas,...rest}=b;return rest}),nestEdit:DEEP.nestEdit||null};
+  return {light:{...DEEP.light},live:DEEP.live.map(b=>{const {_canvas,...rest}=b;return rest})};
 }
 async function deepLoad(d){
   DEEP.live=(d.live||[]).map(b=>({...b,_canvas:null}));
   DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};
-  DEEP.nestEdit=d.nestEdit||null;
+  DEEP.nestEdit=null;NEST_BACK=null;
   await Promise.all(DEEP.live.map(async b=>{if(b.src)b._canvas=await img(b.src)}));
 }
 function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2}}
@@ -196,25 +196,31 @@ $('nestLoop').onchange=e=>{const s=nestedSelected();if(s){s.loop=e.target.checke
 $('nestPlay').onclick=()=>{const s=nestedSelected();if(!s)return;s.paused=!s.paused;save();sync();render();flash(s.paused?'Nested timeline paused':'Nested timeline playing')};
 
 let NEST_BACK=null;
+function cloneLMState(list){return list.map(m=>{const o={...m}; if(m.rig)o.rig=rigCopy(m.rig); if(m.sc){o.sc=mk();o.sc.getContext('2d').drawImage(m.sc,0,0)} return o})}
 function openNested(){
   const s=nestedSelected();if(!s||!s.nested)return flash('Select a nested cycle');
   if(NEST_BACK)return flash('Save nested first');
   if(pre())return;
-  if(!s.srcFrames||!s.srcFrames.length){s.srcFrames=s.frames.map((_,i)=>{const c=mk();if(s.frames[i])c.getContext('2d').drawImage(s.frames[i],0,0);return {h:1,c:[c,mk()],v:{},rig:{}}});s.srcLM=JSON.parse(JSON.stringify(LM));}
-  NEST_BACK={LM:LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig })),frames:frames.map(clone),cur:{...cur},bg,cam:JSON.parse(JSON.stringify(CAM||[])),caps:JSON.parse(JSON.stringify(CAPS||[])),name:s.n,idx:UP.syms.indexOf(s)};
-  LM=s.srcLM?JSON.parse(JSON.stringify(s.srcLM)):LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig }));
-  frames=s.srcFrames.map(clone);cur={f:0,l:Math.min(cur.l,LM.length-1)};CAM=[];CAPS=[];hist=[];redo=[];
-  DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
+  if(!s.srcFrames||!s.srcFrames.length){
+    s.srcLM=cloneLMState(LM);
+    s.srcFrames=s.frames.map((img0,i)=>{const fr=newFrame(); if(img0)fr.c[0].getContext('2d').drawImage(img0,0,0); fr.h=1; return fr});
+  }
+  NEST_BACK={LM:cloneLMState(LM),frames:frames.map(clone),cur:{...cur},bg,cam:JSON.parse(JSON.stringify(CAM||[])),caps:JSON.parse(JSON.stringify(CAPS||[])),flashes:JSON.parse(JSON.stringify(FLASHES||[])),tk:JSON.parse(JSON.stringify(TK||{})),ref:REF?cloneC(REF):null,ms:(MS||[]).map(c=>c?cloneC(c):null),name:s.n,idx:UP.syms.indexOf(s)};
+  LM=cloneLMState(s.srcLM||LM);
+  frames=(s.srcFrames&&s.srcFrames.length)?s.srcFrames.map(clone):[newFrame()];
+  cur={f:0,l:Math.min(cur.l,Math.max(0,LM.length-1))};CAM=[];CAPS=[];FLASHES=[];TK={};REF=null;MS=[null,null,null,null];hist=[];redo=[];
+  $('bgc').value=bg;DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
   sync();flash('Editing nested timeline: '+s.n+' (Save nested when done)');
 }
 async function saveNested(){
   const s=nestedSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No nested timeline open');
   if(pre())return;
-  s.srcFrames=frames.map(clone);s.srcLM=JSON.parse(JSON.stringify(LM));s.frames=[];
+  s.srcFrames=frames.map(clone);s.srcLM=cloneLMState(LM);s.frames=[];
   for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'));s.frames.push(c)}
   s.dur=s.frames.length;
   const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
-  LM=b.LM;frames=b.frames;cur=b.cur;bg=b.bg;CAM=b.cam;CAPS=b.caps;hist=[];redo=[];
+  LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
+  $('bgc').value=bg;hist=[];redo=[];
   sync();flash('Nested timeline saved: '+s.n);
 }
 $('nestOpen').onclick=openNested;
