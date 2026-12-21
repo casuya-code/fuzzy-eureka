@@ -1,6 +1,15 @@
-function pushH(){if(isRig(cur.l)){hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});if(hist.length>30)hist.shift();redo=[];return}hist.push({f:cur.f,l:cur.l,d:lc().getImageData(0,0,W,H)});if(hist.length>30)hist.shift();redo=[]}
-function undo(){const h=hist.pop();if(!h)return;if('rig' in h){const curPose=rigPoseFor(h.f,h.l); redo.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig); cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;redo.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;redo.push({f:h.f,l:h.l,d:x.getImageData(0,0,W,H)});x.putImageData(h.d,0,0);cur.f=h.f;cur.l=h.l;sync()}
-function redoF(){const h=redo.pop();if(!h)return;if('rig' in h){const curPose=rigPoseFor(h.f,h.l); hist.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); if(h.rig){setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig);} cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;hist.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;hist.push({f:h.f,l:h.l,d:x.getImageData(0,0,W,H)});x.putImageData(h.d,0,0);cur.f=h.f;cur.l=h.l;sync()}
+/* Full-canvas getImageData() forces a GPU readback and stalls paint on pointerdown.
+   Canvas-to-canvas copies keep undo snapshots and hit tests on the fast path. */
+const snapCtx=x=>{const c=mk();c.getContext('2d').drawImage(x.canvas,0,0);return c};
+const restoreCtx=(x,s)=>{x.clearRect(0,0,W,H);x.drawImage(s,0,0)};
+const HIT=document.createElement('canvas');HIT.width=HIT.height=1;
+const HX=HIT.getContext('2d',{willReadFrequently:true});
+const alphaAt=(q,x,y)=>{HX.clearRect(0,0,1,1);HX.drawImage(q,x|0,y|0,1,1,0,0,1,1);return HX.getImageData(0,0,1,1).data[3]};
+let _hitWarm=false;function warmHit(){if(_hitWarm)return;_hitWarm=true;try{const q=frames[cur.f]&&frames[cur.f].c[cur.l];if(q)alphaAt(q,W>>1,H>>1)}catch(e){}}
+function resetHitWarm(){_hitWarm=false}
+function pushH(){if(isRig(cur.l)){hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});if(hist.length>30)hist.shift();redo=[];return}hist.push({f:cur.f,l:cur.l,d:snapCtx(lc())});if(hist.length>30)hist.shift();redo=[]}
+function undo(){const h=hist.pop();if(!h)return;if('rig' in h){const curPose=rigPoseFor(h.f,h.l); redo.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig); cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;redo.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;redo.push({f:h.f,l:h.l,d:snapCtx(x)});restoreCtx(x,h.d);cur.f=h.f;cur.l=h.l;sync()}
+function redoF(){const h=redo.pop();if(!h)return;if('rig' in h){const curPose=rigPoseFor(h.f,h.l); hist.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); if(h.rig){setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig);} cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;hist.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;hist.push({f:h.f,l:h.l,d:snapCtx(x)});restoreCtx(x,h.d);cur.f=h.f;cur.l=h.l;sync()}
 $('undo').onclick=undo;$('redo').onclick=redoF;
 const pt=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};
 function layerHitAt(p){
@@ -20,7 +29,7 @@ function layerHitAt(p){
     const lx=(t[3]*(p.x-t[4]) - t[2]*(p.y-t[5]))/det;
     const ly=(-t[1]*(p.x-t[4]) + t[0]*(p.y-t[5]))/det;
     if(lx<0||ly<0||lx>=W||ly>=H) continue;
-    try{ if(q.getContext('2d').getImageData(lx|0,ly|0,1,1).data[3]>8) return i; }catch(e){}
+    try{ if(alphaAt(q,lx,ly)>8) return i; }catch(e){}
   }
   return -1;
 }
@@ -66,13 +75,13 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
   if(tool=='lasso'){drw={lasso:1,pts:[p]};return}
   if(tool=='text'){
     pushH(); const x=lc(); const txt=($('txtIn')?.value||'Text').slice(0,120); const fs=Math.max(8,Math.min(300,+($('txtSize')?.value||48))); const ff=$('txtFont')?.value||'Impact, Arial Black, sans-serif';
-    x.save(); x.fillStyle=color; x.strokeStyle='#00000055'; x.lineWidth=Math.max(1,fs*0.06); x.font=`${fs}px ${ff}`; x.textBaseline='top'; x.fillText(txt,p.x,p.y); x.restore(); sync1(); drw=null; thumb(cur.f); save(); return;
+    x.save(); x.fillStyle=color; x.strokeStyle='#00000055'; x.lineWidth=Math.max(1,fs*0.06); x.font=`${fs}px ${ff}`; x.textBaseline='top'; x.fillText(txt,p.x,p.y); x.restore(); render(); drw=null; thumb(cur.f); save(); return;
   }
   if((tool=='move'||tool=='rot'||tool=='scl')&&!LM[cur.l].s){const q=frames[cur.f].c[cur.l];hist.push({f:cur.f,l:cur.l,t:q._t?[...q._t]:null});if(hist.length>30)hist.shift();redo=[];drw={xf:1,k:tool,s:p,o:q._t?[...q._t]:[1,0,0,1,0,0]};return}
   pushH();const x=lc();
-  if(tool=='stamp'){if(PSEL<0||!PROPS[PSEL]){hist.pop();flash('Import a picture and pick it first');return}drw={stamp:1,snap:x.getImageData(0,0,W,H)};stampAt(x,p);sync1();return}
+  if(tool=='stamp'){if(PSEL<0||!PROPS[PSEL]){hist.pop();flash('Import a picture and pick it first');return}drw={stamp:1,snap:snapCtx(x)};stampAt(x,p);sync1();return}
   if(tool=='move'||tool=='rot'||tool=='scl'){const cp=mk();cp.getContext('2d').drawImage(lay(),0,0);drw={mv:1,k:tool,s:p,cp};return}
-  drw={s:p,l:p,m:p,snap:['line','rect','ell'].includes(tool)?x.getImageData(0,0,W,H):null,sp:p};
+  drw={s:p,l:p,m:p,snap:['line','rect','ell'].includes(tool)?snapCtx(x):null,sp:p};
   if(tool=='brush'||tool=='eraser'){
     if(tool==='eraser' && eraseMode==='fills'){
       // Fill-erase: remove connected painted region under pointer (best-effort for raster art)
@@ -81,7 +90,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
       sync(); save();
       return;
     }
-    if(tool==='eraser' && eraseMode!=='normal') drw.eraseMode=eraseMode, drw.eraseSnap=x.getImageData(0,0,W,H), drw.erasePath=[p];
+    if(tool==='eraser' && eraseMode!=='normal') drw.eraseMode=eraseMode, drw.eraseSnap=snapCtx(x), drw.erasePath=[p];
     setup(x);x.beginPath();x.arc(p.x,p.y,size*(.35+p.p*.65)/2,0,7);x.fillStyle=color;x.fill();x.globalCompositeOperation='source-over';x.globalAlpha=1;sync1()
   }}
 function setup(x){x.lineCap=x.lineJoin='round';x.strokeStyle=x.fillStyle=color;x.globalCompositeOperation=tool=='eraser'?'destination-out':'source-over'; if(tool==='eraser' && eraseMode==='fills'){x.globalAlpha=0.75;} else if(tool==='eraser' && eraseMode==='lines'){x.globalAlpha=0.45;} else {x.globalAlpha=1;} }
@@ -90,23 +99,23 @@ if(drw.beam){drw.e=r;sync1();return}
 if(drw.rig){const pose=rigCopy(drw.pose); moveRigJoint(pose, drw.name, r); setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.rigmv){const pose=rigCopy(drw.pose); const dx=r.x-drw.s.x,dy=r.y-drw.s.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy;} setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.rigxf){const pose=rigCopy(drw.pose); const q=pivot; const a=drw.s; if(drw.k=='rot'){const ang=Math.atan2(r.y-q.y,r.x-q.x)-Math.atan2(a.y-q.y,a.x-q.x); for(const k in pose.j){const dx=pose.j[k].x-q.x,dy=pose.j[k].y-q.y; pose.j[k].x=q.x+dx*Math.cos(ang)-dy*Math.sin(ang); pose.j[k].y=q.y+dx*Math.sin(ang)+dy*Math.cos(ang);} } else {const sc=Math.max(.2,Math.hypot(r.x-q.x,r.y-q.y)/Math.max(10,Math.hypot(a.x-q.x,a.y-q.y))); for(const k in pose.j){pose.j[k].x=q.x+(pose.j[k].x-q.x)*sc; pose.j[k].y=q.y+(pose.j[k].y-q.y)*sc;} } setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
-if(drw.lasso){drw.pts.push(r);render();cx.save();cx.strokeStyle='#ff3b6b';cx.lineWidth=2;cx.setLineDash([6,5]);cx.beginPath();drw.pts.forEach((q,i)=>i?cx.lineTo(q.x,q.y):cx.moveTo(q.x,q.y));cx.closePath();cx.stroke();cx.restore();return}
+if(drw.lasso){drw.pts.push(r);render(1);cx.save();cx.strokeStyle='#ff3b6b';cx.lineWidth=2;cx.setLineDash([6,5]);cx.beginPath();drw.pts.forEach((q,i)=>i?cx.lineTo(q.x,q.y):cx.moveTo(q.x,q.y));cx.closePath();cx.stroke();cx.restore();return}
 if(drw.xf){const a=drw.s;let D;if(drw.k!='move'&&!drw.moved){if(Math.hypot(r.x-a.x,r.y-a.y)<5)return;drw.moved=1}if(drw.k=='move')D=[1,0,0,1,r.x-a.x,r.y-a.y];else{const q=pivot;if(drw.k=='rot')D=about(q,rotM(Math.atan2(r.y-q.y,r.x-q.x)-Math.atan2(a.y-q.y,a.x-q.x)));else{const k=Math.max(.05,Math.hypot(r.x-q.x,r.y-q.y)/Math.max(10,Math.hypot(a.x-q.x,a.y-q.y)));D=about(q,[k,0,0,k,0,0])}}setM(frames[cur.f].c[cur.l],mul(D,drw.o));sync1();return}
-if(drw.stamp){x.putImageData(drw.snap,0,0);stampAt(x,r);sync1();return}
+if(drw.stamp){restoreCtx(x,drw.snap);stampAt(x,r);sync1();return}
 if(drw.mv){const a=drw.s,d=Math.hypot(r.x-a.x,r.y-a.y);if(drw.k!='move'&&!drw.moved){if(d<5)return;drw.moved=1}x.clearRect(0,0,W,H);x.save();if(drw.k=='move')x.translate(r.x-a.x,r.y-a.y);else{const q=pivot;x.translate(q.x,q.y);if(drw.k=='rot')x.rotate(Math.atan2(r.y-q.y,r.x-q.x)-Math.atan2(a.y-q.y,a.x-q.x));else{const k=Math.max(.05,Math.hypot(r.x-q.x,r.y-q.y)/Math.max(10,Math.hypot(a.x-q.x,a.y-q.y)));x.scale(k,k)}x.translate(-q.x,-q.y)}x.drawImage(drw.cp,0,0);x.restore();sync1();return}
-if(drw.snap){x.putImageData(drw.snap,0,0);setup(x);x.lineWidth=size;x.beginPath();const a=drw.s,b=r;
+if(drw.snap){restoreCtx(x,drw.snap);setup(x);x.lineWidth=size;x.beginPath();const a=drw.s,b=r;
 if(tool=='line'){x.moveTo(a.x,a.y);x.lineTo(b.x,b.y)}else if(tool=='rect')x.rect(a.x,a.y,b.x-a.x,b.y-a.y);else x.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.abs(b.x-a.x)/2,Math.abs(b.y-a.y)/2,0,0,7);x.stroke();x.globalCompositeOperation='source-over';sync1();return}
 const k=1-smooth*.9,q={x:drw.sp.x+(r.x-drw.sp.x)*k,y:drw.sp.y+(r.y-drw.sp.y)*k,p:r.p};drw.sp=q;
 if(tool==='eraser' && drw.erasePath) drw.erasePath.push(q);
 const mid={x:(drw.l.x+q.x)/2,y:(drw.l.y+q.y)/2};setup(x);x.lineWidth=size*(.35+q.p*.65);x.beginPath();x.moveTo(drw.m.x,drw.m.y);x.quadraticCurveTo(drw.l.x,drw.l.y,mid.x,mid.y);x.stroke();x.globalCompositeOperation='source-over';x.globalAlpha=1;drw.l=q;drw.m=mid;sync1()}
-cv.onpointerup=cv.onpointercancel=()=>{pan=null;if(!drw)return;if(drw.rig||drw.rigmv||drw.rigxf){drw=null;buildTL();render();save();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else sync1();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;sync1();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};hist.pop();drw=null;sync1();return}
+cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(!drw)return;if(drw.rig||drw.rigmv||drw.rigxf){drw=null;buildTL();render();save();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else render();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};hist.pop();drw=null;render();return}
 if(tool==='eraser' && drw.eraseMode==='lines' && drw.eraseSnap && drw.erasePath && drw.erasePath.length>1){
-  const x=lc(); x.putImageData(drw.eraseSnap,0,0);
+  const x=lc(); restoreCtx(x,drw.eraseSnap);
   for(let i=1;i<drw.erasePath.length;i++) eraseLineCleanup(x, drw.erasePath[i-1], drw.erasePath[i], Math.max(2,size*0.75));
-  sync1();
 }
-drw=null;LM[cur.l].s?buildTL():thumb(cur.f);save()};
-let raf=0;function sync1(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render()})}
+drw=null;LM[cur.l].s?buildTL():thumb(cur.f);render();save()};
+let raf=0;function sync1(noOnion=1){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render(noOnion)})}
+function cancelSync1(){if(raf){cancelAnimationFrame(raf);raf=0}}
 function eraseLineCleanup(x,start,end,w){
   // "Erase Lines" mode (best-effort for raster art): trim pixels near the dragged line,
   // preserving nearby filled regions better than a plain thick eraser.

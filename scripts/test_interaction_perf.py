@@ -95,6 +95,35 @@ def main():
     print('PACK_ASYNC', json.dumps(packed))
     assert packed == {'v': 2, 'frames': 200, 'fx': 0, 'props': True}
 
+    pointer = page.evaluate("""() => {
+      setSize(1920, 1080);
+      LM = [{n: 'Color', v: 1, o: 1, blend: 'source-over', blur: 0, chroma: 0}];
+      frames = [newFrame()];
+      cur = {f: 0, l: 0};
+      hist = [];
+      const x = lc();
+      x.fillStyle = '#f00';
+      x.fillRect(0, 0, W, H);
+      const t = (label, fn) => {
+        const s = performance.now();
+        const r = fn();
+        return [label, +(performance.now() - s).toFixed(2), r];
+      };
+      layerHitAt({x: W / 2, y: H / 2});  // pay the one-time GPU sampler warm-up
+      return {
+        canvasSnap: false,
+        out: [
+          t('pushH', () => pushH()),
+          t('layerHitAt', () => layerHitAt({x: W / 2, y: H / 2})),
+        ],
+      };
+    }""")
+    pointer['canvasSnap'] = page.evaluate("() => hist[0].d instanceof HTMLCanvasElement")
+    print('POINTER_PATH', json.dumps(pointer))
+    assert pointer['canvasSnap'], 'undo snapshots must be canvas copies'
+    assert pointer['out'][0][1] < 40, 'pointerdown snapshot must stay off the GPU readback path'
+    assert pointer['out'][1][1] < 20, 'layer hit test must stay off the GPU readback path'
+
     page.set_input_files('#pif', PROJECT)
     page.wait_for_function(
         "() => document.getElementById('info')?.textContent === 'Project opened'",

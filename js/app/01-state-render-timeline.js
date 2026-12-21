@@ -235,7 +235,7 @@ function buildLY(){
   }
 }
 let _wt=0;function isEditingLayerName(){const a=document.activeElement; return !!(a && a.tagName==='INPUT' && a.dataset && a.dataset.layerName!=null);}
-function scheduleWave(){clearTimeout(_wt);_wt=setTimeout(()=>{const run=()=>drawWave().catch(()=>{});if(window.requestIdleCallback)requestIdleCallback(run,{timeout:1500});else run();},650)}
+function scheduleWave(){clearTimeout(_wt);_wt=setTimeout(()=>{const run=()=>{drawWave().catch(()=>{});if(typeof warmHit==='function')warmHit()};if(window.requestIdleCallback)requestIdleCallback(run,{timeout:1500});else run();},650)}
 function sync(opts={}){
   const keep = !!(opts.keepLayerNameFocus && isEditingLayerName());
   render();buildTL();
