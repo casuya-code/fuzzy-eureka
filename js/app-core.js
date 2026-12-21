@@ -1400,10 +1400,10 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.12';
+const USER_MANUAL_VERSION='2026-06-21.1';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
-    ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
+    ['Move only one object when many objects are on screen','put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
     ['If cut picks extra background','Undo (Ctrl/Cmd+Z), then try a tighter lasso, or manually erase/fix on the new/original layer. For clean animation, draw moving objects on separate layers from the start.'],
     ['Animate without moving the whole drawing','Do not animate the shared layer. Select only the object\'s layer (or rig layer) before applying Move/Tween/Motion Path/Transform keyframes.'],
   ]},
@@ -1600,6 +1600,7 @@ function openManual(){
   wrap.style.padding='6px 2px 2px';
   wrap.style.lineHeight='1.45';
   wrap.style.color='var(--tx)';
+  wrap.style.boxSizing='border-box';
 
   const h=document.createElement('div');
   h.innerHTML='<h2 style="margin:0 0 6px 0;font-size:22px">Flipbook Studio User Manual</h2>'
@@ -1617,6 +1618,7 @@ function openManual(){
   tools.style.background='var(--panel)';
   tools.style.padding='6px 0';
   tools.style.zIndex='2';
+  tools.style.boxSizing='border-box';
   const search=document.createElement('input');
   search.type='search';
   search.placeholder='Search manual (tool, export, rig, alpha, camera...)';
@@ -1627,6 +1629,8 @@ function openManual(){
   search.style.borderRadius='8px';
   search.style.background='var(--panel2)';
   search.style.color='var(--tx)';
+  search.style.boxSizing='border-box';
+  search.style.flexBasis='260px';
   const count=document.createElement('div');
   count.style.fontSize='12px';
   count.style.color='var(--mu)';
@@ -1638,6 +1642,9 @@ function openManual(){
   nav.style.flexWrap='wrap';
   nav.style.gap='6px';
   nav.style.margin='0 0 10px 0';
+  nav.style.overflowX='auto';
+  nav.style.scrollbarWidth='thin';
+  nav.style.scrollbarColor='var(--line) var(--panel)';
   wrap.appendChild(nav);
 
   const content=document.createElement('div');
@@ -1676,18 +1683,24 @@ function openManual(){
       list.style.gap='8px';
       items.forEach(([name,desc])=>{
         const row=document.createElement('div');
-        row.style.padding='8px 10px';
-        row.style.border='1px solid var(--line)';
-        row.style.borderRadius='8px';
-        row.style.background='rgba(127,127,127,.04)';
+        row.style.padding='12px 16px';
+        row.style.background='white';
+        row.style.borderRadius='12px';
+        row.style.boxSizing='border-box';
+        row.style.gap='8px';
+        row.style.display='grid';
+        row.style.gridTemplateColumns='auto 1fr';
         const n=document.createElement('div');
-        n.style.fontWeight='700';
-        n.style.marginBottom='2px';
+        n.style.fontWeight='600';
+        n.style.fontSize='13px';
+        n.style.color='var(--heading)';
+        n.style.marginBottom='4px';
+        n.style.wordBreak='break-word';
         n.textContent=name;
         const d=document.createElement('div');
-        d.style.color='var(--mu)';
-        d.style.fontSize='12px';
-        d.style.whiteSpace='pre-wrap';
+        d.style.color='var(--text)';
+        d.style.fontSize='13px';
+        d.lineHeight=1.5;
         d.textContent=desc;
         row.appendChild(n); row.appendChild(d); list.appendChild(row);
       });
