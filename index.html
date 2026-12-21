@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#1b2026">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="favicon.svg">
-<link rel="stylesheet" href="./css/app.css?v=perf5">
+<link rel="stylesheet" href="./css/app.css?v=perf6">
 </head><body>
 <div id="app">
 <header><b>Flipbook Studio</b><button id="undo">Undo</button><button id="redo">Redo</button><button id="exw">Export clip</button><button id="exp">Frame PNG</button><button id="exs">Spritesheet</button><button id="exseq">PNG Seq</button><label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--mu)"><input type="checkbox" id="expAlpha">Alpha</label><select id="sc" style="width:110px"></select><button id="sa">+ Scene</button><button id="sdp">Copy scene</button><button id="sl">Scene ◀</button><button id="sr">Scene ▶</button><button id="sd">Delete scene</button><button id="pf">Preview film</button><button id="ef">Export film</button><button id="fit">Fit</button><select id="cs" style="width:190px" title="Canvas size for a new project"><option value="960x540">960 × 540 (16:9)</option><option value="1280x720">1280 × 720 HD</option><option value="1920x1080">1920 × 1080 Full HD (heavy)</option><option value="540x960">540 × 960 vertical 9:16</option><option value="720x1280">720 × 1280 vertical HD</option><option value="1080x1920">1080 × 1920 vertical (heavy)</option><option value="1080x1080">1080 × 1080 square</option></select><button id="csb">New at size</button><span id="csi" style="color:var(--mu)"></span><button id="psv">Save project</button><button id="pop">Open project</button><input type="file" id="pif" accept=".json,application/json" hidden><button id="nw">New</button><button id="th">Theme</button><button id="panelBtn" title="Show/hide side panel">Panel</button><button id="manualBtn" title="Open user manual">Manual</button><button id="aiBtn" style="margin-left:auto;background:#1f6feb;color:#fff;border-color:#1f6feb;font-weight:700">AI</button></header>
@@ -29,7 +29,7 @@
 <div style="display:flex;gap:4px;flex-wrap:wrap"><button id="la">Add</button><button id="lr">+ Rig</button><button id="ld">Delete</button><button id="lu">Up</button><button id="lo">Down</button><button id="lm">Merge down</button><button id="lcp">Copy to range</button><button id="lrt" title="Remove the move, rotate and scale from this layer in this frame">Reset transform</button></div>
 <div class="rigRow"><label style="flex:1">Blend<select id="lblend"><option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="lighter">Add / Glow</option><option value="overlay">Overlay</option><option value="darken">Darken</option><option value="lighten">Lighten</option></select></label></div>
 <h4>Light table</h4><label>Onion frames<select id="on"><option>0</option><option selected>1</option><option>2</option><option>3</option></select></label>
-<label>Paper<input type="color" id="bgc" value="#ffffff"></label><h4>Reference image</h4><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="rib">Import</button><button id="rir">Remove</button></div><input type="file" id="rif" accept="image/*" hidden><label>Opacity<input type="range" id="rop" min="5" max="100" value="40"></label><h4>Captions</h4><label>Text<input type="text" id="cpt" maxlength="120" style="background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px"></label><label>Length in frames<input type="number" id="cpn" value="24" min="1" style="width:100%"></label><div style="display:flex;gap:6px;flex-wrap:wrap"><label style="flex:1">Align<select id="cpl"><option value="left" selected>Left margin</option><option value="center">Center</option></select></label><label style="flex:1">Style<select id="cps"><option value="ghost" selected>Ghost (web)</option><option value="solid">Solid</option></select></label></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="cpa">Add at this frame</button><button id="cpr">Remove here</button></div><h4>Camera</h4><div id="cmw" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"><label>Centre X<input type="number" id="cmx"></label><label>Centre Y<input type="number" id="cmy"></label><label>Zoom %<input type="number" id="cmz"></label><label>Angle °<input type="number" id="cma" min="-180" max="180" value="0"></label></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="cks">Set key</button><button id="ckr">Remove key</button><button id="ckc">Clear</button></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
+<label>Paper<input type="color" id="bgc" value="#ffffff"></label><h4>Reference image</h4><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="rib">Import</button><button id="rir">Remove</button></div><input type="file" id="rif" accept="image/*" hidden><label>Opacity<input type="range" id="rop" min="5" max="100" value="40"></label><h4>Captions</h4><label>Text<input type="text" id="cpt" maxlength="120" style="background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px"></label><label>Length in frames<input type="number" id="cpn" value="24" min="1" style="width:100%"></label><div style="display:flex;gap:6px;flex-wrap:wrap"><label style="flex:1">Align<select id="cpl"><option value="left" selected>Left margin</option><option value="center">Center</option></select></label><label style="flex:1">Style<select id="cps"><option value="ghost" selected>Ghost (web)</option><option value="solid">Solid</option></select></label></div><div style="display:flex;gap:6px;flex-wrap:wrap"><label style="flex:1">Animation<select id="ca"><option value="">None</option><option value="fadeIn">Fade in</option><option value="fadeOut">Fade out</option><option value="fade">Fade in + out</option><option value="slide">Slide up</option><option value="pop">Scale pop</option></select></label><label style="flex:1">Anim frames<input type="number" id="caf" value="6" min="1" max="120" style="width:100%"></label></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="cpa">Add at this frame</button><button id="cpr">Remove here</button></div><h4>Camera</h4><div id="cmw" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px"><label>Centre X<input type="number" id="cmx"></label><label>Centre Y<input type="number" id="cmy"></label><label>Zoom %<input type="number" id="cmz"></label><label>Angle °<input type="number" id="cma" min="-180" max="180" value="0"></label></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="cks">Set key</button><button id="ckr">Remove key</button><button id="ckc">Clear</button></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
   <label style="flex:1 1 140px">Easing
     <select id="ce"><option value="0">Linear</option><option value="1" selected>Ease in-out</option><option value="2">Ease out</option><option value="3">Step</option></select>
   </label>
@@ -97,15 +97,15 @@
   <div class="director-actions"><button id="directorSkip" type="button">Skip Step</button><button id="directorOverlayToggle" type="button">Hide Guide Overlay</button></div>
 </aside>
 <div id="modal"><div id="mb"></div></div>
-<script defer src="./js/ava-engine.js?v=perf5"></script>
-<script defer src="./js/app/01-state-render-timeline.js?v=perf5"></script>
-<script defer src="./js/app/02-project-audio-export.js?v=perf5"></script>
-<script defer src="./js/app/03-motion-tween.js?v=perf5"></script>
-<script defer src="./js/app/04-input-history-tools.js?v=perf5"></script>
-<script defer src="./js/app/05-rig-poses.js?v=perf5"></script>
-<script defer src="./js/app/06-pose-import-director.js?v=perf5"></script>
-<script defer src="./js/app/07-stamps-fx-backdrops.js?v=perf5"></script>
-<script defer src="./js/app/08-frames-manual-boot.js?v=perf5"></script>
+<script defer src="./js/ava-engine.js?v=perf6"></script>
+<script defer src="./js/app/01-state-render-timeline.js?v=perf6"></script>
+<script defer src="./js/app/02-project-audio-export.js?v=perf6"></script>
+<script defer src="./js/app/03-motion-tween.js?v=perf6"></script>
+<script defer src="./js/app/04-input-history-tools.js?v=perf6"></script>
+<script defer src="./js/app/05-rig-poses.js?v=perf6"></script>
+<script defer src="./js/app/06-pose-import-director.js?v=perf6"></script>
+<script defer src="./js/app/07-stamps-fx-backdrops.js?v=perf6"></script>
+<script defer src="./js/app/08-frames-manual-boot.js?v=perf6"></script>
 <script>
 (function(){
   let p;
@@ -114,7 +114,7 @@
     if(p) return p;
     p = new Promise(resolve=>{
       const s=document.createElement('script');
-      s.src='./js/ai-assistant.js?v=perf5';
+      s.src='./js/ai-assistant.js?v=perf6';
       s.onload=()=>{window.__aiAssistantReady=true;resolve(true)};
       s.onerror=()=>{p=null;resolve(false)};
       document.head.appendChild(s);
