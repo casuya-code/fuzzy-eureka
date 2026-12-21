@@ -15,6 +15,13 @@
   <label style="display:flex;align-items:center;gap:6px;min-width:180px;flex:1">Brush <input type="range" id="sz" min="1" max="80" value="6" style="width:140px"><span id="szv">6</span></label>
   <label style="display:flex;align-items:center;gap:6px;min-width:180px;flex:1">Smooth <input type="range" id="sm" min="0" max="100" value="35" style="width:140px"></label>
   <label style="display:flex;align-items:center;gap:6px">Beam len <input type="number" id="bl" min="10" max="3000" value="120" style="width:72px"></label>
+  <span style="width:1px;height:20px;background:var(--line)"></span>
+  <label style="display:flex;align-items:center;gap:4px">Rotate° <input type="number" id="trot" value="0" style="width:54px"></label>
+  <button id="trotCW" type="button" title="Rotate clockwise by the angle above">CW</button>
+  <button id="trotCCW" type="button" title="Rotate anticlockwise by the angle above">CCW</button>
+  <label style="display:flex;align-items:center;gap:4px">X-Spin° <input type="number" id="trotx" value="0" min="-360" max="360" style="width:54px"></label>
+  <label style="display:flex;align-items:center;gap:4px">Y-Spin° <input type="number" id="troty" value="0" min="-360" max="360" style="width:54px"></label>
+  <button id="trotApply" type="button" title="Apply X/Y plane spin to the active layer">Apply spin</button>
   <div id="sw" class="swatches" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"></div>
 </div>
 <main id="stage"><div id="wrap"><canvas id="cv" width="960" height="540"></canvas><div id="emptyHint" aria-hidden="true"><strong>Start your first drawing</strong>Choose a tool, pick a color, then draw on the canvas.</div></div></main>

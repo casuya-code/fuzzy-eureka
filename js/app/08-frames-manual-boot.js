@@ -93,9 +93,9 @@ const USER_MANUAL_SECTIONS=[
     ['Ellipse (O)','Click-drag to draw an ellipse outline.'],
     ['Text (X)','Click canvas to place text. Set text content/font/size first in side panel (Eraser/Text/Shape FX section).'],
     ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform.'],
-    ['Rotate (T)','Rotates active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
+    ['Rotate (T)','Drag on the canvas to rotate the active layer around the pivot (clockwise or anticlockwise). For exact rotation, use the Rotate°, CW and CCW controls in the top tool-options bar. X-Spin° / Y-Spin° there do a full 360-degree plane spin (2D projection). Works on raster and rig layers. Reset transform removes it.'],
     ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
-    ['Tool options bar (top, under the header)','Use Colour, Brush size, Smooth, Beam length, and the colour swatches in the bar across the top to control the drawing, stamp, and beam tools. These are the only tool-option controls; the left panel holds the tool buttons.'],
+    ['Tool options bar (top, under the header)','Colour, Brush size, Smooth, Beam length, colour swatches, plus Rotate° with CW / CCW buttons and X-Spin° / Y-Spin° with Apply spin. These apply to the active layer on the current frame (raster or rig).'],
     ['Lasso (A)','Draw a freeform selection around an object. When you release, the selected pixels are CUT from the active layer and moved onto a new layer (then tool switches to Move). Use this to separate one object so you can animate it independently. Also used for Shape Tween source selection (Set Shape A).'],
     ['Stamp (P)','Stamps selected prop/UI stamp onto active layer. Click to place, or drag to place while moving. Uses prop size/rotate/flip/silhouette settings.'],
     ['Beam (Y)','Draws a glowing beam line between two points. Beam length slider affects beam behavior/length setting.'],
@@ -422,6 +422,37 @@ for(const f of frames.slice(LO(),HI()+1)){camDraw(x,f,bg,camAt(frames.indexOf(f)
 rec.stop();adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();if(dst){G1.disconnect(dst);G2.disconnect(dst);G3.disconnect(dst)}await done;$('exw').disabled=false;const v=document.createElement('video');v.src=URL.createObjectURL(new Blob(ch,{type:rec.mimeType||'video/webm'}));v.controls=true;v.loop=true;v.autoplay=true;v.muted=true;
 show(v,'Clip recorded at '+fps+' FPS.',{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'clip'})};
 $('th').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme=='dark':!matchMedia('(prefers-color-scheme:light)').matches;r.dataset.theme=d?'light':'dark'};
+
+/* Toolbar rotation: clockwise / anticlockwise + X/Y plane 360 spin on the active layer */
+function spinM(){
+  const q=pivot||{x:W/2,y:H/2};
+  const z=(+$('trot').value||0)*Math.PI/180;
+  const x=(+$('trotx').value||0)*Math.PI/180;
+  const y=(+$('troty').value||0)*Math.PI/180;
+  // 2D projection of a 3D spin: X-plane squashes vertically, Y-plane squashes horizontally.
+  const sx=Math.cos(y),sy=Math.cos(x);
+  return about(q,mul(rotM(z),[sx,0,0,sy,0,0]));
+}
+function applySpin(){
+  if(busy||playing)return;
+  const D=spinM();
+  if(isRig(cur.l)){
+    const pose=getEditPose();if(!pose)return;
+    hist.push({f:cur.f,l:cur.l,rig:rigCopy(pose)});if(hist.length>30)hist.shift();redo=[];
+    for(const k in pose.j){const x=pose.j[k].x,y=pose.j[k].y;pose.j[k].x=D[0]*x+D[2]*y+D[4];pose.j[k].y=D[1]*x+D[3]*y+D[5]}
+    setRigPose(cur.f,cur.l,pose);LM[cur.l].rig=rigCopy(pose);
+  }else{
+    const c=frames[cur.f]&&frames[cur.f].c[cur.l];if(!c)return;
+    hist.push({f:cur.f,l:cur.l,t:c._t?[...c._t]:null});if(hist.length>30)hist.shift();redo=[];
+    setM(c,mul(D,c._t||[1,0,0,1,0,0]));
+  }
+  sync();
+  const z=+$('trot').value||0,x=+$('trotx').value||0,y=+$('troty').value||0;
+  flash('Rotation applied (Z '+z+'°'+(x?' / X '+x+'°':'')+(y?' / Y '+y+'°':'')+')');
+}
+if($('trotCW'))$('trotCW').onclick=()=>{const i=$('trot'),v=Math.abs(+i.value||90);i.value=String(v);applySpin()};
+if($('trotCCW'))$('trotCCW').onclick=()=>{const i=$('trot'),v=Math.abs(+i.value||90);i.value=String(-v);applySpin()};
+if($('trotApply'))$('trotApply').onclick=()=>applySpin();
 /* keys */
 addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const k=e.key.toLowerCase();
 if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();e.shiftKey?redoF():undo();return}
