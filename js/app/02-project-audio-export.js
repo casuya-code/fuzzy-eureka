@@ -75,8 +75,8 @@ async function drawWave(){
   if(s&&s.fx){ for(const c0 of s.fx){ if(!c0.d) continue; let ts=0; for(let i=0;i<c0.f&&i<s.frames.length;i++) ts+=s.frames[i].h/fps; const x0=xForSec(ts), x1=xForSec(ts+(c0.dur||0.4)); g.strokeStyle='#ff6b6b'; g.strokeRect(x0,30,Math.max(2,x1-x0),12); } }
 }
 function fillSC(){$('sc').innerHTML=SC.map((s,i)=>`<option value="${i}"${i==si?' selected':''}>${i+1}. ${s.n}</option>`).join('')}
-function enter(i){si=i;const s=SC[i];LM=s.LM;frames=s.frames;bg=s.bg;$('bgc').value=bg;$('fps').value=s.fps||12;$('d1').value=s.d1||0;$('d2').value=s.d2||0;$('d3').value=s.d3||0;$('dv').value=s.dv==null?100:s.dv;if(G1)G1.gain.value=($('dv').value||100)/100;if(window.__upgradeEnter)window.__upgradeEnter(s.up||{});CAM=s.cam||[];REF=s.ref||null;CAPS=s.caps||[];MS=s.mouth||[null,null,null,null];s.fx=s.fx||[];FX=s.fx;FLASHES=s.flashes||[];s.flashes=FLASHES;s.tk=s.tk||{};TK=s.tk;cur={f:0,l:Math.min(1,LM.length-1)};hist=[];redo=[];setAud(s.au);setAud2(s.au2);setAud3(s.au3);fillSC()}
-const pre=()=>{if(busy)return 1;if(playing)stop();commit()};
+function enter(i){if(window.__nestEditing&&window.__nestEditing())return;si=i;const s=SC[i];LM=s.LM;frames=s.frames;bg=s.bg;$('bgc').value=bg;$('fps').value=s.fps||12;$('d1').value=s.d1||0;$('d2').value=s.d2||0;$('d3').value=s.d3||0;$('dv').value=s.dv==null?100:s.dv;if(G1)G1.gain.value=($('dv').value||100)/100;if(window.__upgradeEnter)window.__upgradeEnter(s.up||{});CAM=s.cam||[];REF=s.ref||null;CAPS=s.caps||[];MS=s.mouth||[null,null,null,null];s.fx=s.fx||[];FX=s.fx;FLASHES=s.flashes||[];s.flashes=FLASHES;s.tk=s.tk||{};TK=s.tk;cur={f:0,l:Math.min(1,LM.length-1)};hist=[];redo=[];setAud(s.au);setAud2(s.au2);setAud3(s.au3);fillSC()}
+const pre=()=>{if(window.__nestEditing&&window.__nestEditing()){flash('Save or close nested timeline first');return 1}if(busy)return 1;if(playing)stop();commit()};
 $('sc').onchange=()=>{if(pre()){fillSC();return}enter(+$('sc').value);sync()};
 $('sa').onclick=()=>{if(pre())return;const L=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];SC.push({n:'Scene '+(SC.length+1),LM:L,frames:[{h:1,c:L.map(mk)}],bg:'#ffffff',fps:+$('fps').value||12,au:'',tk:{}});enter(SC.length-1);sync()};
 $('sdp').onclick=()=>{if(pre())return;const s=SC[si];SC.splice(si+1,0,{n:s.n+' copy',LM:s.LM.map(m=>({...m,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:+m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig?rigCopy(m.rig):null,sc:m.sc?cloneC(m.sc):null})),frames:s.frames.map(clone),bg:s.bg,fps:s.fps,au:s.au,au2:s.au2,au3:s.au3,d1:s.d1,d2:s.d2,d3:s.d3,auD:s.auD,au2D:s.au2D,au3D:s.au3D,ref:s.ref?cloneC(s.ref):null,caps:(s.caps||[]).map(k=>({...k})),mouth:(s.mouth||[]).map(c=>c?cloneC(c):null),tk:JSON.parse(JSON.stringify(TK||{})),fx:(s.fx||[]).map(c=>({...c})),flashes:(s.flashes||[]).map(x=>JSON.parse(JSON.stringify(x))),cam:(s.cam||[]).map(k=>({...k}))});enter(si+1);sync()};
@@ -84,7 +84,7 @@ $('sl').onclick=()=>{if(pre()||si<1)return;[SC[si-1],SC[si]]=[SC[si],SC[si-1]];s
 $('sr').onclick=()=>{if(pre()||si>=SC.length-1)return;[SC[si+1],SC[si]]=[SC[si],SC[si+1]];si++;fillSC();save()};
 {const b=$('sd');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again';setTimeout(()=>{b.dataset.a='';b.textContent='Delete scene'},3000);return}b.dataset.a='';b.textContent='Delete scene';if(pre()||SC.length<2)return;SC.splice(si,1);enter(Math.min(si,SC.length-1));sync()}}
 const MIMES=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'];
-async function film(record){if(busy)return;if(playing)stop();commit();const keep=LM,keepAu=SC[si].au,keepAu2=SC[si].au2,keepAu3=SC[si].au3;
+async function film(record){if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return;if(playing)stop();commit();const keep=LM,keepAu=SC[si].au,keepAu2=SC[si].au2,keepAu3=SC[si].au3;
 const c=mk(),x=c.getContext('2d'),f0=SC[0].fps||12;let rec,dst,ch=[],done;
 if(record){if(!window.MediaRecorder){$('info').textContent='This browser cannot record video';return}
 const m=MIMES.find(t=>MediaRecorder.isTypeSupported(t))||'',vs=c.captureStream(f0);await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t));
@@ -112,6 +112,7 @@ function ensureMp4Muxer(){
   return _muxP;
 }
 async function fastExport(segs,name){
+ if(window.__nestEditing&&window.__nestEditing()){flash('Save or close nested timeline first');return false}
  if(!window.Mp4Muxer && !(await ensureMp4Muxer())) return false;
 if(!(window.VideoEncoder&&window.AudioEncoder&&window.AudioData&&window.VideoFrame&&window.Mp4Muxer&&window.OfflineAudioContext))return false;
 // Decode lazily only for export: opening a project must not wait on audio.

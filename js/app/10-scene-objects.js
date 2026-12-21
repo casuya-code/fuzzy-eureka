@@ -1,10 +1,13 @@
 /* Nested cycles, parent sockets, masking, shatter and compositing upgrades. */
-function symsData(){return UP.syms.map(s=>{const {frames:f,srcFrames,sf,_canvas,...rest}=s;return {...rest,frames:f.map(c=>c.toDataURL?c.toDataURL():c),srcFrames:(srcFrames||[]).map(fr=>({h:fr.h,c:(fr.c||[]).map(c=>c.toDataURL()),t:(fr.c||[]).map(c=>c._t||null),rig:fr.rig||{},v:fr.v||{}}))}})}
+function symLMData(list){return (list||[]).map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():'',strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLM?window.__upgradeLM(m):{})}))}
+async function symLMLoad(list){return Promise.all((list||[]).map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLMData?window.__upgradeLMData(m):{})})))}
+function symsData(){return UP.syms.map(s=>{const {frames:f,srcFrames,sf,_canvas,srcLM,...rest}=s;return {...rest,frames:f.map(c=>c.toDataURL?c.toDataURL():c),srcFrames:(srcFrames||[]).map(fr=>({h:fr.h,c:(fr.c||[]).map(c=>c.toDataURL()),t:(fr.c||[]).map(c=>c._t||null),rig:fr.rig||{},v:fr.v||{}})),srcLM:srcLM?symLMData(srcLM):undefined}})}
 async function symsLoad(list){
   UP.syms=[];for(const s of list||[]){
-    const {frames:f,srcFrames,...rest}=s;
+    const {frames:f,srcFrames,srcLM,...rest}=s;
     const sym={...rest,frames:await Promise.all((f||[]).map(img))};
     if(srcFrames&&srcFrames.length){sym.srcFrames=await Promise.all(srcFrames.map(async fr=>{const c=await Promise.all((fr.c||[]).map(img));if(fr.t)c.forEach((q,i)=>{if(fr.t[i])q._t=fr.t[i]});return {h:fr.h||1,c,rig:fr.rig||{},v:fr.v||{}}}))}
+    if(srcLM&&srcLM.length){sym.srcLM=await symLMLoad(srcLM)}
     UP.syms.push(sym);
   }
   syncUI();
@@ -93,7 +96,7 @@ layerFX('vbAmt','vblur');layerFX('vbAng','vangle');layerFX('shAmt','shadow');lay
 
 function drawBase(target,m,i,fr,ox,oy){
   if(m.type==='rig'){
-    const pose=(fr.rig&&fr.rig[i])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose,{_li:li});drawRigProp(target,pose);target.restore()}
+    const pose=(fr.rig&&fr.rig[i])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose,{_li:i});drawRigProp(target,pose);target.restore()}
   }else{
     const q=m.s&&m.sc?m.sc:fr.c[i];if(q){target.save();if(q._t)target.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else target.drawImage(q,ox,oy);target.restore()}
   }
@@ -101,8 +104,9 @@ function drawBase(target,m,i,fr,ox,oy){
 }
 function drawMask(target,li,fr){
   const m=LM[li];if(!m||!m.v)return false;
-  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){drawRig(target,pose,{_li:li});drawRigProp(target,pose);return true}return false}
-  const q=m.s&&m.sc?m.sc:fr.c[li];if(!q)return false;target.save();if(q._t)target.transform(...q._t);target.drawImage(q,0,0);target.restore();return true;
+  const [ox,oy]=window.__upgradeSceneParentOffset?window.__upgradeSceneParentOffset(li,fr,m):[0,0];
+  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose,{_li:li});drawRigProp(target,pose);target.restore();return true}return false}
+  const q=m.s&&m.sc?m.sc:fr.c[li];if(!q)return false;target.save();if(q._t)target.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else{if(ox||oy)target.translate(ox,oy);target.drawImage(q,0,0)}target.restore();return true;
 }
 function sceneDrawLayer(target,c,m,i,fr,ox,oy){
   const fi=window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr));
