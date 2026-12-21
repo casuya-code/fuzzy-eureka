@@ -236,7 +236,7 @@ function drawEasePreview(){
 }
 if($('ce')) $('ce').addEventListener('change', drawEasePreview);
 setTimeout(drawEasePreview,0);
-function tkb(){if(pre())return;const L=+$('tl').value;if(L<1||L>LM.length)return flash('Invalid layer'); const c=frames[cur.f]&&frames[cur.f].c[L];if(!c)return flash('No layer at this frame'); const t=c._t||[1,0,0,1,0,0]; TK[L]=TK[L]||[]; TK[L].push({f:cur.f,...t}); TK[L].sort((a,b)=>a.f-b.f); save(); flash('Keyframe set at frame '+(cur.f+1)); sync()};
-function tkr(){if(pre())return;const L=+$('tl').value;if(L<1||L>LM.length)return flash('Invalid layer'); TK[L]=TK[L]||[]; TK[L]=TK[L].filter(q=>q.f!=cur.f); save(); flash('Keyframe removed'); sync()};
+function tkb(){if(pre())return;const L=+$('tkl').value;if(L<1||L>LM.length)return flash('Invalid layer'); const c=frames[cur.f]&&frames[cur.f].c[L];if(!c)return flash('No layer at this frame'); const t=c._t||[1,0,0,1,0,0]; TK[L]=TK[L]||[]; TK[L].push({f:cur.f,...t}); TK[L].sort((a,b)=>a.f-b.f); save(); flash('Keyframe set at frame '+(cur.f+1)); sync()};
+function tkr(){if(pre())return;const L=+$('tkl').value;if(L<1||L>LM.length)return flash('Invalid layer'); TK[L]=TK[L]||[]; TK[L]=TK[L].filter(q=>q.f!=cur.f); save(); flash('Keyframe removed'); sync()};
 function tkc(){if(pre())return;TK={}; save(); flash('All keyframes cleared'); sync()};
 $('tkb').onclick=tkb;$('tkr').onclick=tkr;$('tkc').onclick=tkc;
