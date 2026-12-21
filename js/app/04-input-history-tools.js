@@ -42,6 +42,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
     else if(hit<0){ const rsel=rigLayerHitAt(p); if(rsel>=0&&rsel!==cur.l){ cur.l=rsel; buildLY(); render(); flash('Selected: '+(LM[rsel]?.n||('Rig '+(rsel+1)))); } }
   }
   if(!LM[cur.l].v){flash('Layer is hidden');return}
+  if(tool=='smear'&&window.__gapSmearDown&&window.__gapSmearDown(p))return;
   if(tool=='vec'&&window.__upgradeVecDown&&window.__upgradeVecDown(p))return;
   let coachResult=null;
   if(directorCoach&&directorCoach.currentStep){
@@ -97,7 +98,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
     setup(x);x.beginPath();x.arc(p.x,p.y,size*(.35+p.p*.65)/2,0,7);x.fillStyle=color;x.fill();x.globalCompositeOperation='source-over';x.globalAlpha=1;sync1()
   }}
 function setup(x){x.lineCap=x.lineJoin='round';x.strokeStyle=x.fillStyle=color;x.globalCompositeOperation=tool=='eraser'?'destination-out':'source-over'; if(tool==='eraser' && eraseMode==='fills'){x.globalAlpha=0.75;} else if(tool==='eraser' && eraseMode==='lines'){x.globalAlpha=0.45;} else {x.globalAlpha=1;} }
-cv.onpointermove=e=>{if(pan){PX=pan.px+e.clientX-pan.x;PY=pan.py+e.clientY-pan.y;applyV();return}const r=pt(e);if(window.__upgradeVecMove&&window.__upgradeVecMove(r))return;if(!drw)return;const x=(!isRig(cur.l)?lc():null);
+cv.onpointermove=e=>{if(pan){PX=pan.px+e.clientX-pan.x;PY=pan.py+e.clientY-pan.y;applyV();return}const r=pt(e);if(window.__gapSmearMove&&window.__gapSmearMove(r))return;if(window.__upgradeVecMove&&window.__upgradeVecMove(r))return;if(!drw)return;const x=(!isRig(cur.l)?lc():null);
 if(drw.beam){drw.e=r;sync1();return}
 if(drw.rig){const pose=rigCopy(drw.pose); moveRigJoint(pose, drw.name, r); if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.rigmv){const pose=rigCopy(drw.pose); const dx=r.x-drw.s.x,dy=r.y-drw.s.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy;} if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
@@ -111,7 +112,7 @@ if(tool=='line'){x.moveTo(a.x,a.y);x.lineTo(b.x,b.y)}else if(tool=='rect')x.rect
 const k=1-smooth*.9,q={x:drw.sp.x+(r.x-drw.sp.x)*k,y:drw.sp.y+(r.y-drw.sp.y)*k,p:r.p};drw.sp=q;
 if(tool==='eraser' && drw.erasePath) drw.erasePath.push(q);
 const mid={x:(drw.l.x+q.x)/2,y:(drw.l.y+q.y)/2};setup(x);x.lineWidth=size*(.35+q.p*.65);x.beginPath();x.moveTo(drw.m.x,drw.m.y);x.quadraticCurveTo(drw.l.x,drw.l.y,mid.x,mid.y);x.stroke();x.globalCompositeOperation='source-over';x.globalAlpha=1;drw.l=q;drw.m=mid;sync1()}
-cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(drw.rig||drw.rigmv||drw.rigxf){drw=null;buildTL();render();save();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else render();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};hist.pop();drw=null;render();return}
+cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(window.__gapSmearUp&&window.__gapSmearUp())return;if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(drw.rig||drw.rigmv||drw.rigxf){drw=null;buildTL();render();save();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else render();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};hist.pop();drw=null;render();return}
 if(tool==='eraser' && drw.eraseMode==='lines' && drw.eraseSnap && drw.erasePath && drw.erasePath.length>1){
   const x=lc(); restoreCtx(x,drw.eraseSnap);
   for(let i=1;i<drw.erasePath.length;i++) eraseLineCleanup(x, drw.erasePath[i-1], drw.erasePath[i], Math.max(2,size*0.75));
