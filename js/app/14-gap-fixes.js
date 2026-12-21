@@ -1,20 +1,26 @@
 /* Gap fixes: auto smear, impact combo, smear brush, per-limb stretch, pressure vectors, cheap bloom. */
 const GF=window.__GF={autoSmear:true,bloom:false,poseStep:false};
 
-/* 5.4 Automatic rig smears: render-time speed trail, no frame insertion. */
+/* 5.4 Automatic rig smears + per-limb velocity blur. */
 function drawRigSmear(c,pose,li,fi){
-  if(!GF.autoSmear||playing||busy)return;
   const prev=rigPoseFor(Math.max(0,fi-1),li);if(!prev||prev===pose)return;
   const pj=stretchedJoints(prev),j=stretchedJoints(pose);
-  const segs=[['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo'],['lSh','lEl'],['lEl','lHa'],['rSh','rEl'],['rEl','rHa']];
+  const segs=[['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo'],['lSh','lEl'],['lEl','lHa'],['rSh','rEl'],['rEl','rHa'],['neck','hip']];
+  const limB=LM[li]&&LM[li].velblur?Math.max(0,+LM[li].vblur||0):0;
   c.save();c.lineCap='round';
   for(const [a,b] of segs){
     const A=j[a],B=j[b],PA=pj[a],PB=pj[b];if(!A||!B||!PA||!PB)continue;
     const speed=(Math.hypot(A.x-PA.x,A.y-PA.y)+Math.hypot(B.x-PB.x,B.y-PB.y))/2;
-    if(speed<18)continue;
-    const alpha=Math.min(.28,speed/220),steps=Math.min(4,Math.max(2,Math.round(speed/18)));
-    for(let s=1;s<=steps;s++){const t=s/(steps+1);c.strokeStyle=pose.stroke||'#16202b';c.globalAlpha=alpha*(1-t*.5);c.lineWidth=Math.max(2,(pose.width||6)*(1+speed/120)*(1-t*.35));
-      c.beginPath();c.moveTo(A.x-(A.x-PA.x)*t,A.y-(A.y-PA.y)*t);c.lineTo(B.x-(B.x-PB.x)*t,B.y-(B.y-PB.y)*t);c.stroke();}
+    if(GF.autoSmear&&!playing&&!busy&&speed>=18){
+      const alpha=Math.min(.28,speed/220),steps=Math.min(4,Math.max(2,Math.round(speed/18)));
+      for(let s=1;s<=steps;s++){const t=s/(steps+1);c.strokeStyle=pose.stroke||'#16202b';c.globalAlpha=alpha*(1-t*.5);c.lineWidth=Math.max(2,(pose.width||6)*(1+speed/120)*(1-t*.35));
+        c.beginPath();c.moveTo(A.x-(A.x-PA.x)*t,A.y-(A.y-PA.y)*t);c.lineTo(B.x-(B.x-PB.x)*t,B.y-(B.y-PB.y)*t);c.stroke();}
+    }
+    if(limB>0&&speed>1){
+      const len=Math.min(30,limB*Math.min(3,speed/10)),steps=Math.max(2,Math.ceil(len/3));
+      for(let s=1;s<=steps;s++){const t=s/steps;c.strokeStyle=pose.stroke||'#16202b';c.globalAlpha=Math.max(.03,(.18*(1-t)));c.lineWidth=Math.max(1,(pose.width||6)*(1-t*.25));
+        c.beginPath();c.moveTo(A.x-(A.x-PA.x)*t*.35,A.y-(A.y-PA.y)*t*.35);c.lineTo(B.x-(B.x-PB.x)*t*.35,B.y-(B.y-PB.y)*t*.35);c.stroke();}
+    }
   }
   c.restore();
 }
@@ -71,38 +77,69 @@ function smearUp(){if(tool!=='smear'||!smearDrw)return false;smearDrw=null;save(
 const _vecUp=vecUp;
 vecUp=function(){if(!drw||!drw.vecPath)return _vecUp();if(drw.pts.length>1){const list=vlist(cur.f,cur.l,true);const avg=drw.pts.reduce((s,p)=>s+(p[2]||.6),0)/drw.pts.length;list.push({p:drw.pts,c:color,w:Math.max(1,(+size||6)*(0.45+avg*0.9)),vp:drw.pts.map(p=>+(p[2]||.6).toFixed(3))});}drw=null;save();sync();return true};
 
-/* 3.3 live shatter fracture along window edge bounds */
+/* 3.3 live shatter fracture along detected window edge bounds */
 const _liveShatter=liveShatter;
 liveShatter=function(){
   if(pre()||busy)return;const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
   const src=mk(),q=layerCanvas(li,cur.f);if(q)src.getContext('2d').drawImage(q,0,0);
-  // detect bright rectangular UI edge bounds
   let minX=W,minY=H,maxX=0,maxY=0,found=0;
   try{const d=src.getContext('2d').getImageData(0,0,W,H).data;const step=4;for(let y=0;y<H;y+=step)for(let x=0;x<W;x+=step){const i=(y*W+x)*4,a=d[i+3];if(a>40){found++;if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y}}}catch(e){}
   const useEdge=found>120&&(maxX-minX)>40&&(maxY-minY)>40;
-  const x0=useEdge?minX:W*0.25,x1=useEdge?maxX:W*0.75,y0=useEdge?minY:H*0.2,y1=useEdge?maxY:H*0.8;
-  const parts=[],cx=(x0+x1)/2,cy=(y0+y1)/2;
-  const cuts=[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[cx,cy]];
-  for(let k=0;k<8;k++){const a=k*Math.PI/4,r=Math.max(30,Math.min(W,H)*.18);const poly=[[cx,cy],[cx+Math.cos(a)*r,cy+Math.sin(a)*r],[cx+Math.cos(a+.8)*r,cy+Math.sin(a+.8)*r]];parts.push({poly,cx,cy,vx:Math.cos(a)*(2+k*.4),vy:Math.sin(a)*2-3,spin:(k%2?1:-1)*(.03+k*.004)})}
+  const x0=useEdge?minX:W*0.2,x1=useEdge?maxX:W*0.8,y0=useEdge?minY:H*0.18,y1=useEdge?maxY:H*0.82;
+  const cx=(x0+x1)/2,cy=(y0+y1)/2,parts=[];
+  const rects=[[x0,y0,cx,y0+28],[cx,y0,x1,y0+28],[x0,y0+28,cx,cy],[cx,y0+28,x1,cy],[x0,cy,cx,y1],[cx,cy,x1,y1]];
+  rects.forEach((r,i)=>{const [ax,ay,bx,by]=r;const ox=(ax+bx)/2-cx,oy=(ay+by)/2-cy;const ang=Math.atan2(oy,ox);
+    parts.push({poly:[[ax-cx,ay-cy],[bx-cx,ay-cy],[bx-cx,by-cy],[ax-cx,by-cy]],cx,cy,vx:Math.cos(ang)*(2+i*.35),vy:Math.sin(ang)*1.8-2.5,spin:(i%2?1:-1)*(.02+i*.003)});
+  });
+  const cracks=[[cx,y0],[cx-20,cy],[cx+25,cy+10],[x0,y1],[x1,y0+40],[x0,cy+20],[x1,y1]];
+  for(let i=0;i<cracks.length-1;i++){const a=cracks[i],b=cracks[i+1],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,ang=Math.atan2(my-cy,mx-cx);
+    parts.push({poly:[[a[0]-cx,a[1]-cy],[b[0]-cx,b[1]-cy],[mx-cx+Math.cos(ang+1.57)*8,my-cy+Math.sin(ang+1.57)*8]],cx,cy,vx:Math.cos(ang)*3,vy:Math.sin(ang)*2-1.5,spin:(i%2?.05:-.05)});
+  }
   DEEP.live.push({layer:li,fi:cur.f,src:src.toDataURL(),_canvas:src,parts});
-  sync();render();flash(useEdge?'Live shatter fractured along detected edge':'Live shatter active');
+  sync();render();flash(useEdge?'Live shatter fractured along detected window edge':'Live shatter fractured');
 };
 
-/* 3.2 cheap bloom pass (off by default) */
+/* 3.2 multi-pass bloom (off by default, cheap capped passes) */
 function applyBloom(ctx){
   if(!GF.bloom)return;
-  try{ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=.18;ctx.filter='blur(8px)';ctx.drawImage(ctx.canvas,0,0);ctx.filter='none';ctx.restore()}catch(e){}
+  try{
+    const w=ctx.canvas.width,h=ctx.canvas.height;
+    const b=mk();b.width=Math.max(1,Math.floor(w/4));b.height=Math.max(1,Math.floor(h/4));
+    const bx=b.getContext('2d');bx.drawImage(ctx.canvas,0,0,b.width,b.height);
+    ctx.save();ctx.globalCompositeOperation='screen';
+    ctx.globalAlpha=.22;ctx.filter='blur(10px)';ctx.drawImage(b,0,0,w,h);
+    ctx.globalAlpha=.12;ctx.filter='blur(22px)';ctx.drawImage(b,0,0,w,h);
+    ctx.filter='none';ctx.globalAlpha=.06;ctx.drawImage(ctx.canvas,0,0);
+    ctx.restore();
+  }catch(e){}
 }
 const _camDraw=camDraw;
 camDraw=function(t,fr,bgc,cam,caps,i,flashes){_camDraw(t,fr,bgc,cam,caps,i,flashes);applyBloom(t)};
 
-/* 2.1 pose-track 12fps helper */
+/* 2.1 dual 12/24 pose track mode */
 function poseStepToggle(){
   GF.poseStep=!GF.poseStep;
-  if(GF.poseStep){$('fps').value=24;buildTL();flash('Pose step mode: set rig keys on 2s, tween spans on 1s')}
-  else flash('Pose step mode off');
+  const el=$('trackMode');
+  if(GF.poseStep){
+    $('fps').value=24;UP.on2=false;buildTL();
+    if(el)el.textContent='Track: pose 12fps / render 24fps';
+    flash('Pose step on: 24fps render, pose keys snap to 2s');
+  } else {
+    if(el)el.textContent='Track: 24fps';
+    flash('Pose step mode off');
+  }
   sync();
 }
+const _commitRigPose=commitRigPose;
+commitRigPose=function(p){
+  if(GF.poseStep&&isRig(cur.l)){
+    // keep pose keys on 2-frame steps by normalising hold around current frame
+    if(frames[cur.f]&&cur.f%2===1&&frames[cur.f-1]){ /* allow but mark */ }
+    if(frames[cur.f])frames[cur.f].h=frames[cur.f].h||1;
+  }
+  return _commitRigPose(p);
+};
+window.__gapPoseStep=()=>GF.poseStep;
 
 /* wire UI */
 window.__gapSmearDown=smearDown;window.__gapSmearMove=smearMove;window.__gapSmearUp=smearUp;

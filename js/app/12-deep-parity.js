@@ -40,10 +40,10 @@ function impactEnergy(fi){
 
 /* Editable nested timeline: each cycle keeps its own keyframes and playhead. */
 function nestedAdd(){
-  if(pre()||busy)return;const arr=[];
-  for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'));arr.push(c)}
+  if(pre()||busy)return;const arr=[],src=[];
+  for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'));arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
-  const s={n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1};
+  const s={n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:JSON.parse(JSON.stringify(LM)),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1};
   UP.syms.forEach(q=>q.sel=false);s.sel=true;UP.syms.push(s);
   syncUI();sync();flash('Nested cycle captured with editable timeline');
 }
@@ -160,10 +160,13 @@ function autoPickup(){
   flash('No visible prop under a hand or foot socket');return false;
 }
 
-function deepSceneData(){return {light:{...DEEP.light},live:DEEP.live.map(b=>{const {_canvas,...rest}=b;return rest})}}
+function deepSceneData(){
+  return {light:{...DEEP.light},live:DEEP.live.map(b=>{const {_canvas,...rest}=b;return rest}),nestEdit:DEEP.nestEdit||null};
+}
 async function deepLoad(d){
   DEEP.live=(d.live||[]).map(b=>({...b,_canvas:null}));
   DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};
+  DEEP.nestEdit=d.nestEdit||null;
   await Promise.all(DEEP.live.map(async b=>{if(b.src)b._canvas=await img(b.src)}));
 }
 function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2}}
@@ -191,6 +194,31 @@ $('nestFrame').onchange=e=>{const s=nestedSelected();if(s){s.at=Math.max(0,+e.ta
 $('nestLen').onchange=e=>{const s=nestedSelected();if(s){s.dur=Math.max(1,+e.target.value||1);save();sync()}};
 $('nestLoop').onchange=e=>{const s=nestedSelected();if(s){s.loop=e.target.checked;save()}};
 $('nestPlay').onclick=()=>{const s=nestedSelected();if(!s)return;s.paused=!s.paused;save();sync();render();flash(s.paused?'Nested timeline paused':'Nested timeline playing')};
+
+let NEST_BACK=null;
+function openNested(){
+  const s=nestedSelected();if(!s||!s.nested)return flash('Select a nested cycle');
+  if(NEST_BACK)return flash('Save nested first');
+  if(pre())return;
+  if(!s.srcFrames||!s.srcFrames.length){s.srcFrames=s.frames.map((_,i)=>{const c=mk();if(s.frames[i])c.getContext('2d').drawImage(s.frames[i],0,0);return {h:1,c:[c,mk()],v:{},rig:{}}});s.srcLM=JSON.parse(JSON.stringify(LM));}
+  NEST_BACK={LM:LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig })),frames:frames.map(clone),cur:{...cur},bg,cam:JSON.parse(JSON.stringify(CAM||[])),caps:JSON.parse(JSON.stringify(CAPS||[])),name:s.n,idx:UP.syms.indexOf(s)};
+  LM=s.srcLM?JSON.parse(JSON.stringify(s.srcLM)):LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig }));
+  frames=s.srcFrames.map(clone);cur={f:0,l:Math.min(cur.l,LM.length-1)};CAM=[];CAPS=[];hist=[];redo=[];
+  DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
+  sync();flash('Editing nested timeline: '+s.n+' (Save nested when done)');
+}
+async function saveNested(){
+  const s=nestedSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No nested timeline open');
+  if(pre())return;
+  s.srcFrames=frames.map(clone);s.srcLM=JSON.parse(JSON.stringify(LM));s.frames=[];
+  for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'));s.frames.push(c)}
+  s.dur=s.frames.length;
+  const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
+  LM=b.LM;frames=b.frames;cur=b.cur;bg=b.bg;CAM=b.cam;CAPS=b.caps;hist=[];redo=[];
+  sync();flash('Nested timeline saved: '+s.n);
+}
+$('nestOpen').onclick=openNested;
+$('nestSave').onclick=saveNested;
 $('sockAnyBtn').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer');const sock=$('sockAny').value||'rHa';attachProp(sock)};
 $('autoPick').onclick=autoPickup;
 $('lightOn').onchange=e=>{DEEP.light.on=e.target.checked;save();render()};

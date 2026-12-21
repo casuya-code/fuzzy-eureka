@@ -107,7 +107,7 @@ function compose(fr,c,opts={}){
       if(m.type==='rig'){
         const pose=(fr.rig&&fr.rig[i])||m.rig; if(pose){
           target.save(); if(ox||oy) target.translate(ox,oy);
-          drawRig(target,pose,{glow:glow,glowC:m.glowC}); drawRigProp(target,pose);
+          drawRig(target,pose,{glow:glow,glowC:m.glowC,_li:i}); drawRigProp(target,pose);
           target.restore();
         }
       } else {

@@ -1,7 +1,12 @@
 /* Nested cycles, parent sockets, masking, shatter and compositing upgrades. */
-function symsData(){return UP.syms.map(s=>{const {frames:f,...rest}=s;return {...rest,frames:f.map(c=>c.toDataURL())}})}
+function symsData(){return UP.syms.map(s=>{const {frames:f,srcFrames,sf,_canvas,...rest}=s;return {...rest,frames:f.map(c=>c.toDataURL?c.toDataURL():c),srcFrames:(srcFrames||[]).map(fr=>({h:fr.h,c:(fr.c||[]).map(c=>c.toDataURL()),t:(fr.c||[]).map(c=>c._t||null),rig:fr.rig||{},v:fr.v||{}}))}})}
 async function symsLoad(list){
-  UP.syms=[];for(const s of list||[]){const {frames:f,...rest}=s;UP.syms.push({...rest,frames:await Promise.all((f||[]).map(img))})}
+  UP.syms=[];for(const s of list||[]){
+    const {frames:f,srcFrames,...rest}=s;
+    const sym={...rest,frames:await Promise.all((f||[]).map(img))};
+    if(srcFrames&&srcFrames.length){sym.srcFrames=await Promise.all(srcFrames.map(async fr=>{const c=await Promise.all((fr.c||[]).map(img));if(fr.t)c.forEach((q,i)=>{if(fr.t[i])q._t=fr.t[i]});return {h:fr.h||1,c,rig:fr.rig||{},v:fr.v||{}}}))}
+    UP.syms.push(sym);
+  }
   syncUI();
 }
 function symAdd(){
@@ -88,7 +93,7 @@ layerFX('vbAmt','vblur');layerFX('vbAng','vangle');layerFX('shAmt','shadow');lay
 
 function drawBase(target,m,i,fr,ox,oy){
   if(m.type==='rig'){
-    const pose=(fr.rig&&fr.rig[i])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose);drawRigProp(target,pose);target.restore()}
+    const pose=(fr.rig&&fr.rig[i])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose,{_li:li});drawRigProp(target,pose);target.restore()}
   }else{
     const q=m.s&&m.sc?m.sc:fr.c[i];if(q){target.save();if(q._t)target.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else target.drawImage(q,ox,oy);target.restore()}
   }
@@ -96,7 +101,7 @@ function drawBase(target,m,i,fr,ox,oy){
 }
 function drawMask(target,li,fr){
   const m=LM[li];if(!m||!m.v)return false;
-  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){drawRig(target,pose);drawRigProp(target,pose);return true}return false}
+  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){drawRig(target,pose,{_li:li});drawRigProp(target,pose);return true}return false}
   const q=m.s&&m.sc?m.sc:fr.c[li];if(!q)return false;target.save();if(q._t)target.transform(...q._t);target.drawImage(q,0,0);target.restore();return true;
 }
 function sceneDrawLayer(target,c,m,i,fr,ox,oy){
