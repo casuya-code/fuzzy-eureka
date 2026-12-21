@@ -43,7 +43,7 @@ function nestedAdd(){
   if(pre()||busy)return;const arr=[],src=[];
   for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'));arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
-  const s={n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:JSON.parse(JSON.stringify(LM)),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1};
+  const s={n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1};
   UP.syms.forEach(q=>q.sel=false);s.sel=true;UP.syms.push(s);
   syncUI();sync();flash('Nested cycle captured with editable timeline');
 }
@@ -196,9 +196,17 @@ $('nestLoop').onchange=e=>{const s=nestedSelected();if(s){s.loop=e.target.checke
 $('nestPlay').onclick=()=>{const s=nestedSelected();if(!s)return;s.paused=!s.paused;save();sync();render();flash(s.paused?'Nested timeline paused':'Nested timeline playing')};
 
 let NEST_BACK=null;
+window.__nestEditing=()=>!!NEST_BACK;
 const _commitScene=commit;
 commit=function(){ if(NEST_BACK){ /* editing nested: keep host scene intact */ return; } return _commitScene(); };
-function cloneLMState(list){return list.map(m=>{const o={...m}; if(m.rig)o.rig=rigCopy(m.rig); if(m.sc){o.sc=mk();o.sc.getContext('2d').drawImage(m.sc,0,0)} return o})}
+function cloneLMState(list){return list.map(m=>{
+  const o=JSON.parse(JSON.stringify(m,(k,v)=> (k==='sc'||k==='rig'||k==='strokes'||k==='nest')?undefined:v));
+  if(m.rig)o.rig=rigCopy(m.rig);
+  if(m.sc){o.sc=mk();o.sc.getContext('2d').drawImage(m.sc,0,0)}
+  if(Array.isArray(m.strokes))o.strokes=JSON.parse(JSON.stringify(m.strokes));
+  if(m.nest)o.nest={...JSON.parse(JSON.stringify(m.nest,(k,v)=>(k==='frames'||k==='srcFrames'||k==='srcLM'||k==='sc'||k==='rig')?undefined:v)),frames:(m.nest.frames||[]).map(c=>{const n=mk();if(c)n.getContext('2d').drawImage(c,0,0);return n}),srcFrames:(m.nest.srcFrames||[]).map(fr=>clone(fr)),srcLM:m.nest.srcLM?cloneLMState(m.nest.srcLM):undefined};
+  return o;
+})}
 function openNested(){
   const s=nestedSelected();if(!s||!s.nested)return flash('Select a nested cycle');
   if(NEST_BACK)return flash('Save nested first');
@@ -242,6 +250,8 @@ window.__upgradeDeepLoad=deepLoad;
 window.__upgradeDeepReset=deepReset;
 window.__upgradeDeepSync=deepSync;
 window.__upgradeDeepLM=m=>({velblur:!!m.velblur});
+const _sceneDraw=window.__upgradeSceneDraw;
+window.__upgradeSceneDraw=(c,fi)=>{ if(_sceneDraw)_sceneDraw(c,fi); drawNested(c,fi); };
 window.__upgradeDeepDraw=drawLive;
 window.__upgradeTargetPos=targetPos;
 window.__upgradeImpact=impactEnergy;
