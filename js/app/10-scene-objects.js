@@ -13,7 +13,7 @@ function symAdd(){
 }
 function symDraw(c,fi){
   UP.syms.forEach(s=>{
-    if(!s.frames||!s.frames.length)return;
+    if(s.nested||!s.frames||!s.frames.length)return;
     const len=s.frames.length,k=((s.paused?(s.at||0):Math.floor(fi*(s.rate||1)+(s.off||0)))%len+len)%len;
     c.save();c.globalAlpha=s.op==null?1:s.op;c.translate(+s.x||W/2,+s.y||H/2);c.rotate(((+s.a||0)*Math.PI)/180);c.scale(+s.z||1,+s.z||1);
     c.drawImage(s.frames[k],-W/2,-H/2,W,H);c.restore();
@@ -100,13 +100,16 @@ function drawMask(target,li,fr){
   const q=m.s&&m.sc?m.sc:fr.c[li];if(!q)return false;target.save();if(q._t)target.transform(...q._t);target.drawImage(q,0,0);target.restore();return true;
 }
 function sceneDrawLayer(target,c,m,i,fr,ox,oy){
-  const vb=+m.vblur||0,sh=+m.shadow||0;
+  const fi=window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr));
+  const vel=window.__upgradeVelDir?window.__upgradeVelDir(m,fi,fr):null;
+  const vb=vel?vel.len:+m.vblur||0,sh=+m.shadow||0;
   if(m.mask==null&&!vb&&!sh)return false;
   const tmp=mk(),x=tmp.getContext('2d');drawBase(x,m,i,fr,ox,oy);
   if(m.mask!=null&&LM[m.mask]){x.save();x.globalCompositeOperation='destination-in';drawMask(x,m.mask,fr);x.restore()}
   c.save();
-  if(sh>0){c.globalAlpha=Math.min(1,(m.o==null?1:m.o)*sh);c.filter='blur('+Math.max(1,sh/2)+'px)';c.drawImage(tmp,+m.sx||6,+m.sy||6);c.filter='none'}
-  if(vb>0){const a=(+m.vangle||0)*Math.PI/180,dx=Math.cos(a)*vb,dy=Math.sin(a)*vb,n=Math.max(2,Math.ceil(vb/2));
+  const lo=window.__upgradeLightOffset?window.__upgradeLightOffset(m,fr,fi):null,shx=lo?lo[0]:(+m.sx||6),shy=lo?lo[1]:(+m.sy||6);
+  if(sh>0){c.globalAlpha=Math.min(1,(m.o==null?1:m.o)*sh);c.filter='blur('+Math.max(1,sh/2)+'px)';c.drawImage(tmp,shx,shy);c.filter='none'}
+  if(vb>0){const a=(vel?vel.ang:(+m.vangle||0))*Math.PI/180,dx=Math.cos(a)*vb,dy=Math.sin(a)*vb,n=Math.max(2,Math.ceil(vb/2));
     for(let k=n;k>=1;k--){c.globalAlpha=Math.min(1,(m.o==null?1:m.o)*(.12+.5*(1-k/n)));c.drawImage(tmp,dx*k,dy*k)}}
   c.globalAlpha=m.o==null?1:m.o;c.drawImage(tmp,0,0);c.restore();return true;
 }
