@@ -169,7 +169,7 @@ async function deepLoad(d){
   DEEP.nestEdit=null;NEST_BACK=null;
   await Promise.all(DEEP.live.map(async b=>{if(b.src)b._canvas=await img(b.src)}));
 }
-function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2}}
+function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2};DEEP.nestEdit=null;NEST_BACK=null}
 function deepSync(){
   const setC=(id,v)=>{const el=$(id);if(el&&el.checked!==v)el.checked=v};
   const setV=(id,v)=>{const el=$(id);if(el&&String(el.value)!==String(v))el.value=v};
@@ -196,6 +196,8 @@ $('nestLoop').onchange=e=>{const s=nestedSelected();if(s){s.loop=e.target.checke
 $('nestPlay').onclick=()=>{const s=nestedSelected();if(!s)return;s.paused=!s.paused;save();sync();render();flash(s.paused?'Nested timeline paused':'Nested timeline playing')};
 
 let NEST_BACK=null;
+const _commitScene=commit;
+commit=function(){ if(NEST_BACK){ /* editing nested: keep host scene intact */ return; } return _commitScene(); };
 function cloneLMState(list){return list.map(m=>{const o={...m}; if(m.rig)o.rig=rigCopy(m.rig); if(m.sc){o.sc=mk();o.sc.getContext('2d').drawImage(m.sc,0,0)} return o})}
 function openNested(){
   const s=nestedSelected();if(!s||!s.nested)return flash('Select a nested cycle');
@@ -214,14 +216,14 @@ function openNested(){
 }
 async function saveNested(){
   const s=nestedSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No nested timeline open');
-  if(pre())return;
+  if(busy)return; if(playing)stop();
   s.srcFrames=frames.map(clone);s.srcLM=cloneLMState(LM);s.frames=[];
   for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'));s.frames.push(c)}
   s.dur=s.frames.length;
   const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
   LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
   $('bgc').value=bg;hist=[];redo=[];
-  sync();flash('Nested timeline saved: '+s.n);
+  commit();sync();flash('Nested timeline saved: '+s.n);
 }
 $('nestOpen').onclick=openNested;
 $('nestSave').onclick=saveNested;
@@ -235,7 +237,7 @@ $('liveShatter').onclick=liveShatter;
 $('liveClear').onclick=()=>{DEEP.live=[];sync();render();flash('Live shatter cleared')};
 
 window.__upgradeDeepSceneData=deepSceneData;
-window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})}};
+window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.nestEdit=null;NEST_BACK=null};
 window.__upgradeDeepLoad=deepLoad;
 window.__upgradeDeepReset=deepReset;
 window.__upgradeDeepSync=deepSync;
