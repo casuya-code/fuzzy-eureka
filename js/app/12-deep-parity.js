@@ -41,7 +41,7 @@ function impactEnergy(fi){
 /* Editable nested timeline: each cycle keeps its own keyframes and playhead. */
 function nestedAdd(){
   if(pre()||busy)return;const arr=[],src=[];
-  for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'));arr.push(c);src.push(clone(frames[i]))}
+  for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
   const s={n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1};
   UP.syms.forEach(q=>q.sel=false);s.sel=true;UP.syms.push(s);
@@ -226,7 +226,7 @@ async function saveNested(){
   const s=nestedSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No nested timeline open');
   if(busy)return; if(playing)stop();
   s.srcFrames=frames.map(clone);s.srcLM=cloneLMState(LM);s.frames=[];
-  for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'));s.frames.push(c)}
+  for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});s.frames.push(c)}
   s.dur=s.frames.length;
   const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
   LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];

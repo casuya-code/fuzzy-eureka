@@ -9,8 +9,8 @@ const cpins=p=>p?Object.fromEntries(Object.entries(p).map(([k,v])=>[k,{x:v.x,y:v
 const rigCopy=r=>{const o={stroke:r.stroke,width:r.width,head:r.head,scale:r.scale||1,stretch:r.stretch??1,pins:cpins(r.pins),j:Object.fromEntries(Object.entries(r.j).map(([k,v])=>[k,{x:v.x,y:v.y}])),prop:r.prop?{...r.prop}:null}; if(r.j.spineCtrl&&!o.j.spineCtrl){o.j.spineCtrl={x:r.j.spineCtrl.x,y:r.j.spineCtrl.y}} return o};
 const rigLerp=(a,b,t)=>{const o=rigCopy(a);for(const k in o.j){const bj=b.j[k]||a.j[k];o.j[k].x=a.j[k].x+(bj.x-a.j[k].x)*t;o.j[k].y=a.j[k].y+(bj.y-a.j[k].y)*t}o.stroke=b.stroke||a.stroke;o.width=b.width||a.width;o.head=b.head||a.head;o.scale=(a.scale||1)+((b.scale||1)-(a.scale||1))*t;o.stretch=(a.stretch??1)+((b.stretch??1)-(a.stretch??1))*t;o.pins=cpins(b.pins||a.pins);return o};
 const isRig=i=>LM[i]&&LM[i].type==='rig';
-function rigPoseFor(fi,li){const L=LM[li];if(!L||L.type!=='rig')return null;const f=frames[fi];if(f.rig&&f.rig[li])return f.rig[li]; // find nearest previous key
-for(let i=fi-1;i>=0;i--){if(frames[i].rig&&frames[i].rig[li])return frames[i].rig[li]}
+function rigPoseFor(fi,li){const L=LM[li];if(!L||L.type!=='rig')return null;fi=Math.max(0,Math.floor(+fi||0));const f=frames[fi];if(f&&f.rig&&f.rig[li])return f.rig[li]; // find nearest previous key
+for(let i=fi-1;i>=0;i--){if(frames[i]&&frames[i].rig&&frames[i].rig[li])return frames[i].rig[li]}
 return L.rig}
 function setRigPose(fi,li,pose){if(!frames[fi].rig)frames[fi].rig={};frames[fi].rig[li]=rigCopy(pose)}
 function ensureRigFrame(f){if(!f.rig)f.rig={};LM.forEach((m,i)=>{if(m.type==='rig'&&!f.rig[i])f.rig[i]=rigCopy(m.rig)})}
@@ -95,8 +95,17 @@ function drawRigProp(c,pose){
   c.restore();
 }
 function compose(fr,c,opts={}){
+  const _tlEngine=window.AvaTimeline;
+  const _sc=(typeof SC!=='undefined'&&SC)?((SC[si]&&SC[si].LM===LM)?SC[si]:(SC.find(sc=>sc.LM===LM)||SC[si])):null;
+  const _tlScene=(opts&&opts.layerTimeline)||(_sc&&_sc.layerTimeline)||null;
+  const _tf=(opts&&typeof opts.tFloat==='number')?opts.tFloat:((typeof cur!=='undefined'&&cur&&typeof cur.f==='number')?cur.f:0);
   LM.forEach((m,i)=>{
-    if(!m.v)return;c.save();c.globalAlpha=m.o;
+    if(!m.v)return;c.save();
+    const _tp=(_tlScene&&_tlEngine)?_tlEngine.sampleLayer(_tlScene,i,_tf):null;
+    const _tMat=(_tp&&m.type!=='rig'&&_tlEngine.hasTransformProps(_tp.props))?_tlEngine.propsToMatrix(_tp.props):null;
+    const _alphaMul=(_tp&&_tp.props&&typeof _tp.props.opacity==='number')?_tp.props.opacity:1;
+    const _baseAlpha=(m.o==null?1:+m.o)*_alphaMul;
+    c.globalAlpha=_baseAlpha;
     const pOff=window.__upgradeParentOffset?window.__upgradeParentOffset(i,fr,m):[0,0],ox0=pOff[0],oy0=pOff[1];
     c.globalCompositeOperation = m.blend || 'source-over';
     const glow=m.glow||0; if(glow>0){c.shadowColor=m.glowC||'#7df9ff';c.shadowBlur=glow}
@@ -111,7 +120,7 @@ function compose(fr,c,opts={}){
           target.restore();
         }
       } else {
-        const q=m.s&&m.sc?m.sc:fr.c[i],t=q._t;
+        const q=m.s&&m.sc?m.sc:fr.c[i],t=_tMat||q._t;
         if(t){target.save();target.transform(t[0],t[1],t[2],t[3],t[4]+ox,t[5]+oy); target.drawImage(q,0,0); target.restore()}
         else target.drawImage(q,ox,oy);
       }
@@ -126,9 +135,9 @@ function compose(fr,c,opts={}){
       };
       const red=makeTint('rgba(255,0,80,0.9)');
       const cyan=makeTint('rgba(0,200,255,0.9)');
-      c.globalAlpha = (m.o||1) * 0.85; c.drawImage(red,-chrom,0);
+      c.globalAlpha = _baseAlpha * 0.85; c.drawImage(red,-chrom,0);
       c.drawImage(cyan,chrom,0);
-      c.globalAlpha = m.o||1; c.drawImage(tmp,0,0);
+      c.globalAlpha = _baseAlpha; c.drawImage(tmp,0,0);
     } else {
       drawLayerBase(c);
     }
@@ -138,17 +147,17 @@ function compose(fr,c,opts={}){
   c.globalAlpha=1; c.globalCompositeOperation='source-over';
 }
 const T=mk(),tc=T.getContext('2d');
-function ghost(fr,col,a){tc.globalCompositeOperation='source-over';tc.clearRect(0,0,W,H);compose(fr,tc);tc.globalCompositeOperation='source-in';tc.fillStyle=col;tc.fillRect(0,0,W,H);cx.globalAlpha=a;cx.drawImage(T,0,0);cx.globalAlpha=1}
+function ghost(fr,col,a,idx){tc.globalCompositeOperation='source-over';tc.clearRect(0,0,W,H);compose(fr,tc,{tFloat:typeof idx==='number'?idx:undefined});tc.globalCompositeOperation='source-in';tc.fillStyle=col;tc.fillRect(0,0,W,H);cx.globalAlpha=a;cx.drawImage(T,0,0);cx.globalAlpha=1}
 function renderAvaFx(ctx){try{const fx=window._avaFx; if(!fx||busy) return; const active=(fx.particles&&fx.particles.length)||(fx.shockwaves&&fx.shockwaves.length)||(fx.shakeIntensity>0); if(!active) return; fx.update(); fx.render(ctx); if(!playing && !busy && active && !window._avaFxRaf){ window._avaFxRaf=1; requestAnimationFrame(()=>{ window._avaFxRaf=0; if(!playing && !busy) render(0); }); } }catch(e){} }
 function render(noOnion){window._renderFrame=cur.f; cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.restore();
 cx.fillStyle=bg;cx.fillRect(0,0,W,H);
 if(REF&&!playing&&!busy&&!noOnion){cx.globalAlpha=$('rop').value/100;cx.drawImage(REF,0,0);cx.globalAlpha=1}
 const n=+$('on').value;
-if(!noOnion&&!playing)for(let k=n;k>=1;k--){const a=.32-.08*(k-1);if(frames[cur.f-k])ghost(frames[cur.f-k],'#2b8cff',a);if(frames[cur.f+k])ghost(frames[cur.f+k],'#ff4d4d',a)}
+if(!noOnion&&!playing)for(let k=n;k>=1;k--){const a=.32-.08*(k-1);if(frames[cur.f-k])ghost(frames[cur.f-k],'#2b8cff',a,cur.f-k);if(frames[cur.f+k])ghost(frames[cur.f+k],'#ff4d4d',a,cur.f+k)}
 // initialize released prop physics state (integration happens during playback tick)
 if(Array.isArray(frames)){const f=frames[cur.f]; const rp=f&&f.rig&&f.rig[cur.l]; const p=rp&&rp.prop; if(p&&p.released&&!p.init){p.pos=p.pos||{x:0,y:0}; p.v=p.v||{x:0,y:0}; p.rotSpin=p.rotSpin||0; p.t=p.t||0; p.init=true;}}
 // compose the current frame
-compose(frames[cur.f],cx);if(window.__upgradeDraw)window.__upgradeDraw(cx,cur.f);
+compose(frames[cur.f],cx,{tFloat:cur.f});if(window.__upgradeDraw)window.__upgradeDraw(cx,cur.f);
 if(!noOnion&&!playing&&!busy&&isRig(cur.l)&&LM[cur.l].v){const pose=rigPoseFor(cur.f,cur.l); if(pose){drawRigHandles(cx,pose)}}
 if(!noOnion&&!playing&&!busy&&(tool=='rot'||tool=='scl')&&!isRig(cur.l)){cx.save();cx.strokeStyle='#ff3b6b';cx.lineWidth=2;cx.beginPath();cx.arc(pivot.x,pivot.y,10,0,7);cx.moveTo(pivot.x-18,pivot.y);cx.lineTo(pivot.x+18,pivot.y);cx.moveTo(pivot.x,pivot.y-18);cx.lineTo(pivot.x,pivot.y+18);cx.stroke();cx.restore()}
 if(!noOnion&&!playing&&!busy&&CAM.length){const c=camAt(cur.f),w=W/c.z,h=H/c.z;cx.save();cx.strokeStyle='#ffc400';cx.lineWidth=3;cx.setLineDash([10,6]);cx.translate(c.x,c.y);cx.rotate(((c.a||0)*Math.PI)/180);cx.strokeRect(-w/2,-h/2,w,h);cx.restore()}
@@ -177,7 +186,7 @@ if(!playing&&!busy&&directorCoach){
   }
 }
 }
-function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x)}
+function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x,{tFloat:i})}
 /* Recomposing every timeline thumbnail inside a click handler was the main cause of slow
    INP on projects with many frames. Paint them in small animation-frame batches instead. */
 let _thumbQ=new Set(),_thumbRaf=0,_tlVisible=-1,_tlSig='',_framesRef=null;
@@ -200,14 +209,28 @@ function buildTL(){
   if(full){
     t.innerHTML='';t.dataset.tw=String(W);t.dataset.th=String(H);_tlVisible=-1;_framesRef=frames;
     const tw=W>=H?112:Math.round(63*W/H),th=W>=H?Math.round(112*H/W):63;
-    frames.forEach((f,i)=>{const d=document.createElement('div');d.className='fr';const c=document.createElement('canvas');c.width=tw;c.height=th;d.append(c,document.createTextNode(''));d.onclick=()=>{if(playing)stop();cur.f=i;sync()};t.append(d)});
+    frames.forEach((f,i)=>{
+      const d=document.createElement('div');d.className='fr';
+      const c=document.createElement('canvas');c.width=tw;c.height=th;
+      const mk=document.createElement('div');mk.className='fmark';
+      const sp=document.createElement('span');sp.className='fspan';
+      const ky=document.createElement('span');ky.className='fkey';
+      const cm=document.createElement('span');cm.className='fcam';
+      const tk=document.createElement('span');tk.className='ftk';
+      mk.append(sp,ky,cm,tk);
+      const lab=document.createElement('span');lab.className='frlab';
+      d.append(c,mk,lab);d._fm={mk,sp,ky,cm,tk};d._lab=lab;
+      d.onclick=()=>{if(playing)stop();cur.f=i;sync()};
+      t.append(d)
+    });
   }
   const sig=frames.length+'|'+bg+'|'+LM.map(m=>[m.n,m.v,m.o,!!m.s,m.type,m.blend,m.blur,m.chroma,m.glow,m.glowC,JSON.stringify(m.rig||null)].join('~')).join(';');
   if(full||sig!==_tlSig){markAllThumbs();_tlSig=sig}
-  frames.forEach((f,i)=>{const d=t.children[i];if(!d)return;const cls='fr'+(i==cur.f?' cur':'');if(d.className!==cls)d.className=cls;const label=`${i+1}${f.h>1?' ×'+f.h:''}${CAM.some(k=>k.f==i)?' ◉':''}${FX.some(c=>c.f==i)?' ♪':''}`;const n=d.lastChild;if(n&&n.nodeType===3&&n.nodeValue!==label)n.nodeValue=label});
+  frames.forEach((f,i)=>{const d=t.children[i];if(!d)return;const cls='fr'+(i==cur.f?' cur':'');if(d.className!==cls)d.className=cls;const label=`${i+1}${f.h>1?' ×'+f.h:''}${CAM.some(k=>k.f==i)?' ◉':''}${FX.some(c=>c.f==i)?' ♪':''}`;const n=d._lab||d.lastChild;if(n){if(n.nodeType===3){if(n.nodeValue!==label)n.nodeValue=label}else if(n.textContent!==label)n.textContent=label}d.title=`Frame ${i+1}`});
   $('info').textContent=`Frame ${cur.f+1}/${frames.length} · ${(frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12)).toFixed(1)}s`;
   const sc=$('scrub');if(sc){sc.max=frames.length;sc.value=cur.f+1}
   if(_tlVisible!==cur.f){const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});_tlVisible=cur.f}
+  if(window.__timelineAfterBuild)try{window.__timelineAfterBuild()}catch(e){}
   if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()
 }
 function buildLY(){
@@ -236,6 +259,7 @@ function buildLY(){
     const inp=L.querySelector('input[data-layer-name="'+keepName.i+'"]');
     if(inp){ inp.focus({preventScroll:true}); try{ inp.setSelectionRange(keepName.start, keepName.end); }catch(e){} }
   }
+  if(window.__timelineAfterBuild)try{window.__timelineAfterBuild()}catch(e){}
 }
 let _wt=0;function isEditingLayerName(){const a=document.activeElement; return !!(a && a.tagName==='INPUT' && a.dataset && a.dataset.layerName!=null);}
 function scheduleWave(){clearTimeout(_wt);_wt=setTimeout(()=>{const run=()=>{drawWave().catch(()=>{});if(typeof warmHit==='function')warmHit()};if(window.requestIdleCallback)requestIdleCallback(run,{timeout:1500});else run();},650)}
@@ -252,7 +276,7 @@ $('fit').onclick=()=>{Z=1;PX=PY=0;applyV()};
 const clone=f=>{const o={h:f.h,c:f.c.map(c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m}),v:f.v?JSON.parse(JSON.stringify(f.v)):{},rig:f.rig?Object.fromEntries(Object.entries(f.rig).map(([k,v])=>[k,rigCopy(v)])):undefined,fx:f.fx};if(f.poseKey)o.poseKey=f.poseKey;if(window.__upgradeCloneFrame)window.__upgradeCloneFrame(f,o);return o};
 const cloneLM = ()=>LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig }));
 $('fc').onclick=()=>{clip=clone(frames[cur.f]);$('info').textContent='Frame copied'};
-$('fp').onclick=()=>{if(!clip)return;if(clip.c.length!=LM.length){$('info').textContent='Layer count changed since copy';return}frames.splice(cur.f+1,0,clone(clip));hist=[];go(cur.f+1)};
+$('fp').onclick=()=>{if(!clip)return;if(clip.c.length!=LM.length){$('info').textContent='Layer count changed since copy';return}frames.splice(cur.f+1,0,clone(clip));if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
 $('ab').onclick=()=>$('au').click();
 $('au').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(aud.src&&aud.src.startsWith('blob:'))URL.revokeObjectURL(aud.src);const sc=SC[si];aud.src=URL.createObjectURL(f);sc.au=aud.src;sc.auD=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});$('info').textContent='Dialogue loaded: '+f.name;save();drawWave();};
 async function acx(){if(!ACX){ACX=new AudioContext();ASRC=ACX.createMediaElementSource(aud);G1=ACX.createGain();const _dv=+$('dv').value;G1.gain.value=(Number.isFinite(_dv)?_dv:100)/100;ASRC.connect(G1);G1.connect(ACX.destination);aud2.volume=1;const S2=ACX.createMediaElementSource(aud2);G2=ACX.createGain();G2.gain.value=$('mv').value/100;S2.connect(G2);G2.connect(ACX.destination);aud3.volume=1;const S3=ACX.createMediaElementSource(aud3);G3=ACX.createGain();G3.gain.value=$('fv').value/100;S3.connect(G3);G3.connect(ACX.destination)}await ACX.resume()}

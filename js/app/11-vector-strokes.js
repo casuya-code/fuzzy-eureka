@@ -1,5 +1,6 @@
 /* Editable vector strokes: V tool, bezier-style smoothing and draggable nodes. */
 function vlist(fi,li,make){
+  fi=Math.max(0,Math.floor(+fi||0));
   frames[fi].v=frames[fi].v||{};
   if(make&&!frames[fi].v[li])frames[fi].v[li]=[];
   return frames[fi].v[li]||[];
