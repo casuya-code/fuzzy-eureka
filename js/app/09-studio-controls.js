@@ -1,10 +1,32 @@
 /* Studio controls: joint pins, timing, squash, camera and audio upgrades. */
 const UP=window.__UP={follow:false,shake:false,collide:false,target:null,socket:'hip',on2:false,syms:[]};
 
+function solvePinnedChains(pose){
+  if(!pose||!pose.pins)return pose;
+  const pins=pose.pins,j=pose.j;
+  const chains=[['lHa','lSh','lEl'],['rHa','rSh','rEl'],['lFo','hip','lKn'],['rFo','hip','rKn']];
+  for(const [end,root,mid] of chains){
+    if(!pins[end]||!j[end])continue;
+    const p=pins[end];j[end].x=p.x;j[end].y=p.y;
+    const r=j[root],m=j[mid],e=j[end];if(!r||!m||!e)continue;
+    const L1=Math.hypot(m.x-r.x,m.y-r.y)||1,L2=Math.hypot(e.x-m.x,e.y-m.y)||1;
+    let dx=e.x-r.x,dy=e.y-r.y,dist=Math.hypot(dx,dy);const max=L1+L2-.001;
+    if(dist>max){dx=dx/dist*max;dy=dy/dist*max;dist=max}
+    if(dist<.001){dx=.001;dist=.001}
+    const base=Math.atan2(dy,dx),cosA=Math.max(-1,Math.min(1,(L1*L1+dist*dist-L2*L2)/(2*L1*dist)));
+    const a1=base-Math.acos(cosA),a2=base+Math.acos(cosA);
+    const p1={x:r.x+Math.cos(a1)*L1,y:r.y+Math.sin(a1)*L1},p2={x:r.x+Math.cos(a2)*L1,y:r.y+Math.sin(a2)*L1};
+    const d1=Math.hypot(p1.x-m.x,p1.y-m.y),d2=Math.hypot(p2.x-m.x,p2.y-m.y);
+    let pick=d1<=d2?p1:p2;
+    if(end==='lFo'||end==='rFo'){if(Math.abs(d1-d2)<L1*.5)pick=(p1.y>=p2.y)?p1:p2}
+    m.x=pick.x;m.y=pick.y;e.x=r.x+dx;e.y=r.y+dy;
+  }
+  return pose;
+}
 function applyPins(pose){
   if(!pose||!pose.pins)return pose;
   for(const k in pose.pins){const j=pose.j[k],p=pose.pins[k];if(j&&p){j.x=p.x;j.y=p.y}}
-  return pose;
+  return solvePinnedChains(pose);
 }
 const baseMoveRigJoint=moveRigJoint;
 moveRigJoint=(pose,name,to)=>{baseMoveRigJoint(pose,name,to);return applyPins(pose)};
@@ -56,14 +78,16 @@ function upgradeCam(i,cams){
       if(li>=0){const pose=rigPoseFor(i,li)||LM[li].rig;if(pose&&pose.j&&pose.j.hip){out.x=pose.j.hip.x;out.y=pose.j.hip.y}}
     }
   }
+  const decayed=(mag,fi)=>{const d=Math.abs(i-fi);if(d>3)return 0;return mag*Math.pow(.55,d)};
   if(UP.shake){
     const list=(SC[si]&&SC[si].flashes&&SC[si].flashes.length)?SC[si].flashes:(FLASHES||[]);
-    const fl=list.find(q=>q.f===i);
-    if(fl){const m=Math.max(6,Math.min(W,H)*.012);out.x+=(i%2?m:-m);out.y+=(i%3?-m/2:m/2)}
+    let best=0,src=0;for(const fl of list){const m=decayed(Math.max(6,Math.min(W,H)*.012),fl.f);if(m>best){best=m;src=fl.f}}
+    if(best>0){const n=i-src;out.x+=(n%2?best:-best);out.y+=(n%3?-best/2:best/2)}
   }
   if(UP.collide){
-    const e=window.__upgradeImpact?window.__upgradeImpact(i):0;
-    if(e>0){const m=Math.min(48,6+e*2);out.x+=(i%2?m:-m);out.y+=(i%3?-m/2:m/2)}
+    let best=0,src=i;
+    for(let fi=Math.max(0,i-3);fi<=Math.min(frames.length-1,i+3);fi++){const e=window.__upgradeImpact?window.__upgradeImpact(fi):0;const m=decayed(Math.min(48,6+e*2),fi);if(m>best){best=m;src=fi}}
+    if(best>0){const n=i-src;out.x+=(n%2?best:-best);out.y+=(n%3?-best/2:best/2)}
   }
   return out;
 }
@@ -76,10 +100,15 @@ $('camSocket').onchange=e=>{UP.socket=e.target.value||'hip';sync();flash('Camera
 $('dv').oninput=()=>{const v=($('dv').value||100)/100;if(G1)G1.gain.value=v;else aud.volume=v;save()};
 
 const wave=$('wave');
+function waveFrameFromEvent(e){const r=wave.getBoundingClientRect(),t=((e.clientX-r.left)/Math.max(1,r.width))*frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);let acc=0;for(let i=0;i<frames.length;i++){acc+=frames[i].h/fpsValue();if(t<=acc)return {f:i,t};}return {f:frames.length-1,t}}
+function auditionAt(sec){try{acx().then(()=>{const d1=+$('d1').value||0;if(aud.getAttribute('src')){const t=Math.max(0,sec-d1);aud.pause();aud.currentTime=t;aud.play().catch(()=>{});setTimeout(()=>{try{aud.pause()}catch(e){}},140)}}).catch(()=>{})}catch(e){}}
+let waveScrub=null;
 wave.onpointerdown=e=>{
-  if(playing)stop();const r=wave.getBoundingClientRect(),t=((e.clientX-r.left)/Math.max(1,r.width))*frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);
-  let acc=0;for(let i=0;i<frames.length;i++){acc+=frames[i].h/fpsValue();if(t<=acc){go(i);return}}go(frames.length-1);
+  if(playing)stop();try{wave.setPointerCapture&&wave.setPointerCapture(e.pointerId)}catch(_){ }
+  const p=waveFrameFromEvent(e);waveScrub=true;go(p.f);auditionAt(p.t);
 };
+wave.onpointermove=e=>{if(!waveScrub)return;const p=waveFrameFromEvent(e);if(p.f!==cur.f)go(p.f);auditionAt(p.t);};
+wave.onpointerup=wave.onpointercancel=()=>{if(!waveScrub)return;waveScrub=null;try{aud.pause()}catch(e){}};
 function fpsValue(){return +$('fps').value||12}
 
 function sceneData(){

@@ -24,7 +24,7 @@ const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
 function setTool(t){tool=t;if(window.__flipbookBooted)requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
 function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
-const stretchedJoints=pose=>{
+let stretchedJoints=pose=>{
   const j=Object.fromEntries(Object.entries(pose.j).map(([k,v])=>[k,{x:v.x,y:v.y}]));
   const stretch=pose.stretch??1;
   if(stretch===1)return j;
