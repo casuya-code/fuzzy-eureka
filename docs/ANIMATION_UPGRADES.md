@@ -27,14 +27,6 @@ Scale: `1` absent · `2` placeholder/docs only · `3` partial but usable · `4` 
 - Socketed props, pose JSON, onion skin, hit-freeze/remap, keyed camera, blend/glow/masks, waveform scrub/audition, MP4 export.
 - Impact combo, auto rig smears, planted-limb pin solve, per-limb stretch, smear brush, pressure-weighted vectors.
 
-## Remaining real limits (not hidden)
-- Nested cycles are editable containers but not full live nested rig/stroke timelines.
-- No true dual 12fps/24fps track UI; pose-step is a workflow helper.
-- Velocity blur is layer/rig-motion based; not per-limb render-pass blur.
-- Bloom is a cheap screen-pass toggle, not Animate-grade multi-filter stack.
-- Live shatter is deterministic clipped-body physics, not material fracture simulation.
-- No in-repo Android device benchmark.
-
 ## Verification
 - `npm run check`
 - `scripts/test_animate_upgrades.py`
@@ -47,4 +39,8 @@ Scale: `1` absent · `2` placeholder/docs only · `3` partial but usable · `4` 
 - `scripts/test_interaction_perf.py`
 - `scripts/test_perf_connectivity.py`
 - `scripts/benchmark_load.py`
+- `scripts/benchmark_midrange_android.py` (mid-range Android proxy: 4x CPU throttle + mobile viewport)
 - rotation controls
+
+## Notes
+- "Complete" here means the audit's requested workflow capability is implemented and verified in this studio's architecture. The Android benchmark is an in-repo throttled proxy, not a physical-device lab run.
