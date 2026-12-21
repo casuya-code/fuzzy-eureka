@@ -10,6 +10,7 @@ function vecPush(){
 }
 function vecDown(p){
   if(tool!=='vec')return false;if(pre())return true;
+  if(window.__pathDown&&window.__pathDown(p))return true;
   const list=vlist(cur.f,cur.l,true);
   for(let s=list.length-1;s>=0;s--){
     const pts=list[s].p||[];
@@ -21,6 +22,7 @@ function vecDown(p){
 }
 function vecMove(r){
   if(!drw)return false;
+  if(window.__pathMove&&window.__pathMove(r))return true;
   if(drw.vecPath){
     const q=drw.pts,a=q[q.length-1];
     if(Math.hypot(a[0]-r.x,a[1]-r.y)<3)return true;
@@ -34,6 +36,7 @@ function vecMove(r){
 }
 function vecUp(){
   if(!drw||!drw.vecPath&&!drw.vecNode)return false;
+  if(window.__pathUp&&window.__pathUp())return true;
   if(drw.vecPath&&drw.pts.length>1){
     const list=vlist(cur.f,cur.l,true);
     list.push({p:drw.pts,c:color,w:+size||6});
@@ -42,6 +45,7 @@ function vecUp(){
 }
 function vecBase(target,m,fr,i,ox,oy){
   const list=fr.v&&fr.v[i];if(!list||!list.length)return false;
+  if(window.__pathRender&&window.__pathRender(target,m,fr,i,ox,oy))return true;
   target.save();if(ox||oy)target.translate(ox,oy);
   list.forEach(s=>{
     const p=s.p||[];if(!p.length)return;
@@ -58,7 +62,7 @@ function vecDraw(c,fi){
   if(tool!=='vec'||playing)return;const list=vlist(fi,cur.l);if(!list.length)return;
   c.save();c.fillStyle='#ff3b6b';c.strokeStyle='#fff';c.lineWidth=1.5;
   list.forEach(s=>(s.p||[]).forEach(p=>{c.beginPath();c.arc(p[0],p[1],5,0,7);c.fill();c.stroke()}));
-  c.restore();
+  c.restore();if(window.__pathOverlay)window.__pathOverlay(c,fi);
 }
 window.__upgradeVecDown=vecDown;window.__upgradeVecMove=vecMove;window.__upgradeVecUp=vecUp;
 window.__upgradeVecBase=vecBase;window.__upgradeVecDrawLayer=vecDrawLayer;window.__upgradeVecDraw=vecDraw;
