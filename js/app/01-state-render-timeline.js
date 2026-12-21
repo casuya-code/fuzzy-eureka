@@ -175,10 +175,38 @@ if(!playing&&!busy&&directorCoach){
 }
 }
 function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x)}
-function buildTL(){camUI();const t=$('tl');t.innerHTML='';frames.forEach((f,i)=>{const d=document.createElement('div');d.className='fr'+(i==cur.f?' cur':'');const c=document.createElement('canvas');c.width=W>=H?112:Math.round(63*W/H);c.height=W>=H?Math.round(112*H/W):63;d.append(c,`${i+1}${f.h>1?' ×'+f.h:''}${CAM.some(k=>k.f==i)?' ◉':''}${FX.some(c=>c.f==i)?' ♪':''}`);d.onclick=()=>{if(playing)stop();cur.f=i;sync()};t.append(d);thumb(i)});
-$('info').textContent=`Frame ${cur.f+1}/${frames.length} · ${(frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12)).toFixed(1)}s`;
-const sc=$('scrub'); if(sc){ sc.max=frames.length; sc.value=cur.f+1; }
-const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()}
+/* Recomposing every timeline thumbnail inside a click handler was the main cause of slow
+   INP on projects with many frames. Paint them in small animation-frame batches instead. */
+let _thumbQ=new Set(),_thumbRaf=0,_tlVisible=-1,_tlSig='',_framesRef=null;
+function markThumb(i){_thumbQ.add(i);if(!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)}
+function markAllThumbs(){for(let i=0;i<frames.length;i++)_thumbQ.add(i);if(!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)}
+function flushThumbs(){
+  _thumbRaf=0;
+  const end=performance.now()+7;
+  while(_thumbQ.size){
+    const i=_thumbQ.values().next().value;_thumbQ.delete(i);
+    if(i>=0&&i<frames.length)thumb(i);
+    if(performance.now()>=end)break;
+  }
+  if(_thumbQ.size)_thumbRaf=requestAnimationFrame(flushThumbs);
+}
+function buildTL(){
+  camUI();
+  const t=$('tl');
+  const full=t.children.length!==frames.length||t.dataset.tw!==String(W)||t.dataset.th!==String(H)||frames!==_framesRef;
+  if(full){
+    t.innerHTML='';t.dataset.tw=String(W);t.dataset.th=String(H);_tlVisible=-1;_framesRef=frames;
+    const tw=W>=H?112:Math.round(63*W/H),th=W>=H?Math.round(112*H/W):63;
+    frames.forEach((f,i)=>{const d=document.createElement('div');d.className='fr';const c=document.createElement('canvas');c.width=tw;c.height=th;d.append(c,document.createTextNode(''));d.onclick=()=>{if(playing)stop();cur.f=i;sync()};t.append(d)});
+  }
+  const sig=frames.length+'|'+bg+'|'+LM.map(m=>[m.n,m.v,m.o,!!m.s,m.type,m.blend,m.blur,m.chroma,m.glow,m.glowC,JSON.stringify(m.rig||null)].join('~')).join(';');
+  if(full||sig!==_tlSig){markAllThumbs();_tlSig=sig}
+  frames.forEach((f,i)=>{const d=t.children[i];if(!d)return;const cls='fr'+(i==cur.f?' cur':'');if(d.className!==cls)d.className=cls;const label=`${i+1}${f.h>1?' ×'+f.h:''}${CAM.some(k=>k.f==i)?' ◉':''}${FX.some(c=>c.f==i)?' ♪':''}`;const n=d.lastChild;if(n&&n.nodeType===3&&n.nodeValue!==label)n.nodeValue=label});
+  $('info').textContent=`Frame ${cur.f+1}/${frames.length} · ${(frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12)).toFixed(1)}s`;
+  const sc=$('scrub');if(sc){sc.max=frames.length;sc.value=cur.f+1}
+  if(_tlVisible!==cur.f){const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});_tlVisible=cur.f}
+  if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()
+}
 function buildLY(){
   const L=$('lys');
   const active=document.activeElement;
