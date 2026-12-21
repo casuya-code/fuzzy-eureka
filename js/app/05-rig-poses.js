@@ -2,6 +2,21 @@
 const RJOINTS=['head','neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'];
 function drawRigHandles(c,pose){const j=stretchedJoints(pose);c.save();c.fillStyle='#4fb0ff';c.strokeStyle='#fff';c.lineWidth=1.5;for(const k of RJOINTS){c.beginPath();c.arc(j[k].x,j[k].y,5,0,Math.PI*2);c.fill();c.stroke();}c.restore();}
 function rigHit(pose,pt){const j=stretchedJoints(pose);let best=null,bd=999;for(const k of RJOINTS){const d=Math.hypot(j[k].x-pt.x,j[k].y-pt.y);if(d<bd){bd=d;best=k}}const rect=cv.getBoundingClientRect();const tol=Math.max(10,18*W/Math.max(1,rect.width));return bd<=tol?best:null}
+const RIG_SEGMENTS=[['head','neck'],['neck','spineCtrl'],['spineCtrl','hip'],['neck','lSh'],['lSh','lEl'],['lEl','lHa'],['neck','rSh'],['rSh','rEl'],['rEl','rHa'],['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo']];
+function rigFigureHit(pose,pt){
+  if(rigHit(pose,pt))return true;
+  const j=stretchedJoints(pose),rect=cv.getBoundingClientRect(),tol=Math.max(10,18*W/Math.max(1,rect.width));
+  for(const [a,b] of RIG_SEGMENTS){const A=j[a],B=j[b];if(!A||!B)continue;const dx=B.x-A.x,dy=B.y-A.y,l2=dx*dx+dy*dy||1;const t=Math.max(0,Math.min(1,((pt.x-A.x)*dx+(pt.y-A.y)*dy)/l2));if(Math.hypot(A.x+t*dx-pt.x,A.y+t*dy-pt.y)<=tol)return true}
+  return false;
+}
+function rigLayerHitAt(pt){
+  for(let i=LM.length-1;i>=0;i--){
+    if(!LM[i].v||!isRig(i))continue;
+    const pose=rigPoseFor(cur.f,i)||LM[i].rig;
+    if(pose&&rigFigureHit(pose,pt))return i;
+  }
+  return -1;
+}
 function solveIK(pose, which, target){
   // which: 'lHa'|'rHa'|'lFo'|'rFo'
   const map={lHa:['lSh','lEl','lHa'],rHa:['rSh','rEl','rHa'],lFo:['hip','lKn','lFo'],rFo:['hip','rKn','rFo']};
