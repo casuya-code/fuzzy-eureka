@@ -38,6 +38,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
   if(tool=='move'||tool=='rot'||tool=='scl'){
     const hit=layerHitAt(p);
     if(hit>=0 && hit!==cur.l){ cur.l=hit; buildLY(); render(); flash('Selected: '+(LM[cur.l]?.n||('Layer '+(cur.l+1)))); }
+    else if(hit<0){ const rsel=rigLayerHitAt(p); if(rsel>=0&&rsel!==cur.l){ cur.l=rsel; buildLY(); render(); flash('Selected: '+(LM[rsel]?.n||('Rig '+(rsel+1)))); } }
   }
   if(!LM[cur.l].v){flash('Layer is hidden');return}
   let coachResult=null;
