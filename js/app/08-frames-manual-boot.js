@@ -1,33 +1,82 @@
 $('hitF').onclick=()=>{
-  if(pre())return; const f=clone(frames[cur.f]); const arr=[f,f,f]; frames.splice(cur.f+1,0,...arr); hist=[]; go(cur.f+1); flash('Hit-freeze: 3 hold frames added');
+  if(pre())return; const f=clone(frames[cur.f]); const arr=[f,f,f]; frames.splice(cur.f+1,0,...arr); if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,3,cur.f); hist=[]; go(cur.f+1); flash('Hit-freeze: 3 hold frames added');
 };
 // Pre-load built-in UI stamps into props for quick use
 (async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
 
 /* frames */
 const go=(i)=>{if(i<0||i>=frames.length)return;cur.f=i;sync()};
-$('plh').onclick=async()=>{if(busy)return;if(playing)stop();if(FX.some(c=>c.b))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX);tick()};
+$('plh').onclick=async()=>{if(busy)return;if(playing)stop();if(FX.some(c=>c.b))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,FX);_playRaf=requestAnimationFrame(tick)};
 $('onT').onchange=e=>{ $('on').value = e.target.checked ? Math.max(1,+$('on').value||1) : 0; render(); };
 $('scrub').oninput=e=>{ if(playing)stop(); const i=Math.min(frames.length-1, Math.max(0, (+e.target.value||1)-1)); cur.f=i; sync(); };
-$('fa').onclick=()=>{frames.splice(cur.f+1,0,newFrame());hist=[];go(cur.f+1)};
-$('fd').onclick=()=>{const n=clone(frames[cur.f]);frames.splice(cur.f+1,0,n);hist=[];go(cur.f+1)};
-$('fx').onclick=()=>{if(frames.length<2)return;frames.splice(cur.f,1);hist=[];cur.f=Math.min(cur.f,frames.length-1);sync()};
-$('fl').onclick=()=>{const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];hist=[];go(i-1)};
-$('fr2').onclick=()=>{const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];hist=[];go(i+1)};
+$('fa').onclick=()=>{frames.splice(cur.f+1,0,newFrame());if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
+$('fd').onclick=()=>{const n=clone(frames[cur.f]);frames.splice(cur.f+1,0,n);if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1,cur.f);hist=[];go(cur.f+1)};
+$('fx').onclick=()=>{if(frames.length<2)return;frames.splice(cur.f,1);if(window.__timelineFramesDelete)window.__timelineFramesDelete(cur.f);hist=[];cur.f=Math.min(cur.f,frames.length-1);sync()};
+$('fl').onclick=()=>{const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i-1,i);hist=[];go(i-1)};
+$('fr2').onclick=()=>{const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i,i+1);hist=[];go(i+1)};
 $('h1').onclick=()=>{frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
 $('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=buildTL;
 $('bgc').oninput=e=>{bg=e.target.value;sync()};
 /* layers */
-$('la').onclick=()=>{LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
-$('lr').onclick=()=>{const nRig=LM.filter(m=>m.type==='rig').length;const r=defRig(1);const dx=nRig===0?0:(nRig%2===1?1:-1)*Math.ceil(nRig/2)*Math.min(W,H)*0.18;for(const k in r.j)r.j[k].x+=dx;const L={n:'Rig '+(nRig+1),v:1,o:1,type:'rig',rig:r,glow:0,glowC:'#7df9ff'};LM.splice(cur.l+1,0,L);frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(!f.rig)f.rig={};const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr;f.rig[cur.l+1]=rigCopy(r)});cur.l++;hist=[];sync();setTool('move');flash('Rig layer added ('+(nRig+1)+' total). Drag joints; use Move/Rotate/Scale for whole rig.')};
-$('ld').onclick=()=>{if(pre()||LM.length<2)return;const wasRig=isRig(cur.l),name=LM[cur.l]?.n||('Layer '+(cur.l+1)),L=cur.l;LM.splice(L,1);if(window.__upgradeRemap)window.__upgradeRemap(L,-1);frames.forEach(f=>{f.c.splice(L,1);if(f.rig){const nr={};for(const k in f.rig){const ki=+k;if(ki===L)continue;nr[ki>L?ki-1:ki]=f.rig[k]}f.rig=nr}});const nt={};for(const k in TK){const ki=+k;if(ki===L)continue;nt[ki>L?ki-1:ki]=TK[k]}TK=nt;cur.l=Math.max(0,Math.min(L,LM.length-1));hist=[];sync();flash((wasRig?'Rig':'Layer')+' deleted: '+name)};
-const swapL=d=>{const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;markAllThumbs();[LM[a],LM[b]]=[LM[b],LM[a]];if(window.__upgradeSwap)window.__upgradeSwap(a,b);frames.forEach(f=>{[f.c[a],f.c[b]]=[f.c[b],f.c[a]];if(f.rig){const ra=f.rig[a],rb=f.rig[b];if(ra===undefined)delete f.rig[b];else f.rig[b]=ra; if(rb===undefined)delete f.rig[a];else f.rig[a]=rb}});cur.l=b;hist=[];sync()};
+$('la').onclick=()=>{if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
+$('lr').onclick=()=>{const nRig=LM.filter(m=>m.type==='rig').length;const r=defRig(1);const dx=nRig===0?0:(nRig%2===1?1:-1)*Math.ceil(nRig/2)*Math.min(W,H)*0.18;for(const k in r.j)r.j[k].x+=dx;const L={n:'Rig '+(nRig+1),v:1,o:1,type:'rig',rig:r,glow:0,glowC:'#7df9ff'};if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);LM.splice(cur.l+1,0,L);frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(!f.rig)f.rig={};const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr;f.rig[cur.l+1]=rigCopy(r)});cur.l++;hist=[];sync();setTool('move');flash('Rig layer added ('+(nRig+1)+' total). Drag joints; use Move/Rotate/Scale for whole rig.')};
+$('ld').onclick=()=>{if(pre()||LM.length<2)return;const wasRig=isRig(cur.l),name=LM[cur.l]?.n||('Layer '+(cur.l+1)),L=cur.l;LM.splice(L,1);if(window.__timelineLayerRemap)window.__timelineLayerRemap(L,-1);if(window.__upgradeRemap)window.__upgradeRemap(L,-1);frames.forEach(f=>{f.c.splice(L,1);if(f.rig){const nr={};for(const k in f.rig){const ki=+k;if(ki===L)continue;nr[ki>L?ki-1:ki]=f.rig[k]}f.rig=nr}});const nt={};for(const k in TK){const ki=+k;if(ki===L)continue;nt[ki>L?ki-1:ki]=TK[k]}TK=nt;cur.l=Math.max(0,Math.min(L,LM.length-1));hist=[];sync();flash((wasRig?'Rig':'Layer')+' deleted: '+name)};
+const swapL=d=>{const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;markAllThumbs();[LM[a],LM[b]]=[LM[b],LM[a]];if(window.__timelineLayerSwap)window.__timelineLayerSwap(a,b);if(window.__upgradeSwap)window.__upgradeSwap(a,b);frames.forEach(f=>{[f.c[a],f.c[b]]=[f.c[b],f.c[a]];if(f.rig){const ra=f.rig[a],rb=f.rig[b];if(ra===undefined)delete f.rig[b];else f.rig[b]=ra; if(rb===undefined)delete f.rig[a];else f.rig[a]=rb}});cur.l=b;hist=[];sync()};
 $('lu').onclick=()=>swapL(1);$('lo').onclick=()=>swapL(-1);
 /* playback */
-function stop(){playing=false;clearTimeout(timer);adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();$('pl').textContent='Play';$('pl').classList.add('on');sync()}
-function tick(){if(!playing)return;const f=frames[cur.f];const rp=f&&f.rig&&f.rig[cur.l];const pp=rp&&rp.prop;if(pp&&pp.released){if(!pp.init){pp.pos=pp.pos||{x:0,y:0};pp.v=pp.v||{x:0,y:0};pp.rotSpin=pp.rotSpin||0;pp.t=pp.t||0;pp.init=true;}pp.t=(pp.t||0)+1; const mp=window.AvAMotionPaths; if(mp && pp.arc){ const tt=Math.min(1, pp.t/24); const arc=mp.parabolicArc(tt, pp.arc.x0, pp.arc.y0, pp.arc.x1, pp.arc.y1, pp.arc.h); pp.pos.x=arc.x; pp.pos.y=arc.y; pp.rotSpin=(pp.rotSpin||0)+(pp.spin||0); } else { pp.pos.x+=(pp.v.x||0); pp.pos.y+=(pp.v.y||0); pp.v.y+=(pp.gravity||0.6); pp.rotSpin+=(pp.spin||0)*Math.PI/180; } }camDraw(cx,f,bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES);if(directorCoach)directorCoach.renderGuideOverlay(cx);document.querySelectorAll('.fr').forEach((d,i)=>d.classList.toggle('cur',i==cur.f));
-timer=setTimeout(()=>{if(cur.f>=HI()){if(!$('lp').checked)return stop();cur.f=LO();playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX)}else cur.f++;tick()},f.h*1000/(+$('fps').value||12))}
-$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';if(cur.f<LO()||cur.f>HI())cur.f=LO();playAud(tOf(cur.f));playFx(tOf(cur.f),frames,+$('fps').value||12,FX);tick()};
+let _playRaf=0,_playStartPerf=0,_playStartSec=0,_playLastFrame=-1;
+function _playRange(){ const a=LO(), b=HI(); return {a:Math.max(0,Math.min(a,b)), b:Math.max(a,b)}; }
+function _frameAtPlayTime(sec){
+  const r=_playRange(), fps=+$('fps').value||12;
+  if(window.AvaTimeline && window.AvaTimeline.frameAtTime) return window.AvaTimeline.frameAtTime(frames, sec, fps, r.a, r.b);
+  // fallback: hold-stepped
+  let t=0; for(let i=r.a;i<=r.b;i++){ const d=Math.max(1,+(frames[i]?.h||1))/fps; if(sec < t+d || i===r.b){ const local=Math.max(0,sec-t); return {index:i,tFloat:i+Math.min(.999999,local/d),duration:0,atEnd:i===r.b&&sec>=t+d}; } t+=d; }
+  return {index:r.b,tFloat:r.b+.999999,duration:t,atEnd:true};
+}
+function _timeOfFrame(i, fromStart){
+  const r=_playRange(), fps=+$('fps').value||12;
+  const start = fromStart ? 0 : r.a;
+  if(window.AvaTimeline && window.AvaTimeline.timeOfFrame) return window.AvaTimeline.timeOfFrame(frames,i,fps,start);
+  if(fromStart && typeof tOf==='function') return tOf(i);
+  // fallback relative to range start
+  let t=0; for(let k=r.a;k<i&&k<frames.length;k++) t+=Math.max(1,+(frames[k]?.h||1))/fps; return t;
+}
+function _absTimeOfFrame(i){ return _timeOfFrame(i,true); }
+function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();$('pl').textContent='Play';$('pl').classList.add('on');sync()}
+function _stepRigPropForFrame(fi){
+  const f=frames[fi]; if(!f) return;
+  const rp=f&&f.rig&&f.rig[cur.l]; const pp=rp&&rp.prop;
+  if(pp&&pp.released){if(!pp.init){pp.pos=pp.pos||{x:0,y:0};pp.v=pp.v||{x:0,y:0};pp.rotSpin=pp.rotSpin||0;pp.t=pp.t||0;pp.init=true;}pp.t=(pp.t||0)+1; const mp=window.AvAMotionPaths; if(mp && pp.arc){ const tt=Math.min(1, pp.t/24); const arc=mp.parabolicArc(tt, pp.arc.x0, pp.arc.y0, pp.arc.x1, pp.arc.y1, pp.arc.h); pp.pos.x=arc.x; pp.pos.y=arc.y; pp.rotSpin=(pp.rotSpin||0)+(pp.spin||0); } else { pp.pos.x+=(pp.v.x||0); pp.pos.y+=(pp.v.y||0); pp.v.y+=(pp.gravity||0.6); pp.rotSpin+=(pp.spin||0)*Math.PI/180; } }
+}
+function tick(ts){
+  if(!playing)return;
+  const fps=+$('fps').value||12;
+  const r=_playRange();
+  if(_playStartPerf==null) _playStartPerf=ts||performance.now();
+  const now = (typeof ts==='number'?ts:performance.now());
+  let sec = _playStartSec + Math.max(0,(now-_playStartPerf)/1000);
+  let s=_frameAtPlayTime(sec);
+  if(s.atEnd && sec >= (s.duration||0) - 0.0005){
+    if(!$('lp').checked) { cur.f=r.b; sync(); return stop(); }
+    // loop: restart at range start
+    const dur = s.duration || (window.AvaTimeline&&window.AvaTimeline.rangeDuration?window.AvaTimeline.rangeDuration(frames,fps,r.a,r.b):0);
+    if(dur>0) sec = sec % dur;
+    _playStartPerf = now; _playStartSec = sec;
+    playAud(_absTimeOfFrame(r.a)); playFx(_absTimeOfFrame(r.a),frames,fps,FX);
+    _playLastFrame = -1;
+    s=_frameAtPlayTime(sec);
+  }
+  const fi = Math.max(0, Math.min(frames.length-1, s.index|0));
+  if(fi!==_playLastFrame){ _stepRigPropForFrame(fi); _playLastFrame=fi; }
+  cur.f = fi;
+  const f=frames[fi];
+  camDraw(cx,f,bg,camAt(s.tFloat),CAPS,s.tFloat,SC[si].flashes||FLASHES);
+  if(directorCoach)directorCoach.renderGuideOverlay(cx);
+  document.querySelectorAll('.fr').forEach((d,i)=>d.classList.toggle('cur',i==cur.f));
+  if(window.__timelineOnPlaybackTick)window.__timelineOnPlaybackTick();
+  _playRaf=requestAnimationFrame(tick);
+}
+$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,FX);_playRaf=requestAnimationFrame(tick)};
 /* export */
 const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.style.display='none';mb.innerHTML=''}};
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
@@ -35,10 +84,10 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-03-13.12';
+const USER_MANUAL_VERSION='2026-12-21.17';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
-    ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release ? the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
+    ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
     ['If cut picks extra background','Undo (Ctrl/Cmd+Z), then try a tighter lasso, or manually erase/fix on the new/original layer. For clean animation, draw moving objects on separate layers from the start.'],
     ['Animate without moving the whole drawing','Do not animate the shared layer. Select only the object\'s layer (or rig layer) before applying Move/Tween/Motion Path/Transform keyframes.'],
   ]},
@@ -48,6 +97,14 @@ const USER_MANUAL_SECTIONS=[
     ['3) Animate frame by frame','Use "New frame" or "Duplicate", turn Onion on, move to next frame, and draw changes. Press Play/Space to preview.'],
     ['4) Add motion/polish','Use Camera keys, Layer Transform/Tween, Motion path, Smear/Trail/Hit-freeze, VFX, captions, and audio.'],
     ['5) Export / save','Save project (.flipbook.json) often. Export with "Frame PNG", "Spritesheet", "PNG Seq", "Export clip", or "Export film". Use Alpha for transparent PNG exports.']
+  ]},
+  {t:'Timeline workflow (keys, spans, playback, export)',items:[
+    ['Three ways to animate','1) Frame by frame: New/Duplicate frame + Onion skin. 2) Timeline interpolation: set transform keys on a raster layer, then add a Motion/Classic/Shape span between them. 3) Rig pose keys: key the rig at two frames and interpolate the poses.'],
+    ['Set a motion span in three steps','Select the raster layer; at the first frame press Set key; at the last frame change Move/Rotate/Scale and press Set key again; then set From/To, Type = Motion, pick Ease and press Add span. Scrub or play between the keys to see the interpolated motion.'],
+    ['Hold vs auto interpolation','Auto spans interpolates between adjacent keys. Hold only keeps each key static until the next key. An explicit span interpolates only inside its From/To range and holds outside it, so a long hold frame no longer freezes your tween.'],
+    ['Camera keys','Set a camera key at the start and end of a shot, choose Camera easing, then scrub. Camera is sampled at fractional frames during playback and export, so pans and zooms stay smooth.'],
+    ['Continuous playback','Play uses a real-time clock: thumbnails still show the current hold frame, but layer motion, camera, and effects are sampled between frames. Hold + / Hold - changes timing without breaking interpolation.'],
+    ['Export parity','Clip, film, and fast MP4 exports render at scene FPS with the same time sampling used by playback. Total duration, hold frames, and audio sync are preserved, so what you preview is what you export.']
   ]},
   {t:'Workspace layout (where things are)',items:[
     ['Top bar','Project/file actions, scene controls, export buttons, canvas size, theme, panel toggle, manual, and AI. On small screens it scrolls horizontally.'],
@@ -105,26 +162,30 @@ const USER_MANUAL_SECTIONS=[
     ['Beam length','Controls beam tool length setting.']
   ]},
   {t:'Timeline and playback controls',items:[
-    ['Play / Stop','Plays animation preview. During playback, button becomes Stop. Space key also toggles play/stop (when not typing in an input).'],
-    ['Play from here','Starts playback from current frame instead of range start.'],
+    ['Play / Stop','Plays animation preview using a continuous clock. Timeline spans/interpolation are sampled at fractional frame positions, so motion is smooth even on long holds. During playback, button becomes Stop. Space key also toggles play/stop (when not typing in an input).'],
+    ['Play from here','Starts playback from the current frame instead of the range start; audio starts at that frame\'s absolute time.'],
     ['Onion checkbox (timeline bar)','Quick on/off for onion skin. If turned on and onion frames were 0, it switches to 1.'],
     ['Scrub slider','Drag to jump quickly between frames.'],
+    ['Frame picker','Type a frame number and press Enter to jump straight to that frame. The total frame count is shown next to it.'],
     ['Prev / Next frame buttons','Move one frame backward/forward. Keyboard: Left/Right arrows.'],
     ['FPS input','Playback speed in frames per second. Higher = faster playback.'],
     ['12 FPS / 24 FPS','Quick FPS presets.'],
+    ['Auto-key','When on, Move/Rotate/Scale drags and the toolbar Spin buttons create or update a transform keyframe on the active raster layer at the current frame instead of only changing that frame. Transform and camera edits are undoable with Ctrl/Cmd+Z.'],
+    ['Layer timeline row','Controls the active layer timeline. Set key adds/updates a full transform key at the current frame; Delete key removes it. From/To, Type (Motion / Classic / Shape), Ease and Add span create an interpolation span and automatically add endpoint keys if missing. Remove span deletes explicit span(s) covering the current frame. Auto spans lets adjacent keys interpolate automatically; Hold only keeps keys static with no interpolation; Clear track removes all timeline keys and spans on the active layer. Rig layers use pose keyframes instead.'],
+    ['Frame marker strip','On each frame thumbnail: colored span bar (blue Motion, purple Classic, green Shape), orange diamond for an active-layer key, red dot for a camera key, and small blue square for legacy Layer Transform Keyframes.'],
     ['Loop checkbox','When enabled, playback loops back to range start.'],
-    ['New frame','Inserts a blank frame after current frame.'],
-    ['Duplicate','Duplicates current frame (including drawing/layer content and rig data) after current frame.'],
-    ['Delete frame','Deletes current frame (keeps at least one frame).'],
+    ['New frame','Inserts a blank frame after current frame. Layer timeline keys/spans, camera keys and legacy layer keys at later frames shift forward so animation stays attached to its frames.'],
+    ['Duplicate','Duplicates current frame (including drawing/layer content and rig data) after current frame. Timeline and camera keys at the duplicated frame are copied to the new frame; later keys shift forward.'],
+    ['Delete frame','Deletes current frame (keeps at least one frame). Timeline and camera keys on the deleted frame are removed; later keys shift back.'],
     ['Copy / Paste','Copy current frame to clipboard buffer, then paste as new frame after current frame. Frame paste requires same layer count.'],
     ['Dialogue / Music / Fx track','Import audio files for dialogue, music, and persistent FX track.'],
     ['+ Effect here','Adds a sound-effect clip starting at current frame (can add multiple).'],
     ['- Effect','Removes effect clips that start at current frame.'],
     ['Fx vol / Music vol','Volume sliders for FX and music tracks.'],
     ['From / To','Frame range used by playback-from-range logic and exports (clip/spritesheet/PNG seq/film uses scene ranges as applicable). Leave To empty to use end.'],
-    ['Move <- / Move -> (frame reorder)','Moves current frame earlier/later in timeline.'],
+    ['Move <- / Move -> (frame reorder)','Moves current frame earlier/later in timeline, swapping layer timeline keys, camera keys and legacy layer keys between the two frames.'],
     ['Hold + / Hold -','Changes how long current frame is held (frame exposure). Shown as xN on thumbnail.'],
-    ['Frame thumbnails','Click to select frame. Shows hold count, camera-key marker, and FX marker when present.']
+    ['Frame thumbnails','Click to select frame. Shows hold count, camera-key marker, FX marker, and the layer timeline marker strip when keys/spans are present.']
   ]},
   {t:'Right panel: layers, onion skin, reference, captions',items:[
     ['Layers list','Each row selects a layer. Circle button toggles visibility. The text field is the layer name (click it and type to rename). H/R button toggles hold/static for raster layers (R is shown for rig layers). Slider controls opacity.'],
@@ -152,8 +213,8 @@ const USER_MANUAL_SECTIONS=[
     ['Layer Transform Keyframes (Set/Remove/Clear All)','Stores transform keyframes for a layer so motion can be interpolated. "Frames" and easing affect generated interpolation.'],
     ['Motion path dropdown','Choose AvA motion path preset (arc, bounce, dash, settle, whip, ricochet, orbit, figure8, jitter).'],
     ['Motion path Frames','Number of frames used when applying a motion path.'],
-    ['Apply Path','Applies selected motion path to active raster layer (creates motion over frames). Best after positioning the layer/object for the move.'],
-    ['Tween active layer','Generates in-between frames by changing Move X/Y, Rotate, Scale over N frames with easing. Good for simple raster motion.']
+    ['Apply Path','Applies selected motion path to active raster layer (creates a timeline motion span with keys). Best after positioning the layer/object for the move.'],
+    ['Tween active layer','Creates an eased timeline motion span (Move X/Y, Rotate, Scale) over N frames for the active raster layer; rig layers get pose keys. Good for simple motion.']
   ]},
   {t:'Right panel: rigging, poses, and VFX',items:[
     ['Stickman Rig note','Rig tools work on a Rig layer. Select rig layer first. Drag joints directly on canvas. Hand/foot drags use IK. Double-click a joint to pin pivot.'],
@@ -201,7 +262,7 @@ const USER_MANUAL_SECTIONS=[
     ['Frame PNG','Single frame image export. Good for thumbnails or quick sharing.'],
     ['Spritesheet','One image containing a frame range in a grid. Good for game engines/pipelines.'],
     ['PNG Seq (ZIP)','One PNG per frame in a ZIP. Good for external video editors/compositors.'],
-    ['Export clip / Export film','Video export. Clip = current scene range. Film = all scenes in sequence. Audio support depends on browser/export path.'],
+    ['Export clip / Export film','Video export. Clip = current scene range. Film = all scenes in sequence. Video frames are sampled continuously at scene FPS (fractional timeline interpolation included), with total duration and audio timing preserved. Audio support depends on browser/export path.'],
     ['Alpha exports','Use Alpha checkbox for transparent PNG/Spritesheet/PNG Seq. Video export does not use the same transparent-alpha workflow.']
   ]},
   {t:'Keyboard shortcuts and tips',items:[
@@ -223,63 +284,63 @@ const USER_MANUAL_SECTIONS=[
     ['Video export fails','Browser codec support varies. Try another browser, shorter range, or use PNG Seq/Spritesheet.'],
     ['No sound in export/playback','Make sure audio files are imported and browser allows playback. Some exports depend on supported recorder/encoder paths.'],
     ['Saved project missing some media','Use Save project for full project JSON; also keep original imported media files when possible.'],
-    ['Manual is master reference (IMPORTANT)','Whenever any UI/feature changes, update `USER_MANUAL_SECTIONS` in `js/app-core.js` (and bump `USER_MANUAL_VERSION`) in the same change. Keep `index.html` and `Flipbook Studio.html` synced.'],
+    ['Manual is master reference (IMPORTANT)','Whenever any UI/feature changes, update `USER_MANUAL_SECTIONS` in `js/app/08-frames-manual-boot.js` (and bump `USER_MANUAL_VERSION`) in the same change. Keep `index.html` and `Flipbook Studio.html` synced.'],
     ['Current limits','No full vector bezier/path editor, no full bone/mesh IK rig, no 3D/parallax camera, no node compositor, no arbitrary AI image generation, and shape tween/physics are basic.']
   ]}
 ];
 function openManual(){
   const wrap=document.createElement('div');
-  wrap.style.maxWidth='min(1040px,94vw)';
-  wrap.style.maxHeight='80vh';
-  wrap.style.overflow='auto';
-  wrap.style.padding='6px 2px 2px';
-  wrap.style.lineHeight='1.45';
-  wrap.style.color='var(--tx)';
+  wrap.className='manual-wrap';
 
   const h=document.createElement('div');
-  h.innerHTML='<h2 style="margin:0 0 6px 0;font-size:22px">Flipbook Studio User Manual</h2>'
-    + '<div style="color:var(--mu);font-size:12px;margin-bottom:8px">Master manual for this app. If a feature/UI changes, this manual must be updated in the same change. Version: <b>' + USER_MANUAL_VERSION + '</b></div>';
+  h.className='manual-head';
+  h.innerHTML='<div class="manual-kicker">Flipbook Studio &middot; Reference</div>'
+    + '<h2 class="manual-title">User Manual</h2>'
+    + '<div class="manual-sub">Master reference for tools, timeline, motion, audio, and export. Version <b>' + USER_MANUAL_VERSION + '</b></div>';
   wrap.appendChild(h);
 
   const tools=document.createElement('div');
-  tools.style.display='flex';
-  tools.style.gap='8px';
-  tools.style.flexWrap='wrap';
-  tools.style.alignItems='center';
-  tools.style.margin='0 0 10px 0';
-  tools.style.position='sticky';
-  tools.style.top='0';
-  tools.style.background='var(--panel)';
-  tools.style.padding='6px 0';
-  tools.style.zIndex='2';
+  tools.className='manual-tools';
   const search=document.createElement('input');
   search.type='search';
-  search.placeholder='Search manual (tool, export, rig, alpha, camera...)';
-  search.style.flex='1 1 260px';
-  search.style.minWidth='180px';
-  search.style.padding='8px 10px';
-  search.style.border='1px solid var(--line)';
-  search.style.borderRadius='8px';
-  search.style.background='var(--panel2)';
-  search.style.color='var(--tx)';
-  const count=document.createElement('div');
-  count.style.fontSize='12px';
-  count.style.color='var(--mu)';
-  tools.append(search,count);
+  search.className='manual-search';
+  search.placeholder='Search the manual (timeline, tween, camera, export, rig, alpha...)';
+  const count=document.createElement('span');
+  count.className='manual-count';
+  const clear=document.createElement('button');
+  clear.className='manual-clear';
+  clear.type='button';
+  clear.textContent='Clear';
+  clear.onclick=()=>{search.value='';render('');try{search.focus()}catch(e){}};
+  tools.append(search,count,clear);
   wrap.appendChild(tools);
 
-  const nav=document.createElement('div');
-  nav.style.display='flex';
-  nav.style.flexWrap='wrap';
-  nav.style.gap='6px';
-  nav.style.margin='0 0 10px 0';
+  const nav=document.createElement('nav');
+  nav.className='manual-nav';
+  nav.setAttribute('aria-label','Manual sections');
   wrap.appendChild(nav);
 
   const content=document.createElement('div');
+  content.className='manual-content';
   wrap.appendChild(content);
 
+  function highlight(el,text,q){
+    if(!q){el.textContent=text;return}
+    const lower=text.toLowerCase(),needle=q.toLowerCase();
+    let i=0,at;
+    while((at=lower.indexOf(needle,i))>=0){
+      if(at>i)el.appendChild(document.createTextNode(text.slice(i,at)));
+      const m=document.createElement('mark');
+      m.className='manual-hit';
+      m.textContent=text.slice(at,at+needle.length);
+      el.appendChild(m);
+      i=at+needle.length;
+    }
+    if(i<text.length)el.appendChild(document.createTextNode(text.slice(i)));
+  }
   function render(filter=''){
-    const q=(filter||'').trim().toLowerCase();
+    const raw=(filter||'').trim();
+    const q=raw.toLowerCase();
     content.innerHTML=''; nav.innerHTML='';
     let total=0;
     USER_MANUAL_SECTIONS.forEach((sec,si)=>{
@@ -287,61 +348,45 @@ function openManual(){
       if(!items.length) return;
       total += items.length;
       const chip=document.createElement('button');
+      chip.type='button';
+      chip.className='manual-chip';
       chip.textContent=sec.t;
-      chip.style.fontSize='11px';
-      chip.style.padding='4px 8px';
+      chip.title='Jump to '+sec.t;
       chip.onclick=()=>{ const el=content.querySelector('[data-sec="'+si+'"]'); if(el) el.scrollIntoView({behavior:'smooth',block:'start'}); };
       nav.appendChild(chip);
 
       const s=document.createElement('section');
+      s.className='manual-section';
       s.dataset.sec=String(si);
-      s.style.margin='0 0 12px 0';
-      s.style.padding='12px';
-      s.style.border='1px solid var(--line)';
-      s.style.borderRadius='10px';
-      s.style.background='var(--panel2)';
       const sh=document.createElement('h3');
-      sh.textContent=sec.t;
-      sh.style.margin='0 0 10px 0';
-      sh.style.fontSize='16px';
+      highlight(sh,sec.t,q);
       s.appendChild(sh);
 
       const list=document.createElement('div');
-      list.style.display='grid';
-      list.style.gap='8px';
+      list.className='manual-items';
       items.forEach(([name,desc])=>{
-        const row=document.createElement('div');
-        row.style.padding='8px 10px';
-        row.style.border='1px solid var(--line)';
-        row.style.borderRadius='8px';
-        row.style.background='rgba(127,127,127,.04)';
-        const n=document.createElement('div');
-        n.style.fontWeight='700';
-        n.style.marginBottom='2px';
-        n.textContent=name;
-        const d=document.createElement('div');
-        d.style.color='var(--mu)';
-        d.style.fontSize='12px';
-        d.style.whiteSpace='pre-wrap';
-        d.textContent=desc;
-        row.appendChild(n); row.appendChild(d); list.appendChild(row);
+        const row=document.createElement('article');
+        row.className='manual-item';
+        const n=document.createElement('b');
+        highlight(n,name,q);
+        const d=document.createElement('span');
+        highlight(d,desc,q);
+        row.append(n,d); list.appendChild(row);
       });
       s.appendChild(list); content.appendChild(s);
     });
-    count.textContent = total + ' item' + (total===1?'':'s') + (q ? ' matching "'+filter+'"' : ' total');
+    count.textContent=total+' item'+(total===1?'':'s')+(q?' matching "'+raw+'"':' total');
+    clear.hidden=!q;
     if(!total){
       const empty=document.createElement('div');
-      empty.style.padding='16px';
-      empty.style.border='1px dashed var(--line)';
-      empty.style.borderRadius='8px';
-      empty.style.color='var(--mu)';
-      empty.textContent='No manual items matched your search. Try: export, alpha, rig, camera, tween, onion, audio, director, save.';
+      empty.className='manual-empty';
+      empty.innerHTML='<b>No matches</b><span>Try timeline, tween, camera, export, alpha, rig, onion, audio, or save.</span>';
       content.appendChild(empty);
     }
   }
   search.addEventListener('input',()=>render(search.value));
   render('');
-  show(wrap,'Master manual: search, browse sections, then close by clicking outside the popup.',null);
+  show(wrap,'Master manual: search, jump to a section, then close by clicking outside the popup.',null);
   setTimeout(()=>{ try{ search.focus(); }catch(e){} }, 50);
 }
 
@@ -422,7 +467,19 @@ await ensureAudioReady(SC[si]);
 const c=mk(),x=c.getContext('2d'),fps=+$('fps').value||12,m=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
 const vs=c.captureStream(fps);let dst;if(hasAud()){await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t))}const rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6}),ch=[];rec.ondataavailable=e=>ch.push(e.data);
 const done=new Promise(r=>rec.onstop=r);rec.start();if(dst){playAud(tOf(LO()));playFx(tOf(LO()),frames,fps,FX)}
-for(const f of frames.slice(LO(),HI()+1)){camDraw(x,f,bg,camAt(frames.indexOf(f)),CAPS,frames.indexOf(f),SC[si].flashes||FLASHES);await new Promise(r=>setTimeout(r,f.h*1000/fps))}
+const a=LO(),b=HI();
+const dur=(window.AvaTimeline&&window.AvaTimeline.rangeDuration)?window.AvaTimeline.rangeDuration(frames,fps,a,b):frames.slice(a,b+1).reduce((n,f)=>n+Math.max(1,+f.h||1)/fps,0);
+const totalSteps=Math.max(1,Math.ceil(dur*fps));
+const t0=performance.now();
+for(let step=0;step<=totalSteps;step++){
+  const sec=Math.min(dur, step/fps);
+  const smp=(window.AvaTimeline&&window.AvaTimeline.frameAtTime)?window.AvaTimeline.frameAtTime(frames,sec,fps,a,b):{index:Math.min(b,a+Math.floor(sec*fps)),tFloat:Math.min(b,a+sec*fps)};
+  const fi=Math.max(a,Math.min(b,smp.index|0));
+  const f=frames[fi];
+  camDraw(x,f,bg,camAt(smp.tFloat),CAPS,smp.tFloat,SC[si].flashes||FLASHES);
+  const target=t0+sec*1000; const wait=target-performance.now();
+  if(wait>0) await new Promise(r=>setTimeout(r,wait)); else if(step%3===0) await new Promise(r=>setTimeout(r,0));
+}
 rec.stop();adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();if(dst){G1.disconnect(dst);G2.disconnect(dst);G3.disconnect(dst)}await done;const v=document.createElement('video');v.src=URL.createObjectURL(new Blob(ch,{type:rec.mimeType||'video/webm'}));v.controls=true;v.loop=true;v.autoplay=true;v.muted=true;
 show(v,'Clip recorded at '+fps+' FPS.',{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'clip'})}catch(e){console.error(e);flash('Clip export failed: '+((e&&e.message)||e))}finally{busy=false;$('exw').disabled=false}};
 $('th').onclick=()=>{const r=document.documentElement,d=r.dataset.theme?r.dataset.theme=='dark':!matchMedia('(prefers-color-scheme:light)').matches;r.dataset.theme=d?'light':'dark'};
@@ -447,8 +504,16 @@ function applySpin(){
     setRigPose(cur.f,cur.l,pose);LM[cur.l].rig=rigCopy(pose);
   }else{
     const c=frames[cur.f]&&frames[cur.f].c[cur.l];if(!c)return;
-    hist.push({f:cur.f,l:cur.l,t:c._t?[...c._t]:null});if(hist.length>30)hist.shift();redo=[];
-    setM(c,mul(D,c._t||[1,0,0,1,0,0]));
+    if((window.__autoKeyOn&&window.__autoKeyOn()||(window.__layerHasTimeline&&window.__layerHasTimeline(cur.l)))&&!LM[cur.l].s&&window.__currentLayerMatrix){
+      const before=window.__captureTimeline();
+      const M0=window.__currentLayerMatrix(cur.l,cur.f);
+      window.__setLayerMatrixKey(cur.f,cur.l,mul(D,M0));
+      if(window.__commitTimelineScene)window.__commitTimelineScene();
+      window.__pushTimelineHistory(before,window.__captureTimeline(),'Spin');
+    }else{
+      hist.push({f:cur.f,l:cur.l,t:c._t?[...c._t]:null});if(hist.length>30)hist.shift();redo=[];
+      setM(c,mul(D,c._t||[1,0,0,1,0,0]));
+    }
   }
   sync();
   const z=+$('trot').value||0,x=+$('trotx').value||0,y=+$('troty').value||0;
@@ -468,7 +533,7 @@ if(k==' '){e.preventDefault();$('pl').click()}else if(k=='arrowleft')go(cur.f-1)
 function fitWrap(){const st=$('stage'),cs=getComputedStyle(st),aw=Math.max(50,st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)),ah=Math.max(50,st.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom));let w=aw,h=aw*H/W;if(h>ah){h=ah;w=ah*W/H}const wr=$('wrap');wr.style.aspectRatio=W+'/'+H;wr.style.width=Math.max(50,Math.floor(w))+'px';wr.style.height=Math.max(50,Math.floor(h))+'px'}
 function setSize(w,h){if(typeof resetHitWarm==='function')resetHitWarm();W=w;H=h;cv.width=w;cv.height=h;T.width=w;T.height=h;pivot={x:w/2,y:h/2};const K=Math.min(w,h)/540;size=Math.max(1,Math.round(6*K));const _sz=$('sz'),_szv=$('szv'); if(_sz) _sz.value=size; if(_szv) _szv.textContent=size;const v=w+'x'+h,o=$('cs');if(o&&!([...o.options].some(q=>q.value==v))){const q=document.createElement('option');q.value=v;q.textContent=w+' x '+h;o.append(q)}if(o)o.value=v;const csi=$('csi'); if(csi) csi.textContent='Canvas '+w+'x'+h;fitWrap()}
 new ResizeObserver(fitWrap).observe($('stage'));addEventListener('resize',fitWrap);
-{const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];sel=null;$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()}}
+{const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];sel=null;$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()}}
 setSize(W,H);
 window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
 

@@ -1,11 +1,11 @@
 $('mpApply').onclick=()=>{ if(pre())return; const mp=window.AvAMotionPaths; if(!mp){ flash('Motion path engine not loaded'); return; }
-  const L=cur.l; if(L<0||!LM[L]) return; if(LM[L].s){ $('info').textContent='Turn off Hold (H) on this layer to apply a motion path'; return; }
+  const L=cur.l; if(L<0||!LM[L]) return; if(LM[cur.l].s){ $('info').textContent='Turn off Hold (H) on this layer to apply a motion path'; return; }
   if(isRig(L)){ $('info').textContent='Motion Path applies to raster/image layers. Use rig presets for rig layers.'; return; }
+  const s=SC[si]; if(!s||!window.AvaTimeline){ flash('Timeline engine unavailable'); return; }
   const n=Math.min(60,Math.max(2,+$('mpFrames').value||16));
   const kind=$('mpPath').value||'arc';
   const src=frames[cur.f]; if(!src) return;
   const baseT = (src.c[L] && src.c[L]._t) ? [...src.c[L]._t] : [1,0,0,1,0,0];
-  const out=[];
   const getPt=(t)=>{
     if(kind==='arc') return mp.parabolicArc(t, 0,0, 120,0, 140);
     if(kind==='bounce') return mp.dampedBounce(t, 0,-120, 0,0, 3, 3.2);
@@ -18,15 +18,25 @@ $('mpApply').onclick=()=>{ if(pre())return; const mp=window.AvAMotionPaths; if(!
     if(kind==='jitter') return mp.jitterVibration(t, 0,0, 40,0, 14, 45);
     return mp.parabolicArc(t,0,0,120,0,120);
   };
-  for(let i=1;i<=n;i++){
+  const startF=cur.f;
+  const before=window.__captureTimeline ? window.__captureTimeline() : null;
+  // Add frame slots (plain duplicates) so playback/export have frames to traverse.
+  const out=[]; for(let i=1;i<=n;i++){ const f=clone(src); f.h=1; if(f.c[L]&&f.c[L]._t) delete f.c[L]._t; out.push(f); }
+  frames.splice(startF+1,0,...out);
+  if(window.__timelineFramesInsert) window.__timelineFramesInsert(startF+1,n);
+  if(!s.layerTimeline||typeof s.layerTimeline!=='object') s.layerTimeline={};
+  // Remove baked transform on the source canvas; timeline owns the motion now.
+  if(src.c[L]&&src.c[L]._t) delete src.c[L]._t;
+  for(let i=0;i<=n;i++){
     const t=i/n; const pt=getPt(t);
-    const f=clone(src); f.h=1;
-    const M=[...baseT]; M[4]=(baseT[4]||0) + (pt.x||0); M[5]=(baseT[5]||0) + (pt.y||0);
-    setM(f.c[L], M);
-    out.push(f);
+    const M=[...baseT]; M[4]=(baseT[4]||0)+(pt.x||0); M[5]=(baseT[5]||0)+(pt.y||0);
+    window.AvaTimeline.setLayerTransformKey(s,L,startF+i,M,'linear');
+    if(i>0) window.AvaTimeline.setLayerSpan(s,L,startF+i-1,startF+i,{kind:'motion',ease:'linear'});
   }
-  frames.splice(cur.f+1,0,...out); hist=[]; go(cur.f+1); save();
-  flash(`Applied ${kind} motion path to layer ${L+1} (${n} frames).`);
+  if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Apply motion path');
+  else if(window.__commitTimelineScene) window.__commitTimelineScene();
+  hist=[]; go(startF+n); sync(); save();
+  flash(`Applied ${kind} motion path to layer ${L+1} (${n} frames, timeline span).`);
 };
 const cloneC=c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m};
 function toggleHold(i){if(playing)stop();const m=LM[i];if(m.s){frames.forEach(f=>{delete f.c[i]._t;const x=f.c[i].getContext('2d');x.clearRect(0,0,W,H);x.drawImage(m.sc,0,0)});m.s=false;m.sc=null}else{bake(cur.f,i);m.sc=cloneC(frames[cur.f].c[i]);m.s=true}hist=[];redo=[];sync()}
@@ -50,11 +60,12 @@ const cutFrames=frames.map(f=>{
   sx.save();sx.globalCompositeOperation='destination-out';sx.fillStyle='#000';sx.fill(path);sx.restore();
   return nc;
 });
+if(window.__timelineLayerRemap)window.__timelineLayerRemap(L+1,1);
 LM.splice(L+1,0,{n:'Cut '+LM.filter(m=>m.n.startsWith('Cut ')).length+1,v:1,o:1,blend:'source-over',blur:0,chroma:0});
 frames.forEach((f,i)=>f.c.splice(L+1,0,cutFrames[i]));
 cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync();
 flash('Lasso cut to new layer. Select/move/rotate this layer independently.');}
-$('lm').onclick=()=>{if(pre()||cur.l<1||LM[cur.l].s||LM[cur.l-1].s||isRig(cur.l)||isRig(cur.l-1))return;const L=cur.l,o=LM[L].o,vis=LM[L].v;frames.forEach((f,fi)=>{if(vis){bake(fi,L-1);const x=f.c[L-1].getContext('2d'),u=f.c[L],t=u._t;x.globalAlpha=o;if(t){x.save();x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(u,0,0);x.restore()}else x.drawImage(u,0,0);x.globalAlpha=1}f.c.splice(L,1)});LM.splice(L,1);cur.l=L-1;hist=[];sync()};
+$('lm').onclick=()=>{if(pre()||cur.l<1||LM[cur.l].s||LM[cur.l-1].s||isRig(cur.l)||isRig(cur.l-1))return;const L=cur.l,o=LM[L].o,vis=LM[L].v;frames.forEach((f,fi)=>{if(vis){bake(fi,L-1);const x=f.c[L-1].getContext('2d'),u=f.c[L],t=u._t;x.globalAlpha=o;if(t){x.save();x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(u,0,0);x.restore()}else x.drawImage(u,0,0);x.globalAlpha=1}f.c.splice(L,1)});LM.splice(L,1);if(window.__timelineLayerRemap)window.__timelineLayerRemap(L,-1);cur.l=L-1;hist=[];sync()};
 const hasAud=()=>!!(aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getAttribute('src')||FX.some(c=>c.b||c.d)||(SC[si]&&(SC[si].auD||SC[si].au2D||SC[si].au3D||SC[si].au||SC[si].au2||SC[si].au3)));
 const LO=()=>Math.min(frames.length,Math.max(1,+$('rf').value||1))-1,HI=()=>Math.min(frames.length,Math.max(LO()+1,+$('rt').value||frames.length))-1;
 const tOf=i=>frames.slice(0,i).reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);
@@ -68,14 +79,76 @@ $('fv').oninput=()=>{const v=$('fv').value/100;if(G3)G3.gain.value=v;else aud3.v
 $('ab2').onclick=()=>$('au2').click();
 $('au2').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(aud2.src&&aud2.src.startsWith('blob:'))URL.revokeObjectURL(aud2.src);const sc=SC[si];aud2.src=URL.createObjectURL(f);sc.au2=aud2.src;sc.au2D=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});await acx();$('info').textContent='Music loaded: '+f.name;save();drawWave();};
 $('mv').oninput=()=>{const v=$('mv').value/100;if(G2)G2.gain.value=v;else aud2.volume=v};
-$('tg').onclick=()=>{if(pre())return;if(LM[cur.l].s){$('info').textContent='Turn off Hold (H) on this layer to tween it';return}const n=Math.min(120,Math.max(1,+$('tn').value|0)),dx=+$('tx').value||0,dy=+$('ty').value||0,rt=(+$('tr').value||0)*Math.PI/180,rx=(($('trx')?+$('trx').value:0))*Math.PI/180,ry=(($('try')?+$('try').value:0))*Math.PI/180,sc=Math.max(.05,(+$('ts').value||100)/100),m=+$('te').value,ez=t=>m==1?t*t*(3-2*t):m==2?1-(1-t)*(1-t):t,src=frames[cur.f],L=cur.l,out=[];const easeT=(tt,mode)=>mode===1?tt*tt*(3-2*tt):mode===2?1-(1-tt)*(1-tt):tt;function getEasing(fr){const k=+$('tce').value||1;return easeT(fr,k);} if(isRig(L)){const p0=rigCopy(rigPoseFor(cur.f,L)||LM[L].rig); const q0=pivot; let target=null; const noXform=(dx===0&&dy===0&&rt===0&&sc===1); if(noXform){ for(let i=cur.f+1;i<frames.length;i++){ if(frames[i].rig&&frames[i].rig[L]){ target=rigCopy(frames[i].rig[L]); break; } } } for(let i=1;i<=n;i++){const t=ez(i/n); const f=clone(src); f.h=1; let pose; if(target){ pose=rigLerp(p0,target,t); } else { pose=rigCopy(p0); const k=1+(sc-1)*t; const ang=rt*t; const cosA=Math.cos(ang),sinA=Math.sin(ang); const sx=k*Math.cos(ry*t), sy=k*Math.cos(rx*t); for(const key in pose.j){let x=pose.j[key].x,y=pose.j[key].y; let ox=(x-q0.x)*sx, oy=(y-q0.y)*sy; const rpx=ox*cosA-oy*sinA, rpy=ox*sinA+oy*cosA; pose.j[key].x=q0.x+rpx+dx*t; pose.j[key].y=q0.y+rpy+dy*t; } } if(!f.rig)f.rig={}; f.rig[L]=pose; out.push(f); } frames.splice(cur.f+1,0,...out);hist=[];go(cur.f+1); return; } const q0=pivot,M0=src.c[L]._t||[1,0,0,1,0,0]; let kf=(TK[L]||[]).slice().sort((a,b)=>a.f-b.f);
-  if(kf.length>1){
-    const kA=kf[0], kB=kf[kf.length-1];
-    for(let i=1;i<=n;i++){const T=i/n; const ee=getEasing(T); const A=[kA[0]??1,kA[1]??0,kA[2]??0,kA[3]??1,kA[4]??0,kA[5]??0]; const B=[kB[0]??1,kB[1]??0,kB[2]??0,kB[3]??1,kB[4]??0,kB[5]??0]; const M=A.map((v,idx)=>v+(B[idx]-v)*ee); const f=clone(src); f.h=1; setM(f.c[L],M); out.push(f);}
-  } else {
-    for(let i=1;i<=n;i++){const t=ez(i/n),f=clone(src);f.h=1;const k=1+(sc-1)*t,sx=k*Math.cos(ry*t),sy=k*Math.cos(rx*t),D=mul([1,0,0,1,dx*t,dy*t],about(q0,mul(rotM(rt*t),[sx,0,0,sy,0,0])));setM(f.c[L],mul(D,M0));out.push(f)}
+$('tg').onclick=()=>{if(pre())return;if(LM[cur.l].s){$('info').textContent='Turn off Hold (H) on this layer to tween it';return}
+  const n=Math.min(120,Math.max(1,+$('tn').value|0)),dx=+$('tx').value||0,dy=+$('ty').value||0,rt=(+$('tr').value||0)*Math.PI/180,rx=(($('trx')?+$('trx').value:0))*Math.PI/180,ry=(($('try')?+$('try').value:0))*Math.PI/180,sc=Math.max(.05,(+$('ts').value||100)/100),m=+$('te').value;
+  const ez=t=>m==1?t*t*(3-2*t):m==2?1-(1-t)*(1-t):t;
+  const L=cur.l,src=frames[cur.f]; if(!src) return;
+  const s=SC[si]; if(!s||!window.AvaTimeline){flash('Timeline engine unavailable');return}
+  const startF=cur.f;
+  const before=window.__captureTimeline ? window.__captureTimeline() : null;
+  // Insert frame slots so playback/export can traverse the span.
+  const out=[]; for(let i=1;i<=n;i++){ const f=clone(src); f.h=1; if(f.c[L]&&f.c[L]._t) delete f.c[L]._t; out.push(f); }
+  frames.splice(startF+1,0,...out);
+  if(window.__timelineFramesInsert) window.__timelineFramesInsert(startF+1,n);
+
+  if(isRig(L)){
+    const p0=rigCopy(rigPoseFor(startF,L)||LM[L].rig);
+    const q0=pivot;
+    let target=null;
+    const noXform=(dx===0&&dy===0&&rt===0&&sc===1);
+    // Find next explicitly keyed rig pose BEFORE inserting intermediate frames.
+    if(noXform){ for(let i=startF+1;i<frames.length;i++){ if(frames[i].rig&&frames[i].rig[L]){ target=rigCopy(frames[i].rig[L]); break; } } }
+    // Keyframe start pose (so span has an anchor)
+    setRigPose(startF,L,rigCopy(p0));
+    for(let i=1;i<=n;i++){
+      const t=ez(i/n);
+      let pose;
+      if(target){ pose=rigLerp(p0,target,t); }
+      else {
+        pose=rigCopy(p0);
+        const k=1+(sc-1)*t; const ang=rt*t; const cosA=Math.cos(ang),sinA=Math.sin(ang); const sx=k*Math.cos(ry*t), sy=k*Math.cos(rx*t);
+        for(const key in pose.j){let x=pose.j[key].x,y=pose.j[key].y; let ox=(x-q0.x)*sx, oy=(y-q0.y)*sy; const rpx=ox*cosA-oy*sinA, rpy=ox*sinA+oy*cosA; pose.j[key].x=q0.x+rpx+dx*t; pose.j[key].y=q0.y+rpy+dy*t; }
+      }
+      setRigPose(startF+i,L,pose);
+    }
+    // Rig poses are keyed per frame; no layer transform span needed.
+    if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Tween rig pose');
+    else if(window.__commitTimelineScene) window.__commitTimelineScene();
+    hist=[]; go(startF+n); sync(); save();
+    flash(`Rig tween created (${n} frames, pose keys).`);
+    return;
   }
-  frames.splice(cur.f+1,0,...out);hist=[];go(cur.f+1)};
+
+  if(!s.layerTimeline||typeof s.layerTimeline!=='object') s.layerTimeline={};
+  const q0=pivot,M0=src.c[L]._t||[1,0,0,1,0,0];
+  let kf=(TK[L]||[]).slice().sort((a,b)=>a.f-b.f);
+  const easeName = m===1 ? 'easeinout' : m===2 ? 'easeout' : 'linear';
+  // Remove baked transform on source canvas; timeline owns the motion.
+  if(src.c[L]&&src.c[L]._t) delete src.c[L]._t;
+  const writeSpan=(from,to,ease)=>{ window.AvaTimeline.setLayerSpan(s,L,from,to,{kind:'motion',ease:ease||'linear'}); };
+  if(kf.length>1){
+    // Migrate legacy TK keyframes into timeline keyframes/spans over the generated range.
+    // Use first/last TK key as endpoints (matches previous behavior) and preserve easing by baking values into per-frame keys with a linear span.
+    const easeT=(tt,mode)=>mode===1?tt*tt*(3-2*tt):mode===2?1-(1-tt)*(1-tt):tt;
+    const getEasing=(fr)=>easeT(fr,(+$('tce').value||1));
+    const kA=kf[0], kB=kf[kf.length-1];
+    const A=[kA[0]??1,kA[1]??0,kA[2]??0,kA[3]??1,kA[4]??0,kA[5]??0];
+    const B=[kB[0]??1,kB[1]??0,kB[2]??0,kB[3]??1,kB[4]??0,kB[5]??0];
+    for(let i=0;i<=n;i++){const T=i/n; const ee=getEasing(T); const M=A.map((v,idx)=>v+(B[idx]-v)*ee); window.AvaTimeline.setLayerTransformKey(s,L,startF+i,M,'linear'); if(i>0) writeSpan(startF+i-1,startF+i,'linear'); }
+    // Clear legacy TK for this layer now that timeline owns it.
+    if(typeof TK!=='undefined' && TK) delete TK[L];
+  } else {
+    // Endpoint keys + a single eased motion span (timeline-native).
+    const MEnd=(()=>{const t=1; const k=1+(sc-1)*t,sx=k*Math.cos(ry*t),sy=k*Math.cos(rx*t),D=mul([1,0,0,1,dx*t,dy*t],about(q0,mul(rotM(rt*t),[sx,0,0,sy,0,0]))); return mul(D,M0); })();
+    window.AvaTimeline.setLayerTransformKey(s,L,startF,M0,'linear');
+    window.AvaTimeline.setLayerTransformKey(s,L,startF+n,MEnd,easeName);
+    writeSpan(startF,startF+n,easeName);
+  }
+  if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Tween layer transform');
+  else if(window.__commitTimelineScene) window.__commitTimelineScene();
+  hist=[]; go(startF+n); sync(); save();
+  flash(`Tween created (${n} frames, timeline span).`);
+};
 if($('rotCW')) $('rotCW').onclick=()=>{const i=$('tr'); if(i){ const v=+i.value||0; i.value = v>=0 ? (v||90) : Math.abs(v); }};
 if($('rotCCW')) $('rotCCW').onclick=()=>{const i=$('tr'); if(i){ const v=+i.value||0; i.value = v<=0 ? -(Math.abs(v)||90) : -Math.abs(v); }};
 function imgN(u){return new Promise(res=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth||1;c.height=i.naturalHeight||1;c.getContext('2d').drawImage(i,0,0);res(c)};i.onerror=()=>res(document.createElement('canvas'));i.src=u})}
@@ -93,7 +166,7 @@ const rotM=a=>[Math.cos(a),Math.sin(a),-Math.sin(a),Math.cos(a),0,0];
 const about=(q,M)=>mul([1,0,0,1,q.x,q.y],mul(M,[1,0,0,1,-q.x,-q.y]));
 function setM(q,M){if(Math.abs(M[0]-1)<1e-6&&Math.abs(M[3]-1)<1e-6&&Math.abs(M[1])<1e-6&&Math.abs(M[2])<1e-6&&Math.abs(M[4])<1e-3&&Math.abs(M[5])<1e-3)delete q._t;else q._t=M}
 function bake(f,l){const q=frames[f]&&frames[f].c[l];if(!q||!q._t)return;const t=q._t,c=mk(),x=c.getContext('2d');x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(q,0,0);const qx=q.getContext('2d');qx.clearRect(0,0,W,H);qx.drawImage(c,0,0);delete q._t}
-$('lrt').onclick=()=>{if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=defRig(LM[cur.l].rig?.scale||1);p.stroke=LM[cur.l].rig?.stroke||'#16202b';p.width=LM[cur.l].rig?.width||6;p.head=LM[cur.l].rig?.head||'solid';hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});redo=[];setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();return}const q=frames[cur.f].c[cur.l];if(!q._t){flash('This layer has no transform in this frame');return}hist.push({f:cur.f,l:cur.l,t:[...q._t]});redo=[];delete q._t;sync()};
+$('lrt').onclick=()=>{if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=defRig(LM[cur.l].rig?.scale||1);p.stroke=LM[cur.l].rig?.stroke||'#16202b';p.width=LM[cur.l].rig?.width||6;p.head=LM[cur.l].rig?.head||'solid';hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});redo=[];setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();return}const q=frames[cur.f].c[cur.l];const tl=SC[si]&&SC[si].layerTimeline;const hasTl=!!(tl&&tl[cur.l]);const autoKey=!!(window.__autoKeyOn&&window.__autoKeyOn());if(hasTl||(autoKey&&q._t)){const before=window.__captureTimeline();const s=SC[si];if(!s.layerTimeline||typeof s.layerTimeline!=='object')s.layerTimeline={};window.AvaTimeline.setLayerTransformKey(s,cur.l,cur.f,[1,0,0,1,0,0]);delete q._t;if(window.__commitTimelineScene)window.__commitTimelineScene();window.__pushTimelineHistory(before,window.__captureTimeline(),'Reset transform');sync();return}if(!q._t){flash('This layer has no transform in this frame');return}hist.push({f:cur.f,l:cur.l,t:[...q._t]});redo=[];delete q._t;sync()};
 async function decBuf(d){try{const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;return await new AC(2,1,44100).decodeAudioData(dAB(d))}catch(e){return null}}
 // Audio is decoded only when playback/export needs it, so large projects open fast.
 function ensureSceneAudio(s){
@@ -142,7 +215,7 @@ hist=[];redo=[];sync();flash('Mouth shapes applied to frames '+(lo+1)+' to '+(hi
 const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
 let st=0,_saveTok=0;function save(){clearTimeout(st);if(typeof markThumb==='function')markThumb(cur.f);const tok=++_saveTok;const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(async()=>{try{const p=await packAsync(); if(tok!==_saveTok) return; const d=await DB(); d.transaction('p','readwrite').objectStore('p').put(p,'cur')}catch(e){}},wait)}
 async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
-$('nw').onclick=()=>{if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return flash('Busy…');const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';if(playing)stop();clearTimeout(st);_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];sel=null;bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:''}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()};
+$('nw').onclick=()=>{if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return flash('Busy…');const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';if(playing)stop();clearTimeout(st);_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];sel=null;bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()};
 const lay=()=>LM[cur.l].s&&LM[cur.l].sc?LM[cur.l].sc:frames[cur.f].c[cur.l],lc=()=>lay().getContext('2d');
 function bindLayerFX(){
   const lb=$('lblend'); if(lb) lb.onchange=()=>{ if(!LM[cur.l])return; LM[cur.l].blend=lb.value; render(); frames.forEach((_,k)=>thumb(k)); save(); };
@@ -190,14 +263,32 @@ function bindShapeTweenUI(){
     if(shapeA.layer!==cur.l){ flash('Shape tween: switch to the same layer used for Shape A (layer '+(shapeA.layer+1)+').'); cur.l=shapeA.layer; sync(); return; }
     const b= captureShapeFromCurrentSelectionOrLayer(); if(!b||!b.pts){ flash('Could not read Shape B.'); return; }
     const n=Math.max(1,Math.min(60, +($('stFrames')?.value||8)));
-    const start=cur.f; const out=[];
+    const start=cur.f; const L=cur.l;
+    const s=SC[si];
+    const before=window.__captureTimeline ? window.__captureTimeline() : null;
+    const out=[];
     for(let i=1;i<=n;i++){ const t=i/(n+1); const pts=lerpPts(shapeA.pts,b.pts,t); const fr=clone(frames[start]); fr.h=1; // clear target layer then draw morphed shape
-      const c=fr.c[cur.l]; const x=c.getContext('2d'); x.clearRect(0,0,W,H); x.save(); x.strokeStyle=color; x.fillStyle=color; x.lineWidth=size; x.lineJoin='round'; x.lineCap='round';
+      const c=fr.c[L]; const x=c.getContext('2d'); x.clearRect(0,0,W,H); x.save(); x.strokeStyle=color; x.fillStyle=color; x.lineWidth=size; x.lineJoin='round'; x.lineCap='round';
       // simple morph stroke/fill
       drawShapePoints(x,pts,true); x.globalAlpha=0.15; x.fill(); x.globalAlpha=1; x.stroke(); x.restore();
+      delete c._t; // shape tween bakes pixels; no transform carryover
       out.push(fr);
     }
-    frames.splice(start+1,0,...out); hist=[]; go(start+1); flash(`Shape tween generated (${out.length} frames). Tip: use line/shape drawings for best results.`);
+    frames.splice(start+1,0,...out);
+    if(window.__timelineFramesInsert) window.__timelineFramesInsert(start+1,n);
+    // Mark a shape span on the timeline for visibility (no transform interpolation; pixels are baked).
+    if(s && window.AvaTimeline && !isRig(L)){
+      if(!s.layerTimeline||typeof s.layerTimeline!=='object') s.layerTimeline={};
+      // endpoint keys preserve current transform; span marks the generated range
+      const m0 = (frames[start]&&frames[start].c[L]&&frames[start].c[L]._t) ? frames[start].c[L]._t : [1,0,0,1,0,0];
+      window.AvaTimeline.setLayerTransformKey(s,L,start,m0,'linear');
+      window.AvaTimeline.setLayerTransformKey(s,L,start+n,m0,'linear');
+      window.AvaTimeline.setLayerSpan(s,L,start,start+n,{kind:'shape',ease:'linear'});
+    }
+    if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Shape tween');
+    else if(window.__commitTimelineScene) window.__commitTimelineScene();
+    hist=[]; go(start+1); sync(); save();
+    flash(`Shape tween generated (${out.length} frames, timeline span marked). Tip: use line/shape drawings for best results.`);
   };
 }
 bindShapeTweenUI();

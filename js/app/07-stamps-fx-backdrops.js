@@ -8,7 +8,22 @@ $('fps24').onclick=()=>{$('fps').value=24;buildTL();save();};
 
 /* Impact shake / flash */
 let FLASHES=[]; // {f,color}
-function drawFlash(c,fi=cur.f,flashes=(SC[si]&&SC[si].flashes)||FLASHES){const hit=(flashes||[]).find(x=>x.f===fi); if(hit){c.save();c.globalAlpha=0.28;c.fillStyle=hit.c||'#ffffff';c.fillRect(0,0,W,H);c.restore();}}
+function drawFlash(c,fi=cur.f,flashes=(SC[si]&&SC[si].flashes)||FLASHES){
+  const list=(flashes||[]);
+  const f = (typeof fi==='number' && isFinite(fi)) ? fi : (typeof cur!=='undefined'&&cur?cur.f:0);
+  // Support float frame sampling: flash appears when playback time is within the flash frame hold.
+  const hit=list.find(x=>{
+    const xf=+x.f;
+    if(!Number.isFinite(xf)) return false;
+    if(Math.abs(xf-f) < 0.0001) return true;
+    if(f>=xf && f < xf+0.999999){
+      // If integer frame index matches, allow float inside that frame.
+      return Math.floor(f)===Math.floor(xf);
+    }
+    return false;
+  });
+  if(hit){c.save();c.globalAlpha=0.28;c.fillStyle=hit.c||'#ffffff';c.fillRect(0,0,W,H);c.restore();}
+}
 function roundRect(ctx,x,y,w,h,r){r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
 function addWindowAt(x=W*0.55,y=H*0.38,w=320,h=200,title='Window'){
   if(pre())return; const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
@@ -183,7 +198,7 @@ $('tplAva').onclick=async()=>{
   // add a few more frames for quick start
   for(let i=0;i<5;i++){const f=clone(f0); frames.push(f);} 
   cur={f:0,l:1}; hist=[]; redo=[]; bg='#ffffff'; $('bgc').value=bg; $('fps').value=24; CAM=[]; REF=null; CAPS=[]; MS=[null,null,null,null]; FX=[]; FLASHES=[]; window._flashes=[];
-  SC=[{n:'Desktop fight',LM,frames,bg:'#ffffff',fps:24,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],caps:[],fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
+  SC=[{n:'Desktop fight',LM,frames,bg:'#ffffff',fps:24,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],cameraTimeline:[],layerTimeline:{},caps:[],fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
   // ensure cursor prop exists
   await addUIStamps(); await (async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
   fillSC(); sync(); flash('Desktop fight template ready (24 FPS, 2 rigs). Pose frame 1, then frame 6, then Tween.');

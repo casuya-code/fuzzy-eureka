@@ -1,0 +1,398 @@
+// Unit tests for js/app/15-timeline-engine.js (pure functions, Node).
+const T = require('../js/app/15-timeline-engine.js');
+const assert = require('assert');
+const approx = (a, b, eps = 1e-6, msg) => {
+  assert.ok(Math.abs(a - b) <= eps, (msg || 'approx') + ': ' + a + ' vs ' + b);
+};
+
+// --- evalEase ---
+assert.strictEqual(T.evalEase(0, 1), 0);
+assert.strictEqual(T.evalEase(1, 1), 1);
+approx(T.evalEase(0.5, 1), 0.5);
+approx(T.evalEase(0.5, 0), 0.5);
+approx(T.evalEase(0.5, 2), 0.75);
+assert.strictEqual(T.evalEase(0.5, 3), 0);
+assert.strictEqual(T.evalEase(1, 3), 1);
+approx(T.evalEase(0.5, 'linear'), 0.5);
+approx(T.evalEase(0.5, 'easeInOut'), 0.5);
+approx(T.evalEase(0.5, { p1x: 0, p1y: 0, p2x: 0.5, p2y: 1 }), 0.722, 0.002, 'cubic-bezier');
+
+// --- Matrix round-trip ---
+const cases = [
+  { x: 0, y: 0 },
+  { x: 10, y: -20 },
+  { x: 5, y: 6, rot: 0.7, scaleX: 1.5, scaleY: 2 },
+  { x: -3, y: 9, rot: -1.2, scaleX: 0.5, scaleY: 0.25, skewX: 0.35 },
+  { rot: Math.PI / 2, scaleX: 2, scaleY: 2 },
+];
+for (const p of cases) {
+  const m = T.propsToMatrix(p);
+  const q = T.propsFromMatrix(m);
+  approx(q.x, p.x || 0, 1e-6, 'x');
+  approx(q.y, p.y || 0, 1e-6, 'y');
+  if (p.scaleX !== 0) {
+    approx(q.rot, p.rot || 0, 1e-6, 'rot');
+    approx(q.scaleX, p.scaleX || 1, 1e-6, 'scaleX');
+    approx(q.scaleY, p.scaleY || 1, 1e-6, 'scaleY');
+    approx(q.skewX, p.skewX || 0, 1e-6, 'skewX');
+  }
+  const m2 = T.propsToMatrix(q);
+  for (let i = 0; i < 6; i++) approx(m2[i], m[i], 1e-6, 'matrix[' + i + ']');
+}
+
+// --- sampleLayerTrack: implicit spans ---
+const implicit = {
+  keyframes: [
+    { f: 0, props: { x: 0, y: 0, rot: 0, scaleX: 1, scaleY: 1 } },
+    { f: 10, props: { x: 100, y: 50, rot: 1, scaleX: 2, scaleY: 1 } },
+  ],
+};
+let s = T.sampleLayerTrack(implicit, 5);
+assert.ok(s && !s.held);
+approx(s.props.x, 50);
+approx(s.props.y, 25);
+approx(s.props.rot, 0.5);
+approx(s.props.scaleX, 1.5);
+assert.strictEqual(T.sampleLayerTrack(implicit, -1), null);
+s = T.sampleLayerTrack(implicit, 12);
+assert.ok(s && s.held);
+approx(s.props.x, 100);
+
+// ease on key
+const eased = {
+  keyframes: [
+    { f: 0, props: { x: 0 }, ease: 2 },
+    { f: 10, props: { x: 100 } },
+  ],
+};
+s = T.sampleLayerTrack(eased, 5);
+approx(s.props.x, 75, 1e-6, 'key ease');
+
+// --- sampleLayerTrack: explicit spans ---
+const spanned = {
+  keyframes: [
+    { f: 0, props: { x: 0, y: 0 } },
+    { f: 10, props: { x: 100, y: 0 } },
+    { f: 20, props: { x: 200, y: 0 } },
+  ],
+  spans: [{ from: 0, to: 10, kind: 'motion', ease: 1 }],
+};
+s = T.sampleLayerTrack(spanned, 5);
+approx(s.props.x, 50);
+assert.strictEqual(s.prop, undefined);
+assert.strictEqual(s.span, 0);
+// outside spans: hold previous keyframe
+s = T.sampleLayerTrack(spanned, 15);
+assert.ok(s && s.held);
+approx(s.props.x, 100, 1e-6, 'hold outside span');
+// before first key -> base transform applies
+assert.strictEqual(T.sampleLayerTrack({ keyframes: [{ f: 4, props: { x: 9 } }] }, 1), null);
+
+// empty spans -> hold only
+const holdOnly = {
+  keyframes: [
+    { f: 0, props: { x: 0 } },
+    { f: 10, props: { x: 100 } },
+  ],
+  spans: [],
+};
+s = T.sampleLayerTrack(holdOnly, 5);
+assert.ok(s && s.held);
+approx(s.props.x, 0, 1e-6, 'hold only');
+
+// custom cubic-bezier span
+const bez = {
+  keyframes: [
+    { f: 0, props: { x: 0 } },
+    { f: 10, props: { x: 100 } },
+  ],
+  spans: [{ from: 0, to: 10, kind: 'motion', ease: { p1x: 0, p1y: 0.5, p2x: 1, p2y: 1 } }],
+};
+s = T.sampleLayerTrack(bez, 5);
+assert.ok(s.props.x > 50);
+
+// --- sampleCameraKeys ---
+const camKeys = [
+  { f: 0, x: 0, y: 0, z: 1, a: 0 },
+  { f: 10, x: 100, y: 50, z: 2, a: 90, e: 1 },
+];
+let c = T.sampleCameraKeys(camKeys, 5);
+approx(c.x, 50);
+approx(c.y, 25);
+approx(c.z, 1.5);
+approx(c.a, 45);
+c = T.sampleCameraKeys(camKeys, -5);
+approx(c.x, 0);
+c = T.sampleCameraKeys(camKeys, 30);
+approx(c.x, 100);
+assert.strictEqual(T.sampleCameraKeys([], 0), null);
+
+// defaultEase fallback when key has no `e`
+const camNoEase = [{ f: 0, x: 0, y: 0, z: 1 }, { f: 10, x: 100, y: 0, z: 1 }];
+c = T.sampleCameraKeys(camNoEase, 5, 2);
+approx(c.x, 75, 1e-6, 'default ease out');
+
+// tint passthrough + interpolation
+const camTint = [
+  { f: 0, x: 0, y: 0, z: 1, a: 0, tint: '#000000' },
+  { f: 10, x: 0, y: 0, z: 1, a: 0, tint: '#ffffff' },
+];
+c = T.sampleCameraKeys(camTint, 5);
+assert.strictEqual(c.tint, '#808080');
+
+// --- sampleScene ---
+const scene = {
+  layerTimeline: {
+    1: { keyframes: [{ f: 0, props: { x: 0 } }, { f: 10, props: { x: 80 } }] },
+  },
+  cameraTimeline: camKeys,
+  cam: [],
+};
+const sampled = T.sampleScene(scene, 5);
+approx(sampled.layerProps[1].x, 40);
+approx(sampled.camera.x, 50);
+const empty = T.sampleScene({ layerTimeline: {} }, 5);
+assert.deepStrictEqual(empty.layerProps, {});
+assert.strictEqual(empty.camera, null);
+
+// --- sampleLayer by numeric or string id ---
+approx(T.sampleLayer(scene.layerTimeline, 1, 5).props.x, 40);
+approx(T.sampleLayer(scene.layerTimeline, '1', 5).props.x, 40);
+
+// --- frameFloatAtExposure ---
+const framesWithHolds = [{ h: 2 }, { h: 1 }, { h: 3 }];
+assert.deepStrictEqual(T.frameFloatAtExposure(framesWithHolds, 0), { i: 0, frac: 0, tFloat: 0 });
+let f = T.frameFloatAtExposure(framesWithHolds, 1);
+assert.strictEqual(f.i, 0);
+approx(f.frac, 0.5);
+approx(f.tFloat, 0.5);
+f = T.frameFloatAtExposure(framesWithHolds, 2);
+assert.strictEqual(f.i, 1);
+f = T.frameFloatAtExposure(framesWithHolds, 4);
+assert.strictEqual(f.i, 2);
+approx(f.frac, 1 / 3);
+
+// --- CRUD helpers ---
+const sc2 = T.normalizeScene({});
+assert.deepStrictEqual(sc2.layerTimeline, {});
+assert.deepStrictEqual(sc2.cameraTimeline, []);
+T.setLayerKey(sc2, 1, 10, { x: 10 });
+T.setLayerKey(sc2, 1, 0, { x: 0 });
+T.setLayerKey(sc2, 1, 10, { x: 20 });
+assert.strictEqual(sc2.layerTimeline[1].keyframes.length, 2);
+assert.strictEqual(sc2.layerTimeline[1].keyframes[1].props.x, 20);
+T.setLayerSpan(sc2, 1, 0, 10, 'motion', 2);
+assert.strictEqual(sc2.layerTimeline[1].spans.length, 1);
+assert.strictEqual(sc2.layerTimeline[1].spans[0].ease, 2);
+assert.strictEqual(T.removeLayerKey(sc2, 1, 10), true);
+assert.strictEqual(T.removeLayerKey(sc2, 1, 10), false);
+
+// normalizeScene migrates legacy cam
+const legacy = { cam: [{ f: 0, x: 1, y: 2, z: 1 }] };
+T.normalizeScene(legacy);
+assert.strictEqual(legacy.cameraTimeline, legacy.cam);
+
+// JSON round-trip of timeline data
+const rt = JSON.parse(JSON.stringify(scene));
+approx(T.sampleScene(rt, 5).layerProps[1].x, 40);
+
+// --- Phase 2 helpers ---
+assert.strictEqual(T.hasTransformProps({}), false);
+assert.strictEqual(T.hasTransformProps({ opacity: 0.5 }), false);
+assert.strictEqual(T.hasTransformProps({ x: 0 }), true);
+assert.strictEqual(T.hasTransformProps(null), false);
+
+const mKey = T.propsToMatrix({ x: 12, y: -4, rot: 0.3, scaleX: 1.2, scaleY: 0.8, skewX: 0.1 });
+const tlKeyScene = { layerTimeline: {}, cameraTimeline: [] };
+const made = T.setLayerTransformKey(tlKeyScene, 2, 3, mKey, 2);
+assert.ok(made && made.f === 3 && made.ease === 2);
+for (const k of ['x', 'y', 'rot', 'scaleX', 'scaleY', 'skewX', 'skewY']) {
+  assert.ok(k in made.props, 'full transform key has ' + k);
+}
+const mKeyRound = T.propsToMatrix(made.props);
+for (let i = 0; i < 6; i++) approx(mKeyRound[i], mKey[i], 1e-6, 'key matrix[' + i + ']');
+
+// layerMatrixAt: timeline wins over fallback once a key exists; falls back otherwise
+const fallback = [2, 0, 0, 2, 5, 5];
+approx(T.layerMatrixAt(tlKeyScene, 2, 3, fallback)[4], 12, 1e-6, 'timeline wins');
+assert.strictEqual(T.layerMatrixAt(tlKeyScene, 2, 0, fallback), fallback);
+assert.strictEqual(T.layerMatrixAt({ layerTimeline: {} }, 2, 3, fallback), fallback);
+
+// snapshot/restore are deep copies
+const snapScene = { layerTimeline: { 1: { keyframes: [{ f: 0, props: { x: 1 } }] } }, cameraTimeline: [{ f: 0, x: 1, y: 2, z: 1 }], cam: [] };
+const snap = T.snapshotTimelines(snapScene);
+snapScene.layerTimeline[1].keyframes[0].props.x = 99;
+snapScene.cameraTimeline[0].x = 77;
+T.restoreTimelines(snapScene, snap);
+assert.strictEqual(snapScene.layerTimeline[1].keyframes[0].props.x, 1);
+assert.strictEqual(snapScene.cameraTimeline[0].x, 1);
+assert.strictEqual(snapScene.cam, snapScene.cameraTimeline);
+
+// implicit interpolation after keying frame 0 holds across frames; only explicit spans interpolate
+const holdAfter = { layerTimeline: { 1: { keyframes: [{ f: 0, props: made.props }] } } };
+approx(T.layerMatrixAt(holdAfter, 1, 10, fallback)[4], 12, 1e-6, 'single key holds');
+assert.strictEqual(T.layerMatrixAt({ layerTimeline: {} }, 1, 10, fallback), fallback, 'no track -> legacy fallback');
+
+// --- Phase 3 track/span helpers ---
+const uiScene = { layerTimeline: {}, cameraTimeline: [] };
+const uiFallback = [1, 0, 0, 1, 7, 9];
+assert.strictEqual(T.layerKeyAt(uiScene, 2, 0), null);
+assert.strictEqual(T.getLayerTrack(uiScene, 2), null);
+const ensured = T.ensureLayerTransformKey(uiScene, 2, 0, uiFallback, 'linear');
+assert.ok(ensured && ensured.f === 0);
+approx(ensured.props.x, 7);
+assert.strictEqual(T.layerKeyAt(uiScene, 2, 0), ensured);
+assert.strictEqual(T.ensureLayerTransformKey(uiScene, 2, 0, [1, 0, 0, 1, 99, 99], 'easeout'), ensured, 'existing full key preserved');
+assert.strictEqual(T.getLayerTrack(uiScene, 2), uiScene.layerTimeline[2]);
+
+// transform key updates preserve opacity already stored on a key
+T.setLayerKey(uiScene, 2, 0, { opacity: 0.4 }, 'linear');
+const upgraded = T.setLayerTransformKey(uiScene, 2, 0, [1, 0, 0, 1, 21, 22], 'easeout');
+approx(upgraded.props.x, 21);
+approx(upgraded.props.opacity, 0.4);
+assert.strictEqual(upgraded.ease, 'easeout');
+// ensureLayerTransformKey upgrades opacity-only key in place
+const opScene = { layerTimeline: { 3: { keyframes: [{ f: 1, props: { opacity: 0.5 }, ease: 2 }] } } };
+const upgraded2 = T.ensureLayerTransformKey(opScene, 3, 1, [1, 0, 0, 1, 5, 6]);
+assert.strictEqual(upgraded2.f, 1);
+approx(upgraded2.props.x, 5);
+approx(upgraded2.props.opacity, 0.5);
+assert.strictEqual(upgraded2.ease, 2);
+
+// spans: add, replace, remove exact, remove at frame, modes
+const spScene = { layerTimeline: {}, cameraTimeline: [] };
+T.setLayerTransformKey(spScene, 1, 0, [1, 0, 0, 1, 0, 0], 'linear');
+T.setLayerTransformKey(spScene, 1, 4, [1, 0, 0, 1, 40, 0], 'easeinout');
+T.setLayerSpan(spScene, 1, 0, 4, 'motion', 'linear');
+T.setLayerSpan(spScene, 1, 0, 4, 'shape', 'easeout');
+assert.strictEqual(spScene.layerTimeline[1].spans.length, 1, 'same from/to replaces');
+assert.strictEqual(spScene.layerTimeline[1].spans[0].kind, 'shape');
+assert.strictEqual(spScene.layerTimeline[1].spans[0].ease, 'easeout');
+approx(T.sampleLayer(spScene.layerTimeline, 1, 2).props.x, 40 * T.evalEase(0.5, 'easeout'), 1e-6, 'explicit span interpolates');
+// outside explicit span holds previous key
+approx(T.sampleLayer(spScene.layerTimeline, 1, 3).props.x, T.evalEase(3 / 4, 'easeout') * 40, 1e-6);
+T.setLayerTransformKey(spScene, 1, 8, [1, 0, 0, 1, 80, 0], 'linear');
+T.setLayerSpan(spScene, 1, 6, 8, 'classic', 'linear');
+approx(T.sampleLayer(spScene.layerTimeline, 1, 5).props.x, 40, 1e-6, 'frame 5 holds last key outside spans');
+assert.strictEqual(T.removeLayerSpansAt(spScene, 1, 7), true);
+assert.strictEqual(spScene.layerTimeline[1].spans.length, 1);
+assert.strictEqual(T.removeLayerSpansAt(spScene, 1, 7), false, 'no span at 7 anymore');
+assert.strictEqual(T.removeLayerSpan(spScene, 1, 0, 4), true);
+assert.strictEqual('spans' in spScene.layerTimeline[1], false, 'removing last span reverts to auto spans');
+assert.strictEqual(T.setLayerSpansMode(spScene, 1, 'auto'), false, 'already auto');
+assert.strictEqual(T.setLayerSpansMode(spScene, 1, 'hold'), true);
+assert.deepStrictEqual(spScene.layerTimeline[1].spans, []);
+approx(T.sampleLayer(spScene.layerTimeline, 1, 2).props.x, 0, 1e-6, 'hold only does not interpolate');
+assert.strictEqual(T.setLayerSpansMode(spScene, 1, 'hold'), false, 'already hold');
+assert.strictEqual(T.setLayerSpansMode(spScene, 1, 'auto'), true);
+assert.strictEqual('spans' in spScene.layerTimeline[1], false);
+approx(T.sampleLayer(spScene.layerTimeline, 1, 2).props.x, 20, 1e-6, 'auto spans interpolate again');
+assert.strictEqual(T.removeLayerSpan(spScene, 1, 0, 4), false, 'no explicit spans to remove');
+
+// clear track removes only requested layer
+const clearScene = { layerTimeline: { 0: { keyframes: [] }, 1: { keyframes: [] } } };
+assert.strictEqual(T.clearLayerTrack(clearScene, 1), true);
+assert.strictEqual('1' in clearScene.layerTimeline, false);
+assert.ok('0' in clearScene.layerTimeline);
+assert.strictEqual(T.clearLayerTrack(clearScene, 1), false);
+
+// --- Phase 3 frame structure remapping ---
+function makeFrScene() {
+  const cam = [
+    { f: 0, x: 10, y: 0, z: 1, a: 0, e: 1 },
+    { f: 2, x: 20, y: 0, z: 1, a: 0, e: 1 },
+    { f: 4, x: 40, y: 0, z: 1, a: 0, e: 1 }
+  ];
+  return {
+    cam,
+    cameraTimeline: cam,
+    layerTimeline: {
+      1: {
+        keyframes: [
+          { f: 0, props: { x: 0 }, ease: 'linear' },
+          { f: 2, props: { x: 20 }, ease: 'linear' },
+          { f: 4, props: { x: 40 }, ease: 'linear' }
+        ],
+        spans: [
+          { from: 0, to: 2, kind: 'motion', ease: 'linear' },
+          { from: 2, to: 4, kind: 'shape', ease: 'easeout' }
+        ]
+      }
+    }
+  };
+}
+// plain insert shifts keys/spans/camera keys at or after insertion point; no new keys
+const insScene = makeFrScene();
+const insCam = insScene.cam;
+assert.strictEqual(T.insertFrames(insScene, 1, 1), true);
+assert.deepStrictEqual(insScene.layerTimeline[1].keyframes.map(k => k.f), [0, 3, 5]);
+assert.deepStrictEqual(insScene.layerTimeline[1].spans.map(s => [s.from, s.to]), [[0, 3], [3, 5]]);
+assert.deepStrictEqual(insScene.cameraTimeline.map(k => k.f), [0, 3, 5]);
+assert.strictEqual(insScene.cameraTimeline, insCam, 'camera array identity preserved');
+assert.strictEqual(insScene.cam, insCam);
+assert.strictEqual(T.insertFrames(insScene, 0, 1), false, 'insert at frame 0 rejected');
+
+// duplicate insert copies keys (layer + camera) at duplicateFrom into each new frame
+const dupScene = makeFrScene();
+T.insertFrames(dupScene, 1, 2, 0);
+const dupKeys = dupScene.layerTimeline[1].keyframes;
+assert.deepStrictEqual(dupKeys.map(k => k.f), [0, 1, 2, 4, 6]);
+assert.deepStrictEqual(dupKeys.map(k => k.props.x), [0, 0, 0, 20, 40]);
+assert.deepStrictEqual(dupScene.layerTimeline[1].spans.map(s => [s.from, s.to]), [[0, 4], [4, 6]]);
+assert.deepStrictEqual(dupScene.cameraTimeline.map(k => [k.f, k.x]), [[0, 10], [1, 10], [2, 10], [4, 20], [6, 40]]);
+// duplicated key is a deep copy, not shared
+dupKeys[1].props.x = 99;
+assert.strictEqual(dupKeys[0].props.x, 0);
+
+// delete a keyed frame: drops keys on that frame, shifts later keys, keeps hold mode when spans vanish
+const delScene = makeFrScene();
+T.deleteFrame(delScene, 2);
+assert.deepStrictEqual(delScene.layerTimeline[1].keyframes.map(k => [k.f, k.props.x]), [[0, 0], [3, 40]]);
+assert.ok(Array.isArray(delScene.layerTimeline[1].spans), 'explicit spans mode preserved');
+assert.strictEqual(delScene.layerTimeline[1].spans.length, 0);
+approx(T.sampleLayer(delScene.layerTimeline, 1, 1.5).props.x, 0, 1e-6, 'deleted-span frames hold previous key');
+assert.deepStrictEqual(delScene.cameraTimeline.map(k => [k.f, k.x]), [[0, 10], [3, 40]]);
+
+// delete an unkeyed frame inside a span: shrinks spans instead of dropping them
+const delInner = makeFrScene();
+delInner.layerTimeline[1].keyframes = [
+  { f: 0, props: { x: 0 }, ease: 'linear' },
+  { f: 4, props: { x: 40 }, ease: 'linear' }
+];
+delInner.layerTimeline[1].spans = [{ from: 0, to: 4, kind: 'motion', ease: 'linear' }];
+T.deleteFrame(delInner, 2);
+assert.deepStrictEqual(delInner.layerTimeline[1].keyframes.map(k => k.f), [0, 3]);
+assert.deepStrictEqual(delInner.layerTimeline[1].spans, [{ from: 0, to: 3, kind: 'motion', ease: 'linear' }]);
+approx(T.sampleLayer(delInner.layerTimeline, 1, 1.5).props.x, 20, 1e-6, 'shrunk span still interpolates');
+
+// delete before spans: spans shift left; spans starting at deleted frame drop
+const delBefore = makeFrScene();
+delBefore.layerTimeline[1].spans = [{ from: 2, to: 4, kind: 'shape', ease: 'linear' }];
+T.deleteFrame(delBefore, 0);
+assert.deepStrictEqual(delBefore.layerTimeline[1].keyframes.map(k => k.f), [1, 3]);
+assert.deepStrictEqual(delBefore.layerTimeline[1].spans, [{ from: 1, to: 3, kind: 'shape', ease: 'linear' }]);
+
+// swap frames swaps keys and camera keys at those frames
+const swScene = makeFrScene();
+const swCam = swScene.cam;
+T.swapFrames(swScene, 0, 4);
+assert.deepStrictEqual(swScene.layerTimeline[1].keyframes.map(k => [k.f, k.props.x]), [[0, 40], [2, 20], [4, 0]]);
+assert.deepStrictEqual(swScene.cameraTimeline.map(k => [k.f, k.x]), [[0, 40], [2, 20], [4, 10]]);
+assert.strictEqual(swScene.cameraTimeline, swCam);
+T.swapFrames(swScene, 1, 1);
+assert.deepStrictEqual(swScene.layerTimeline[1].keyframes.map(k => k.f), [0, 2, 4], 'swap same frame is a no-op');
+
+// Phase 5: float-frame timing helpers
+{
+  const A = require('../js/app/15-timeline-engine.js');
+  const frames = [{h:1},{h:2},{h:1}];
+  assert(Math.abs(A.rangeDuration(frames, 12, 0, 2) - (1+2+1)/12) < 1e-9, 'range duration sums holds');
+  assert(Math.abs(A.timeOfFrame(frames, 2, 12, 0) - (1+2)/12) < 1e-9, 'time of frame uses preceding holds');
+  const a = A.frameAtTime(frames, 0.5/12, 12, 0, 2);
+  assert(a.index === 0 && Math.abs(a.tFloat - 0.5) < 1e-6, 'frame at first half');
+  const b = A.frameAtTime(frames, 1.5/12, 12, 0, 2);
+  assert(b.index === 1 && b.tFloat > 1 && b.tFloat < 2, 'frame inside hold');
+  const c = A.frameAtTime(frames, (1+2+1)/12 + 0.5, 12, 0, 2);
+  assert(c.index === 2 && c.atEnd, 'frame at end clamps');
+}
+console.log('Timeline engine tests passed.');

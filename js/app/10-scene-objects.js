@@ -14,7 +14,7 @@ async function symsLoad(list){
 }
 function symAdd(){
   if(pre()||busy)return;const arr=[];
-  for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x);arr.push(c)}
+  for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c)}
   if(!arr.length)return flash('No frames in range');
   UP.syms.push({n:'Cycle '+(UP.syms.length+1),frames:arr,x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
   syncUI();flash('Cycle captured: '+arr.length+' frames, independent play/transform');

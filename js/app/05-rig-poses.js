@@ -80,7 +80,23 @@ function getEditPose(){const m=LM[cur.l]; if(!isRig(cur.l))return null; let p=fr
 function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ sync(); save()}
 $('rgk').onclick=()=>{if(!isRig(cur.l))return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
 $('rgR').onclick=()=>{if(!isRig(cur.l))return;const p=defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
-$('rgi').onclick=()=>{if(!isRig(cur.l))return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[cur.l]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[cur.l]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const out=[];for(let i=1;i<n;i++){const t=ease(i/n);const fr=clone(frames[startF]);fr.h=1;const pose=rigLerp(startPose,endPose,t);if(!fr.rig)fr.rig={};fr.rig[cur.l]=pose;out.push(fr);}frames.splice(startF+1,0,...out);hist=[];go(startF+1);sync();flash('Interpolated '+out.length+' frames between rig poses');save();};
+$('rgi').onclick=()=>{if(!isRig(cur.l))return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const L=cur.l;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[L]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[L]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const gap=endF-startF;const needed=n-1; // interior frames
+  const before=window.__captureTimeline ? window.__captureTimeline() : null;
+  if(gap>1){
+    // Replace existing interior frames with interpolated rig pose keys.
+    for(let i=1;i<gap;i++){ const fr=frames[startF+i]; if(!fr.rig) fr.rig={}; fr.rig[L]=rigLerp(startPose,endPose,i/gap); }
+    if(window.__commitTimelineScene) window.__commitTimelineScene();
+    if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Interpolate rig poses');
+    hist=[];go(startF+1);sync();save();flash('Interpolated '+(gap-1)+' frames between rig poses');
+    return;
+  }
+  const out=[]; for(let i=1;i<=needed;i++){const t=ease(i/(needed+1));const fr=clone(frames[startF]); fr.h=1; const pose=rigLerp(startPose,endPose,t); if(!fr.rig)fr.rig={}; fr.rig[L]=pose; out.push(fr);} 
+  frames.splice(startF+1,0,...out);
+  if(window.__timelineFramesInsert) window.__timelineFramesInsert(startF+1,needed);
+  if(window.__commitTimelineScene) window.__commitTimelineScene();
+  if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Interpolate rig poses');
+  hist=[];go(startF+1);sync();save();flash('Interpolated '+out.length+' frames between rig poses');
+};
 
 function attachProp(socket){if(!isRig(cur.l))return flash('Select a Rig layer'); if(PSEL<0||!PROPS[PSEL])return flash('Select a prop first'); const p=getEditPose(); p.prop={id:PSEL,socket,rot:+$('str').value||0,size:(+$('stz').value||30)/100,flip:$('stf').checked,pivot:{x:+$('apx').value||0.5,y:+$('apy').value||0.5}}; commitRigPose(p); flash('Prop attached to '+(socket==='rHa'?'right':'left')+' hand');}
 $('sockR').onclick=()=>attachProp('rHa');
@@ -108,6 +124,7 @@ $('rgDup').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); con
   const color=colors[(LM.filter(m=>m.type==='rig').length)%colors.length];
   pose.stroke=color;
   const L={n:'Rig '+(LM.filter(m=>m.type==='rig').length+1),v:1,o:1,type:'rig',rig:rigCopy(pose),glow:0,glowC:color};
+  if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);
   LM.splice(cur.l+1,0,L);
   frames.forEach(f=>{f.c.splice(cur.l+1,0,mk()); if(!f.rig)f.rig={}; const nr={}; for(const k in f.rig){const ki=+k; nr[ki>=cur.l+1?ki+1:ki]=f.rig[k];} f.rig=nr; f.rig[cur.l+1]=rigCopy(pose);});
   cur.l++; hist=[]; sync(); flash('Rig duplicated');};
