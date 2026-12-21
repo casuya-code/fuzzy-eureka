@@ -49,11 +49,23 @@ function vecBase(target,m,fr,i,ox,oy){
   target.save();if(ox||oy)target.translate(ox,oy);
   list.forEach(s=>{
     const p=s.p||[];if(!p.length)return;
-    target.strokeStyle=s.c||'#16202b';target.lineWidth=s.w||6;target.lineCap='round';target.lineJoin='round';
-    target.beginPath();target.moveTo(p[0][0],p[0][1]);
-    for(let k=1;k<p.length-1;k++)target.quadraticCurveTo(p[k][0],p[k][1],(p[k][0]+p[k+1][0])/2,(p[k][1]+p[k+1][1])/2);
-    if(p.length>1)target.lineTo(p[p.length-1][0],p[p.length-1][1]);
-    target.stroke();
+    target.strokeStyle=s.c||'#16202b';target.lineCap='round';target.lineJoin='round';
+    const vp=s.vp||p.map(pt=>pt[2]||.6);
+    if(vp.length===p.length&&p.length>2){
+      for(let k=1;k<p.length;k++){
+        const pr=vp[k-1]??.6,cr=vp[k]??.6,w=(s.w||6)*(0.45+((pr+cr)/2)*0.9);
+        target.lineWidth=Math.max(1,w);
+        target.beginPath();target.moveTo(p[k-1][0],p[k-1][1]);
+        if(k<p.length-1)target.quadraticCurveTo(p[k][0],p[k][1],(p[k][0]+p[k+1][0])/2,(p[k][1]+p[k+1][1])/2);
+        else target.lineTo(p[k][0],p[k][1]);
+        target.stroke();
+      }
+    } else {
+      target.lineWidth=s.w||6;target.beginPath();target.moveTo(p[0][0],p[0][1]);
+      for(let k=1;k<p.length-1;k++)target.quadraticCurveTo(p[k][0],p[k][1],(p[k][0]+p[k+1][0])/2,(p[k][1]+p[k+1][1])/2);
+      if(p.length>1)target.lineTo(p[p.length-1][0],p[p.length-1][1]);
+      target.stroke();
+    }
   });
   target.restore();return true;
 }
