@@ -140,7 +140,7 @@ const USER_MANUAL_SECTIONS=[
     ['Paper','Sets background/paper color (also used by non-alpha exports).'],
     ['Reference image Import/Remove','Loads an image as tracing reference (not a drawing layer). Remove clears it.'],
     ['Reference Opacity','Controls visibility of reference image overlay.'],
-    ['Captions Text / Length / Add / Remove','Adds caption text starting at current frame for N frames, or removes caption at current frame.']
+    ['Captions Text / Length / Animation / Anim frames / Add / Remove','Adds caption text starting at current frame for N frames with None, Fade in, Fade out, Fade in + out, Slide up, or Scale pop over the chosen number of frames; removes caption at current frame.']
   ]},
   {t:'Right panel: camera and motion',items:[
     ['Camera Centre X/Y, Zoom %, Angle','Edits camera values for current frame/camera key behavior.'],
