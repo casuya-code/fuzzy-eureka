@@ -27,7 +27,7 @@ function symDraw(c,fi){
     c.drawImage(s.frames[k],-W/2,-H/2,W,H);c.restore();
   });
 }
-function symCurrent(){return UP.syms[Math.max(0,UP.syms.findIndex(s=>s.sel))]}
+function symCurrent(){const i=UP.syms.findIndex(s=>s.sel&&!s.nested); if(i>=0)return UP.syms[i]; const j=UP.syms.findIndex(s=>!s.nested); return j>=0?UP.syms[j]:UP.syms[0]}
 function symApply(){
   const s=symCurrent();if(!s)return flash('Add a cycle first');
   s.x=+$('symX').value||W/2;s.y=+$('symY').value||H/2;s.z=Math.max(.05,+$('symZ').value/100||1);s.a=+$('symAng').value||0;

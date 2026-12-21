@@ -249,6 +249,7 @@ window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})
 window.__upgradeDeepLoad=deepLoad;
 window.__upgradeDeepReset=deepReset;
 window.__upgradeDeepSync=deepSync;
+window.__upgradeNestedSync=nestedSync;
 window.__upgradeDeepLM=m=>({velblur:!!m.velblur});
 const _sceneDraw=window.__upgradeSceneDraw;
 window.__upgradeSceneDraw=(c,fi)=>{ if(_sceneDraw)_sceneDraw(c,fi); drawNested(c,fi); };
