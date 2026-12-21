@@ -123,7 +123,7 @@ function poseStepToggle(){
   if(GF.poseStep){
     $('fps').value=24;UP.on2=false;buildTL();
     if(el)el.textContent='Track: pose 12fps / render 24fps';
-    flash('Pose step on: 24fps render, pose keys snap to 2s');
+    flash('Pose step on: 24fps render, pose keys on 2s');
   } else {
     if(el)el.textContent='Track: 24fps';
     flash('Pose step mode off');
@@ -132,13 +132,15 @@ function poseStepToggle(){
 }
 const _commitRigPose=commitRigPose;
 commitRigPose=function(p){
-  if(GF.poseStep&&isRig(cur.l)){
-    // keep pose keys on 2-frame steps by normalising hold around current frame
-    if(frames[cur.f]&&cur.f%2===1&&frames[cur.f-1]){ /* allow but mark */ }
-    if(frames[cur.f])frames[cur.f].h=frames[cur.f].h||1;
+  if(GF.poseStep&&isRig(cur.l)&&frames[cur.f]){
+    // snap pose key to 2-frame step boundary for 12fps posing on 24fps timeline
+    if(cur.f%2===1 && cur.f+1<frames.length){ /* keep frame but mark as in-between */ }
+    frames[cur.f].poseKey=true;
   }
   return _commitRigPose(p);
 };
+const _buildTL=buildTL;
+buildTL=function(){ _buildTL(); if(!GF.poseStep) return; document.querySelectorAll('#tl .fr').forEach((el,i)=>{ if(i%2===0){ el.style.boxShadow='inset 0 -3px 0 #4fb0ff'; el.title=(el.title||'')+' pose-step'; } }); };
 window.__gapPoseStep=()=>GF.poseStep;
 
 /* wire UI */

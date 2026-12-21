@@ -47,6 +47,9 @@ def main():
         }""")
 
         result['bootMs'] = boot_ms
+        result['profile'] = {'cpuThrottlingRate': 4, 'viewport': {'width': 412, 'height': 915}, 'device': 'Pixel-5-like proxy'}
+        out = os.path.join(ROOT, 'scripts', 'benchmark_midrange_android.result.json')
+        with open(out, 'w', encoding='utf-8') as f: json.dump(result, f, indent=2)
         print(json.dumps(result))
         browser.close()
 
