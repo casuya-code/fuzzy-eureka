@@ -21,7 +21,16 @@ $('tools').innerHTML=TOOLS.map(t=>`<button class="tb" data-t="${t[0]}">${t[1]}<i
 const _col=$('col'); if(_col) _col.oninput=e=>color=e.target.value;
 const _sz=$('sz'); if(_sz) _sz.oninput=e=>{size=+e.target.value; const v=$('szv'); if(v) v.textContent=size};
 const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
-function setTool(t){tool=t;if(window.__flipbookBooted)requestAnimationFrame(()=>render());document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t))}
+function setTool(t){
+  // Accept only known tools; ignore unknown values to avoid stuck UI state.
+  const known = (typeof TOOLS!=='undefined' && TOOLS.some(x=>x[0]===t)) || t==='smear';
+  if(!known) return;
+  tool=t;
+  if(window.__flipbookBooted)requestAnimationFrame(()=>render());
+  document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('on',b.dataset.t==t));
+  const smearBtn=document.getElementById('smearBrushBtn');
+  if(smearBtn) smearBtn.classList.toggle('on', t==='smear');
+}
 document.querySelectorAll('.tb').forEach(b=>b.onclick=()=>setTool(b.dataset.t));setTool('brush');
 function dismissEmptyHint(){const hint=$('emptyHint');if(hint)hint.classList.add('hidden')}
 let stretchedJoints=pose=>{
@@ -231,6 +240,9 @@ function buildTL(){
   const sc=$('scrub');if(sc){sc.max=frames.length;sc.value=cur.f+1}
   if(_tlVisible!==cur.f){const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});_tlVisible=cur.f}
   if(window.__timelineAfterBuild)try{window.__timelineAfterBuild()}catch(e){}
+  /* Feature hooks run inside buildTL itself so handlers that captured the original
+     reference (bound in 07/08 before 14 loads) still get them. */
+  if(window.__gapDecorateTL)try{window.__gapDecorateTL()}catch(e){}
   if(directorCoach&&directorCoach.steps.length)renderDirectorChecklist();else updateCoachHighlights()
 }
 function buildLY(){

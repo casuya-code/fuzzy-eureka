@@ -197,6 +197,7 @@ function sanitizeDirectorPlan(raw){
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
@@ -205,23 +206,30 @@ export default async function handler(req, res) {
 
   const authorization = req.headers?.authorization || req.headers?.Authorization || '';
   const headerKey = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
-  const apiKey = (headerKey && headerKey.length <= 512) ? headerKey : (process.env.GROQ_API_KEY || '').trim();
+  // Ignore the literal "undefined"/"null" strings that can come from JS clients.
+  const cleanHeaderKey = (headerKey && headerKey !== 'undefined' && headerKey !== 'null' && headerKey.length <= 512) ? headerKey : '';
+  const apiKey = cleanHeaderKey || (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
     res.status(401).json({ error: 'Missing Groq API key. Set GROQ_API_KEY in Vercel env or enter your key in the AI panel.' });
     return;
   }
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const rawMessage = (body.message || '').toString();
+    let body;
+    if (typeof req.body === 'string') {
+      try { body = JSON.parse(req.body || '{}'); } catch { res.status(400).json({ error: 'Invalid JSON body' }); return; }
+    } else {
+      body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    }
+    const rawMessage = (body.message == null ? '' : String(body.message));
     if (rawMessage.length > 8000) {
       res.status(413).json({ error: 'Message is too long.' });
       return;
     }
-    const message = rawMessage.slice(0, 8000);
+    const message = rawMessage.slice(0, 8000).trim();
     const directorMode = body.mode === 'director_plan';
     const history = directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-12) : []);
-    if (!message.trim()) {
+    if (!message) {
       res.status(400).json({ error: 'Missing message' });
       return;
     }

@@ -76,6 +76,9 @@ function smearUp(){if(tool!=='smear'||!smearDrw)return false;smearDrw=null;save(
 /* 4.1 pressure-shaped vector stroke width */
 const _vecUp=vecUp;
 vecUp=function(){if(!drw||!drw.vecPath)return _vecUp();if(drw.pts.length>1){const list=vlist(cur.f,cur.l,true);const avg=drw.pts.reduce((s,p)=>s+(p[2]||.6),0)/drw.pts.length;list.push({p:drw.pts,c:color,w:Math.max(1,(+size||6)*(0.45+avg*0.9)),vp:drw.pts.map(p=>+(p[2]||.6).toFixed(3))});}drw=null;save();sync();return true};
+// Re-publish: window.__upgradeVecUp was bound to the original function in
+// 11-vector-strokes.js, so without this the pressure-vector patch never runs.
+window.__upgradeVecUp=vecUp;
 
 /* 3.3 live shatter fracture along detected window edge bounds */
 const _liveShatter=liveShatter;
@@ -98,6 +101,9 @@ liveShatter=function(){
   DEEP.live.push({layer:li,fi:cur.f,src:src.toDataURL(),_canvas:src,parts});
   sync();render();flash(useEdge?'Live shatter fractured along detected window edge':'Live shatter fractured');
 };
+// Re-bind: the button captured the original liveShatter in 12-deep-parity.js
+// before this override existed, so the edge-aware version was unreachable.
+{const b=$('liveShatter');if(b)b.onclick=liveShatter;}
 
 /* 3.2 multi-pass bloom (off by default, cheap capped passes) */
 function applyBloom(ctx){
@@ -133,14 +139,29 @@ function poseStepToggle(){
 const _commitRigPose=commitRigPose;
 commitRigPose=function(p){
   if(GF.poseStep&&isRig(cur.l)&&frames[cur.f]){
-    // snap pose key to 2-frame step boundary for 12fps posing on 24fps timeline
-    if(cur.f%2===1 && cur.f+1<frames.length){ /* keep frame but mark as in-between */ }
+    /* Mark the frame as a pose key so the pose track can be read back on 2s later.
+       (Pose keys land on the frame the user is editing; buildTL decorates even frames.) */
     frames[cur.f].poseKey=true;
   }
   return _commitRigPose(p);
 };
-const _buildTL=buildTL;
-buildTL=function(){ _buildTL(); if(!GF.poseStep) return; document.querySelectorAll('#tl .fr').forEach((el,i)=>{ if(i%2===0){ el.style.boxShadow='inset 0 -3px 0 #4fb0ff'; el.title=(el.title||'')+' pose-step'; } }); };
+/* Decorate the timeline with pose-step marks. This runs from inside buildTL via the
+   __gapDecorateTL hook: handlers in 07/08 bound buildTL before this file loaded, so an
+   override of the global would never reach them. Marks must stay idempotent because the
+   hook can run more than once per rebuild. */
+function decoratePoseSteps(){
+  document.querySelectorAll('#tl .fr').forEach((el,i)=>{
+    if(!GF.poseStep){
+      /* clear marks left over from a previous pose-step build */
+      if(i%2===0&&el.style.boxShadow)el.style.boxShadow='';
+      return;
+    }
+    if(i%2!==0)return;
+    el.style.boxShadow='inset 0 -3px 0 #4fb0ff';
+    if(!/pose-step/.test(el.title||''))el.title=(el.title||'')+' pose-step';
+  });
+}
+window.__gapDecorateTL=decoratePoseSteps;
 window.__gapPoseStep=()=>GF.poseStep;
 
 /* wire UI */
