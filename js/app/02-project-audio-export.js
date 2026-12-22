@@ -189,7 +189,8 @@ function capMotion(k,i,K){
   return {a:1,dy:0,s:1};
 }
 function capDraw(t,caps,i){
-  const c=(caps||[]).filter(k=>i>=k.a&&i<=k.b);
+  const fi=(typeof i==='number'&&isFinite(i))?i:0;
+  const c=(caps||[]).filter(k=>fi>=k.a&&fi<k.b+1);
   if(!c.length)return;
   t.save();
   const K=Math.min(W,H)/540;
@@ -207,7 +208,7 @@ function capDraw(t,caps,i){
       if(t.measureText(q).width>maxW&&ln){L.push(ln);ln=w}else ln=q
     }
     L.push(ln||'');
-    const m=capMotion(k,i,K);
+    const m=capMotion(k,fi,K);
     t.save();
     t.globalAlpha*=m.a;
     if(m.dy||m.s!==1){t.translate(x,y+m.dy);t.scale(m.s,m.s);t.translate(-x,-y)}

@@ -7,29 +7,32 @@ function localPoint(q,p){
   const t=q._t||[1,0,0,1,0,0],det=t[0]*t[3]-t[1]*t[2];if(!det)return [-1,-1];
   return [(t[3]*(p.x-t[4])-t[2]*(p.y-t[5]))/det,(-t[1]*(p.x-t[4])+t[0]*(p.y-t[5]))/det];
 }
-function layerCanvas(li,fi){const m=LM[li];if(!m||!m.v)return null;if(m.s&&m.sc)return m.sc;return frames[fi]&&frames[fi].c[li]}
+function layerCanvas(li,fi){const m=LM[li];if(!m||!m.v)return null;if(m.s&&m.sc)return m.sc;const idx=(typeof fi==='number'&&isFinite(fi))?Math.max(0,Math.min(frames.length-1,Math.floor(fi))):0;return frames[idx]&&frames[idx].c[li]}
 function targetPos(target,socket,fi){
+  const f=(typeof fi==='number'&&isFinite(fi))?fi:0;
+  const idx=Math.max(0,Math.min(frames.length-1,Math.floor(f)));
   const li=target==null||target===''?(isRig(cur.l)?cur.l:LM.findIndex(m=>m.type==='rig'&&m.v)):+target;
   if(!(li>=0)||!LM[li])return null;
-  const m=LM[li],off=window.__upgradeParentOffset?window.__upgradeParentOffset(li,frames[fi]||frames[0],m):[0,0];
+  const m=LM[li],off=window.__upgradeParentOffset?window.__upgradeParentOffset(li,frames[idx]||frames[0],m):[0,0];
   if(m.type==='rig'){
-    const pose=rigPoseFor(fi,li)||m.rig,j=pose&&pose.j&&pose.j[socket||'hip'];
+    const pose=rigPoseFor(f,li)||m.rig,j=pose&&pose.j&&pose.j[socket||'hip'];
     if(j)return {x:j.x+off[0],y:j.y+off[1]};
   }
-  const q=layerCanvas(li,fi);
+  const q=layerCanvas(li,idx);
   if(q){const t=q._t||[1,0,0,1,0,0];return {x:t[0]*W/2+t[2]*H/2+t[4]+off[0],y:t[1]*W/2+t[3]*H/2+t[5]+off[1]}}
   return {x:W/2+off[0],y:H/2+off[1]};
 }
 function impactEnergy(fi){
-  if(fi<0||fi>=frames.length)return 0;let best=0;
+  const f=(typeof fi==='number'&&isFinite(fi))?Math.floor(fi):-1;
+  if(f<0||f>=frames.length)return 0;let best=0;
   for(let li=0;li<LM.length;li++){
     if(!isRig(li)||!LM[li].v)continue;
-    const now=rigPoseFor(fi,li)||LM[li].rig,prev=rigPoseFor(Math.max(0,fi-1),li)||now;
+    const now=rigPoseFor(f,li)||LM[li].rig,prev=rigPoseFor(Math.max(0,f-1),li)||now;
     for(const k of ['lHa','rHa','lFo','rFo']){
       const a=prev&&prev.j&&prev.j[k],b=now&&now.j&&now.j[k];if(!a||!b)continue;
       const speed=Math.hypot(b.x-a.x,b.y-a.y);if(speed<1)continue;
       for(let ti=0;ti<LM.length;ti++){
-        if(ti===li||!LM[ti].v)continue;const q=layerCanvas(ti,fi);if(!q)continue;
+        if(ti===li||!LM[ti].v)continue;const q=layerCanvas(ti,f);if(!q)continue;
         const lp=localPoint(q,b);if(lp[0]<0||lp[1]<0||lp[0]>=q.width||lp[1]>=q.height)continue;
         try{const alpha=alphaAt(q,lp[0],lp[1]);if(alpha>8)best=Math.max(best,speed*(alpha/255))}catch(e){}
       }
@@ -92,21 +95,25 @@ function nestedSync(){
 
 /* Light source, velocity blur and live rigid shatter. */
 function layerCenter(m,fi,fr){
-  if(m.type==='rig'){const p=rigPoseFor(fi,LM.indexOf(m))||m.rig,j=p&&p.j&&(p.j.hip||p.j.head);if(j)return j}
-  const q=layerCanvas(LM.indexOf(m),fi),t=q&&q._t||[1,0,0,1,0,0];return {x:t[0]*W/2+t[2]*H/2+t[4],y:t[1]*W/2+t[3]*H/2+t[5]};
+  const f=(typeof fi==='number'&&isFinite(fi))?fi:deepFi(fr);
+  if(m.type==='rig'){const p=rigPoseFor(f,LM.indexOf(m))||m.rig,j=p&&p.j&&(p.j.hip||p.j.head);if(j)return j}
+  const q=layerCanvas(LM.indexOf(m),Math.floor(f)),t=q&&q._t||[1,0,0,1,0,0];return {x:t[0]*W/2+t[2]*H/2+t[4],y:t[1]*W/2+t[3]*H/2+t[5]};
 }
 function lightOffset(m,fr,fi){
   if(!DEEP.light.on||!(m.shadow>0))return null;
-  const c=layerCenter(m,fi==null?deepFi(fr):fi,fr),dx=c.x-DEEP.light.x,dy=c.y-DEEP.light.y,d=Math.max(1,Math.hypot(dx,dy)),len=m.shadow*48;
+  const f=(fi==null?deepFi(fr):fi);
+  const c=layerCenter(m,f,fr),dx=c.x-DEEP.light.x,dy=c.y-DEEP.light.y,d=Math.max(1,Math.hypot(dx,dy)),len=m.shadow*48;
   return [dx/d*len,dy/d*len];
 }
 function motionVector(m,fi,fr){
+  const f=(typeof fi==='number'&&isFinite(fi))?fi:deepFi(fr);
   if(m.type==='rig'){
-    const li=LM.indexOf(m),a=rigPoseFor(Math.max(0,fi-1),li)||m.rig,b=rigPoseFor(fi,li)||m.rig;
+    const li=LM.indexOf(m),a=rigPoseFor(Math.max(0,f-1),li)||m.rig,b=rigPoseFor(f,li)||m.rig;
     const aj=a&&a.j&&a.j.hip,bj=b&&b.j&&b.j.hip;if(!aj||!bj)return {dx:0,dy:0};
     return {dx:bj.x-aj.x,dy:bj.y-aj.y};
   }
-  const li=LM.indexOf(m),a=layerCanvas(li,Math.max(0,fi-1)),b=layerCanvas(li,fi);
+  const li=LM.indexOf(m),i0=Math.max(0,Math.floor(f)-1),i1=Math.max(0,Math.floor(f));
+  const a=layerCanvas(li,i0),b=layerCanvas(li,i1);
   const at=a&&a._t,bt=b&&b._t;return {dx:(bt?bt[4]:0)-(at?at[4]:0),dy:(bt?bt[5]:0)-(at?at[5]:0)};
 }
 function velDir(m,fi,fr){

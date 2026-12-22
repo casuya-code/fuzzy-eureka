@@ -105,6 +105,18 @@ def main():
             }catch(e){ out.floatDraw='ERR: '+(e&&e.message||e); }
             try{ const pt=targetPos(rigLi,'hip',2.5); out.floatTarget=!!(pt&&Number.isFinite(pt.x)); }
             catch(e){ out.floatTarget='ERR: '+(e&&e.message||e); }
+
+            // Captions must remain visible during fractional playback/export inside the frame hold.
+            const caps=[{a:2,b:2,t:'CAPTION',al:'center',st:'solid',an:'',af:6}];
+            const ink=()=>{const d=x.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n};
+            x.clearRect(0,0,c.width,c.height); capDraw(x,caps,2.5); out.capFloat=ink();
+
+            // Raster camera-follow target must resolve at fractional frame time.
+            frames[0].c[0]._t=[1,0,0,1,150,90];
+            UP.follow=true; UP.target=0; UP.shake=false; UP.collide=false;
+            const camFloat=window.__upgradeCam?window.__upgradeCam(0.5,CAM):camAt(0.5,CAM);
+            out.followFloatX=camFloat&&camFloat.x;
+            out.followFloatY=camFloat&&camFloat.y;
             UP.follow=false; tool='brush'; stop();
             return {ok:true,out};
           } catch(e) { return {ok:false,error:String(e),stack:e.stack,out}; }
@@ -144,6 +156,8 @@ def main():
 
     assert r['rigLi'] >= 0
     assert r['floatDraw'] == 'ok' and r['floatTarget'] is True
+    assert r['capFloat'] > 0, 'caption should remain visible within its frame hold'
+    assert near(r['followFloatX'], 630) and near(r['followFloatY'], 360), 'camera follow should track raster transform at float frame'
     assert not errors, errors
     print('PLAYBACK EXPORT PASSED')
 
