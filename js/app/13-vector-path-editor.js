@@ -297,6 +297,28 @@ $('pathSimplify') && ($('pathSimplify').onclick=()=>pathEdit(s=>{
   if(out.length>=2 && out.length<=ns.length) s.p=out;
   PATH.node=-1;
 },'Path simplified'));
+$('pathReverse') && ($('pathReverse').onclick=()=>pathEdit(s=>{
+  const ns=s.p||[]; if(ns.length<2) return;
+  s.p = ns.slice().reverse().map(n=>{
+    if(!Array.isArray(n)) return n;
+    const c=n.slice();
+    // swap in/out handles (indices 3,4 <-> 5,6) to preserve curve shape on reverse
+    const hasIn = c.length>4;
+    const hasOut = c.length>5;
+    const inX = hasIn ? (+c[3]||0) : 0, inY = c.length>4 ? (+c[4]||0) : 0;
+    const outX = hasOut ? (+c[5]||0) : 0, outY = c.length>6 ? (+c[6]||0) : 0;
+    if(hasIn || hasOut){
+      if(c.length<5) c.length=5;
+      c[3]=outX; c[4]=outY;
+      if(c.length<7) c.length=7;
+      c[5]=inX; c[6]=inY;
+    }
+    return c;
+  });
+  if(Array.isArray(s.widthProfile) && s.widthProfile.length===ns.length) s.widthProfile = s.widthProfile.slice().reverse();
+  if(Array.isArray(s.hints)) s.hints = s.hints.map(pair=>Array.isArray(pair)?[pair[1],pair[0]]:pair);
+  PATH.node = (PATH.node>=0 && PATH.node<ns.length) ? (ns.length-1-PATH.node) : -1;
+},'Path reversed'));
 $('pathDup') && ($('pathDup').onclick=()=>{
   const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
   vecPush();

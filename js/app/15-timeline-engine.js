@@ -215,6 +215,10 @@
     var t = +tFloat;
     if (!Number.isFinite(t)) t = 0;
     var spans = track.spans;
+    if (typeof window !== 'undefined' && window.__interpStepped && window.__interpStepped()) {
+      var heldS = lastKeyAtOrBefore(keys, t) || keys[0];
+      return heldS ? { props: Object.assign({}, heldS.props), held: true } : null;
+    }
 
     if (Array.isArray(spans) && spans.length) {
       for (var i = 0; i < spans.length; i++) {
@@ -287,6 +291,15 @@
     if (!Array.isArray(keys) || !keys.length) return null;
     var t = +tFloat;
     if (!Number.isFinite(t)) t = 0;
+    if (typeof window !== 'undefined' && window.__interpStepped && window.__interpStepped()) {
+      var aS = null;
+      for (var is = 0; is < keys.length; is++) { var ks = keys[is]; if (!ks) continue; if (+ks.f <= t) aS = ks; }
+      if (!aS) aS = keys[0];
+      var baseS = { x: +aS.x, y: +aS.y, z: +aS.z, a: +aS.a || 0 };
+      if (aS.tint != null) baseS.tint = aS.tint;
+      if (aS.attachedLayer != null) baseS.attachedLayer = aS.attachedLayer;
+      return baseS;
+    }
     var a = null, b = null;
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];

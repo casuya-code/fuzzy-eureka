@@ -36,6 +36,20 @@ function solveIK(pose, which, target){
   let pick=(d1<=d2)?p1:p2;
   // bias knees to bend forward (downward on screen) when ambiguous
   if(which==='lFo'||which==='rFo'){const down1=p1.y,down2=p2.y; if(Math.abs(d1-d2)<L1*0.5) pick=(down1>=down2)?p1:p2;}
+  // honor explicit pole/bend-direction flag (1 vs -1) for the middle joint
+  const poleRaw = pose && pose.pole ? pose.pole[B] : undefined;
+  const pole = (poleRaw===-1 || poleRaw==='-1' || poleRaw===false) ? -1 : (poleRaw===1 || poleRaw==='1' || poleRaw===true ? 1 : null);
+  if(pole!==null){
+    const cross=(px,py)=> (dx*(py-a.y) - dy*(px-a.x)); // cross of A->C and A->B
+    const c1=cross(p1.x,p1.y), c2=cross(p2.x,p2.y);
+    const eps=1e-6;
+    const s1=c1>eps?1:(c1<-eps?-1:0);
+    const s2=c2>eps?1:(c2<-eps?-1:0);
+    if(s1===pole && s2!==pole) pick=p1;
+    else if(s2===pole && s1!==pole) pick=p2;
+    else if(s1===pole && s2===pole) pick=(d1<=d2)?p1:p2;
+    // if neither matches (degenerate/straight), keep legacy pick
+  }
   pose.j[B].x=pick.x; pose.j[B].y=pick.y; pose.j[C].x=a.x+dx; pose.j[C].y=a.y+dy;
 }
 function moveRigJoint(pose, name, to){
@@ -78,8 +92,10 @@ function syncRigUI(){
   $('rgc').disabled=$('rgw').disabled=$('rgh').disabled=$('rgs').disabled=!rig;
   $('rgk').disabled=$('rgR').disabled=!rig; $('psvPose').disabled=$('pdlPose').disabled=!rig;
   const del=$('rgDelKey'); if(del) del.disabled=!rig;
+  const pb=$('rgPole'); if(pb) pb.disabled=!rig;
   if(rig){const p=rigPoseFor(cur.f,cur.l)||m.rig; $('rgc').value=p.stroke||'#16202b'; $('rgw').value=p.width||6; $('rgh').value=p.head||'solid'; $('rgs').value=Math.round((p.scale||1)*100);}
   if(m){$('glowI').value=m.glow||0; $('glowC').value=m.glowC||'#7df9ff';}
+  if(window.__syncGlowUI) window.__syncGlowUI();
   const st=$('rigPoseStatus'); if(st) st.textContent=rigPoseStatusText();
   renderPoseList();
 }
@@ -89,7 +105,7 @@ $('rgw').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.width=+e.ta
 $('rgh').onchange=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.head=e.target.value;commitRigPose(p)};
 $('rgs').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();const ns=(+e.target.value||100)/100;const os=p.scale||1;const cxp=p.j.hip.x,cyp=p.j.hip.y;for(const k in p.j){p.j[k].x=cxp+(p.j[k].x-cxp)*ns/os;p.j[k].y=cyp+(p.j[k].y-cyp)*ns/os}p.scale=ns;commitRigPose(p)};
 function getEditPose(){const m=LM[cur.l]; if(!isRig(cur.l))return null; let p=frames[cur.f].rig&&frames[cur.f].rig[cur.l]; if(!p){p=rigCopy(rigPoseFor(cur.f,cur.l)||m.rig); setRigPose(cur.f,cur.l,p)} return p}
-function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ sync(); save()}
+function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ if(window.dismissEmptyHint) window.dismissEmptyHint(); sync(); save()}
 $('rgk').onclick=()=>{if(!isRig(cur.l))return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
 $('rgR').onclick=()=>{if(!isRig(cur.l))return;const p=defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
 $('rgDelKey').onclick=()=>{if(!isRig(cur.l))return;const f=frames[cur.f]; if(!f.rig||!f.rig[cur.l]){flash('No pose key on frame '+(cur.f+1));return;} delete f.rig[cur.l]; syncRigUI(); render(); save(); flash('Cleared pose key on frame '+(cur.f+1)+' (using previous/default pose)');};
@@ -142,14 +158,50 @@ $('rgDup').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); con
   frames.forEach(f=>{f.c.splice(cur.l+1,0,mk()); if(!f.rig)f.rig={}; const nr={}; for(const k in f.rig){const ki=+k; nr[ki>=cur.l+1?ki+1:ki]=f.rig[k];} f.rig=nr; f.rig[cur.l+1]=rigCopy(pose);});
   cur.l++; hist=[]; sync(); flash('Rig duplicated');};
 
+let LAST_POLE_JOINT='rEl';
+function poleJointFor(name){
+  const map={lHa:'lEl',lEl:'lEl',rHa:'rEl',rEl:'rEl',lFo:'lKn',lKn:'lKn',rFo:'rKn',rKn:'rKn'};
+  return map[name]||null;
+}
+function limbEndForPole(poleJoint){
+  return ({lEl:'lHa',rEl:'rHa',lKn:'lFo',rKn:'rFo'})[poleJoint]||null;
+}
+function flipRigBend(jointName){
+  if(!isRig(cur.l)) return flash('Select a Rig layer first');
+  const pj=poleJointFor(jointName||LAST_POLE_JOINT);
+  if(!pj){ flash('Pick a hand, foot, elbow, or knee first'); return false; }
+  const pose=getEditPose();
+  pushH(); // capture pre-change state for undo
+  if(!pose.pole) pose.pole={lEl:1,rEl:1,lKn:1,rKn:1};
+  pose.pole[pj] = (pose.pole[pj]===-1)?1:-1;
+  LAST_POLE_JOINT=pj;
+  const end=limbEndForPole(pj);
+  if(end && pose.j[end]) solveIK(pose, end, {x:pose.j[end].x, y:pose.j[end].y});
+  if(window.__upgradePinsApply) window.__upgradePinsApply(pose);
+  commitRigPose(pose);
+  render();
+  const label={lEl:'left elbow',rEl:'right elbow',lKn:'left knee',rKn:'right knee'}[pj]||pj;
+  flash('Bend flipped: '+label);
+  return true;
+}
+window.__flipRigBend=flipRigBend;
+window.__poleJointFor=poleJointFor;
+window.__setLastPoleJoint=(name)=>{ const pj=poleJointFor(name); if(pj) LAST_POLE_JOINT=pj; };
+window.__limbEndForPole=limbEndForPole;
+const _rgPole=$('rgPole'); if(_rgPole) _rgPole.onclick=()=>flipRigBend();
+
 /* Pose presets */
 let POSES=[
-  {n:'Idle',d:null},{n:'Guard',d:null},{n:'Wind-Up',d:null},{n:'Punch',d:null},{n:'Flying Kick',d:null},{n:'Knockback',d:null},
+  {n:'Idle',d:null},{n:'Run',d:null},{n:'Run Pass',d:null},{n:'Guard',d:null},{n:'Crouch',d:null},{n:'Wind-Up',d:null},{n:'Punch',d:null},{n:'Uppercut',d:null},{n:'Flying Kick',d:null},{n:'Knockback',d:null},
   {n:'Neutral',d:null},{n:'Tucked Flip',d:null},{n:'Landing Crouch',d:null},{n:'Hover Guard',d:null}
 ];
 function makePose(name){ // built-in poses relative to canvas
   const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18; const b=defRig(1); const J=b.j;
   if(name==='Neutral'){return b}
+  if(name==='Run'){J.head.x=cx+s*0.25;J.head.y=cy-s*1.45;J.neck.x=cx+s*0.15;J.neck.y=cy-s*1.0;J.spineCtrl.x=cx+s*0.08;J.spineCtrl.y=cy-s*0.55;J.hip.x=cx;J.hip.y=cy-s*0.05;J.lSh.x=cx-s*0.2;J.lSh.y=cy-s*0.95;J.rSh.x=cx+s*0.45;J.rSh.y=cy-s*0.95;J.lEl.x=cx-s*0.65;J.lEl.y=cy-s*0.55;J.lHa.x=cx-s*0.95;J.lHa.y=cy-s*0.2;J.rEl.x=cx+s*0.75;J.rEl.y=cy-s*0.65;J.rHa.x=cx+s*1.0;J.rHa.y=cy-s*0.25;J.lKn.x=cx-s*0.45;J.lKn.y=cy+s*0.55;J.lFo.x=cx-s*0.75;J.lFo.y=cy+s*1.15;J.rKn.x=cx+s*0.45;J.rKn.y=cy+s*0.45;J.rFo.x=cx+s*0.25;J.rFo.y=cy+s*1.2;}
+  if(name==='Run Pass'){J.head.x=cx+s*0.1;J.head.y=cy-s*1.5;J.neck.x=cx+s*0.05;J.neck.y=cy-s*1.02;J.spineCtrl.x=cx+s*0.02;J.spineCtrl.y=cy-s*0.55;J.hip.x=cx;J.hip.y=cy-s*0.05;J.lSh.x=cx-s*0.25;J.lSh.y=cy-s*0.95;J.rSh.x=cx+s*0.35;J.rSh.y=cy-s*0.95;J.lEl.x=cx-s*0.55;J.lEl.y=cy-s*0.75;J.lHa.x=cx-s*0.55;J.lHa.y=cy-s*0.35;J.rEl.x=cx+s*0.55;J.rEl.y=cy-s*0.55;J.rHa.x=cx+s*0.75;J.rHa.y=cy-s*0.15;J.lKn.x=cx-s*0.15;J.lKn.y=cy+s*0.65;J.lFo.x=cx-s*0.15;J.lFo.y=cy+s*1.3;J.rKn.x=cx+s*0.45;J.rKn.y=cy+s*0.2;J.rFo.x=cx+s*0.45;J.rFo.y=cy+s*0.75;}
+  if(name==='Crouch'){J.head.x=cx+s*0.05;J.head.y=cy-s*0.95;J.neck.x=cx+s*0.02;J.neck.y=cy-s*0.55;J.spineCtrl.x=cx;J.spineCtrl.y=cy-s*0.2;J.hip.x=cx;J.hip.y=cy+s*0.15;J.lSh.x=cx-s*0.35;J.lSh.y=cy-s*0.45;J.rSh.x=cx+s*0.35;J.rSh.y=cy-s*0.45;J.lEl.x=cx-s*0.55;J.lEl.y=cy-s*0.15;J.lHa.x=cx-s*0.35;J.lHa.y=cy+s*0.15;J.rEl.x=cx+s*0.55;J.rEl.y=cy-s*0.15;J.rHa.x=cx+s*0.35;J.rHa.y=cy+s*0.15;J.lKn.x=cx-s*0.45;J.lKn.y=cy+s*0.7;J.lFo.x=cx-s*0.65;J.lFo.y=cy+s*1.25;J.rKn.x=cx+s*0.45;J.rKn.y=cy+s*0.7;J.rFo.x=cx+s*0.65;J.rFo.y=cy+s*1.25;}
+  if(name==='Uppercut'){J.head.x=cx+s*0.05;J.head.y=cy-s*1.6;J.neck.x=cx+s*0.02;J.neck.y=cy-s*1.1;J.spineCtrl.x=cx;J.spineCtrl.y=cy-s*0.6;J.hip.x=cx;J.hip.y=cy-s*0.05;J.lSh.x=cx-s*0.35;J.lSh.y=cy-s*1.0;J.rSh.x=cx+s*0.35;J.rSh.y=cy-s*1.0;J.lEl.x=cx-s*0.55;J.lEl.y=cy-s*0.55;J.lHa.x=cx-s*0.35;J.lHa.y=cy-s*0.2;J.rEl.x=cx+s*0.25;J.rEl.y=cy-s*1.2;J.rHa.x=cx+s*0.2;J.rHa.y=cy-s*1.75;J.lKn.x=cx-s*0.3;J.lKn.y=cy+s*0.6;J.lFo.x=cx-s*0.45;J.lFo.y=cy+s*1.25;J.rKn.x=cx+s*0.35;J.rKn.y=cy+s*0.55;J.rFo.x=cx+s*0.25;J.rFo.y=cy+s*1.25;}
   if(name==='Tucked Flip'){J.spineCtrl.x=cx+s*.08;J.spineCtrl.y=cy-s*.25;J.head.x=cx+s*.15;J.head.y=cy+s*.05;J.lEl.x=cx-s*.18;J.lEl.y=cy-s*.35;J.rEl.x=cx+s*.18;J.rEl.y=cy-s*.35;J.lHa.x=cx-s*.1;J.lHa.y=cy-s*.15;J.rHa.x=cx+s*.1;J.rHa.y=cy-s*.15;J.lKn.x=cx-s*.12;J.lKn.y=cy+s*.1;J.rKn.x=cx+s*.12;J.rKn.y=cy+s*.1;J.lFo.x=cx-s*.2;J.lFo.y=cy-s*.05;J.rFo.x=cx+s*.2;J.rFo.y=cy-s*.05}
   if(name==='Landing Crouch'){J.hip.y=cy+s*.2;J.spineCtrl.y=cy-s*.15;J.neck.y=cy-s*.35;J.head.y=cy-s*.55;J.lKn.y=cy+s*.7;J.rKn.y=cy+s*.7;J.lFo.y=cy+s*.95;J.rFo.y=cy+s*.95;J.lHa.y=cy+s*.15;J.rHa.y=cy+s*.15}
   if(name==='Hover Guard'){J.lEl.x=cx-s*.45;J.lEl.y=cy-s*.55;J.lHa.x=cx-s*.15;J.lHa.y=cy-s*.85;J.rEl.x=cx+s*.45;J.rEl.y=cy-s*.55;J.rHa.x=cx+s*.15;J.rHa.y=cy-s*.85;J.lFo.y-=s*.15;J.rFo.y-=s*.15}
@@ -235,7 +287,7 @@ function mirrorPosePreset(preset, newName){
 }
 function makeNamedPose(name){
   // First: built-in named poses in this app
-  const builtIn = ['Idle','Guard','Wind-Up','Punch','Flying Kick','Knockback','Neutral','Tucked Flip','Landing Crouch','Hover Guard'];
+  const builtIn = ['Idle','Run','Run Pass','Guard','Crouch','Wind-Up','Punch','Uppercut','Flying Kick','Knockback','Neutral','Tucked Flip','Landing Crouch','Hover Guard'];
   if(builtIn.includes(name)) return {n:name,d:makePose(name)};
   const base=defRig(1), J=base.j, cx=W/2, cy=H/2, s=Math.min(W,H)*0.18;
   const set=(k,x,y)=>{ if(J[k]){ J[k].x=x; J[k].y=y; } };
