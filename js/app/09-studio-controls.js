@@ -86,7 +86,8 @@ function upgradeCam(i,cams){
   }
   if(UP.collide){
     let best=0,src=i;
-    for(let fi=Math.max(0,i-3);fi<=Math.min(frames.length-1,i+3);fi++){const e=window.__upgradeImpact?window.__upgradeImpact(fi):0;const m=decayed(Math.min(48,6+e*2),fi);if(m>best){best=m;src=fi}}
+    const i0=Math.max(0,Math.floor(i)-3), i1=Math.min(frames.length-1,Math.ceil(i)+3);
+    for(let fi=i0;fi<=i1;fi++){const e=window.__upgradeImpact?window.__upgradeImpact(fi):0;const m=decayed(Math.min(48,6+e*2),fi);if(m>best){best=m;src=fi}}
     if(best>0){const n=i-src;out.x+=(n%2?best:-best);out.y+=(n%3?-best/2:best/2)}
   }
   return out;
