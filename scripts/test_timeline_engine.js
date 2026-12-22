@@ -372,6 +372,39 @@ T.deleteFrame(delBefore, 0);
 assert.deepStrictEqual(delBefore.layerTimeline[1].keyframes.map(k => k.f), [1, 3]);
 assert.deepStrictEqual(delBefore.layerTimeline[1].spans, [{ from: 1, to: 3, kind: 'shape', ease: 'linear' }]);
 
+// range insert: allows at=0, shifts keys/spans/camera keys at or after insertion point
+const rangeIns = makeFrScene();
+const rangeInsCam = rangeIns.cam;
+assert.strictEqual(T.insertFrameRange(rangeIns, 0, 2), true);
+assert.deepStrictEqual(rangeIns.layerTimeline[1].keyframes.map(k => k.f), [2, 4, 6]);
+assert.deepStrictEqual(rangeIns.layerTimeline[1].spans.map(s => [s.from, s.to]), [[2, 4], [4, 6]]);
+assert.deepStrictEqual(rangeIns.cameraTimeline.map(k => k.f), [2, 4, 6]);
+assert.strictEqual(rangeIns.cameraTimeline, rangeInsCam, 'range insert keeps camera array identity');
+assert.strictEqual(T.insertFrameRange(rangeIns, -1, 1), false, 'negative range insert rejected');
+assert.strictEqual(T.insertFrameRange(rangeIns, 1, 0), false, 'zero-count range insert rejected');
+
+// range delete: keys in range drop, later keys shift left, spans collapse like repeated deleteFrame
+const rangeDel = makeFrScene();
+assert.strictEqual(T.deleteFrameRange(rangeDel, 1, 2), true);
+assert.deepStrictEqual(rangeDel.layerTimeline[1].keyframes.map(k => [k.f, k.props.x]), [[0, 0], [2, 40]]);
+assert.ok(Array.isArray(rangeDel.layerTimeline[1].spans), 'range delete keeps explicit spans mode');
+assert.strictEqual(rangeDel.layerTimeline[1].spans.length, 0);
+assert.deepStrictEqual(rangeDel.cameraTimeline.map(k => [k.f, k.x]), [[0, 10], [2, 40]]);
+assert.strictEqual(T.deleteFrameRange(rangeDel, 3, 2), false, 'reversed range rejected');
+assert.strictEqual(T.deleteFrameRange(rangeDel, -1, 1), false, 'negative range rejected');
+
+// range delete interior of a span shrinks the span without dropping it
+const rangeInner = makeFrScene();
+rangeInner.layerTimeline[1].keyframes = [
+  { f: 0, props: { x: 0 }, ease: 'linear' },
+  { f: 4, props: { x: 40 }, ease: 'linear' }
+];
+rangeInner.layerTimeline[1].spans = [{ from: 0, to: 4, kind: 'motion', ease: 'linear' }];
+assert.strictEqual(T.deleteFrameRange(rangeInner, 1, 2), true);
+assert.deepStrictEqual(rangeInner.layerTimeline[1].keyframes.map(k => [k.f, k.props.x]), [[0, 0], [2, 40]]);
+assert.deepStrictEqual(rangeInner.layerTimeline[1].spans, [{ from: 0, to: 2, kind: 'motion', ease: 'linear' }]);
+approx(T.sampleLayer(rangeInner.layerTimeline, 1, 1).props.x, 20, 1e-6, 'shrunk span interpolates');
+
 // swap frames swaps keys and camera keys at those frames
 const swScene = makeFrScene();
 const swCam = swScene.cam;
@@ -381,6 +414,41 @@ assert.deepStrictEqual(swScene.cameraTimeline.map(k => [k.f, k.x]), [[0, 40], [2
 assert.strictEqual(swScene.cameraTimeline, swCam);
 T.swapFrames(swScene, 1, 1);
 assert.deepStrictEqual(swScene.layerTimeline[1].keyframes.map(k => k.f), [0, 2, 4], 'swap same frame is a no-op');
+
+// --- Motion editor helpers: sampleLayerProp + setLayerEase ---
+const meTrack = {
+  keyframes: [
+    { f: 0, props: { x: 0, y: 5, scaleX: 1, opacity: 0.2 }, ease: 'linear' },
+    { f: 4, props: { x: 40, y: 15, scaleX: 2, opacity: 1 }, ease: 'easeout' }
+  ],
+  spans: [
+    { from: 0, to: 4, kind: 'motion', ease: 'linear' },
+    { from: 4, to: 8, kind: 'motion', ease: 'easeout' }
+  ]
+};
+approx(T.sampleLayerProp(meTrack, 2, 'x'), 20, 1e-6, 'sampleLayerProp interpolates x');
+approx(T.sampleLayerProp(meTrack, 2, 'opacity'), 0.6, 1e-6, 'sampleLayerProp interpolates opacity');
+approx(T.sampleLayerProp(meTrack, 8, 'scaleX'), 2, 1e-6, 'sampleLayerProp holds last key');
+assert.strictEqual(T.sampleLayerProp({ keyframes: [{ f: 3, props: { x: 1 } }] }, 1, 'x'), null, 'sampleLayerProp null before first key');
+assert.strictEqual(T.sampleLayerProp(meTrack, 2, 'missing'), null, 'sampleLayerProp unknown prop null');
+
+const easeScene = { layerTimeline: { 0: JSON.parse(JSON.stringify(meTrack)) } };
+assert.strictEqual(T.setLayerEase(easeScene, 0, 0, 'easeinout'), true);
+assert.strictEqual(easeScene.layerTimeline[0].keyframes[0].ease, 'easeinout');
+assert.strictEqual(easeScene.layerTimeline[0].spans[0].ease, 'easeinout', 'outgoing span ease updated');
+assert.strictEqual(easeScene.layerTimeline[0].spans[1].ease, 'easeout', 'other span untouched');
+assert.strictEqual(easeScene.layerTimeline[0].keyframes[1].ease, 'easeout', 'other key untouched');
+const bezEase = { type: 'cubic-bezier', x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 };
+assert.strictEqual(T.setLayerEase(easeScene, 0, 4, bezEase), true);
+assert.deepStrictEqual(easeScene.layerTimeline[0].keyframes[1].ease, bezEase);
+assert.deepStrictEqual(easeScene.layerTimeline[0].spans[1].ease, bezEase);
+assert.notStrictEqual(easeScene.layerTimeline[0].keyframes[1].ease, easeScene.layerTimeline[0].spans[1].ease, 'ease object copied per target');
+assert.strictEqual(T.setLayerEase(easeScene, 0, 99, 'linear'), false, 'setLayerEase requires existing key');
+// implicit spans: key ease still updates
+const implicitEase = { layerTimeline: { 0: { keyframes: [{ f: 0, props: { x: 0 }, ease: 'linear' }, { f: 4, props: { x: 40 } }] } } };
+assert.strictEqual(T.setLayerEase(implicitEase, 0, 0, 'easein'), true);
+assert.strictEqual(implicitEase.layerTimeline[0].keyframes[0].ease, 'easein');
+approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'implicit easein sample');
 
 // Phase 5: float-frame timing helpers
 {

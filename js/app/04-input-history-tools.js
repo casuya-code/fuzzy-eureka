@@ -11,7 +11,18 @@ function pushH(){if(isRig(cur.l)){hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPose
 function undo(){const h=hist.pop();if(!h)return;if(window.__upgradeUndo&&window.__upgradeUndo(h)){cur.f=h.f;cur.l=h.l;sync();return}if('rig' in h){const curPose=rigPoseFor(h.f,h.l); redo.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig); cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;redo.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;redo.push({f:h.f,l:h.l,d:snapCtx(x)});restoreCtx(x,h.d);cur.f=h.f;cur.l=h.l;sync()}
 function redoF(){const h=redo.pop();if(!h)return;if(window.__upgradeRedo&&window.__upgradeRedo(h)){cur.f=h.f;cur.l=h.l;sync();return}if('rig' in h){const curPose=rigPoseFor(h.f,h.l); hist.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); if(h.rig){setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig);} cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;hist.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;hist.push({f:h.f,l:h.l,d:snapCtx(x)});restoreCtx(x,h.d);cur.f=h.f;cur.l=h.l;sync()}
 $('undo').onclick=undo;$('redo').onclick=redoF;
-const pt=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};
+const pt=e=>{const r=cv.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;const snapOn=$('snapOn');const snapCenter=$('snapCenter');const snapPoint=$('snapPoint');const gridOn=!!(snapOn&&snapOn.checked);const centerOn=snapCenter?!!snapCenter.checked:gridOn;const pointOn=!!(snapPoint&&snapPoint.checked);if(gridOn){const g=Math.max(2,+(($('gridSize')&&$('gridSize').value)||32)||32);x=Math.round(x/g)*g;y=Math.round(y/g)*g;if(centerOn){const th=Math.max(6,g/3);const targetsX=[0,W/2,W];const targetsY=[0,H/2,H];for(const tx of targetsX){if(Math.abs(x-tx)<=th){x=tx;break;}}for(const ty of targetsY){if(Math.abs(y-ty)<=th){y=ty;break;}}}}else if(centerOn){const th=Math.max(8,Math.min(W,H)*0.02);const targetsX=[0,W/2,W];const targetsY=[0,H/2,H];for(const tx of targetsX){if(Math.abs(x-tx)<=th){x=tx;break;}}for(const ty of targetsY){if(Math.abs(y-ty)<=th){y=ty;break;}}}
+  if(pointOn&&typeof frames!=='undefined'&&frames[cur.f]){
+    const th=Math.max(8,(+(($('gridSize')&&$('gridSize').value)||32)||32)/3);
+    let best=null,bd=th;
+    const fr=frames[cur.f];
+    const scanList=(list)=>{if(!Array.isArray(list))return;for(const s of list){const pts=s&&s.p;if(!Array.isArray(pts))continue;for(const n of pts){if(!n)continue;const d=Math.hypot((+n[0]||0)-x,(+n[1]||0)-y);if(d<bd){bd=d;best=[+n[0]||0,+n[1]||0];}}}};
+    // current layer first, then other visible layers
+    if(fr.v&&fr.v[cur.l])scanList(fr.v[cur.l]);
+    if(fr.v){for(const k in fr.v){const li=+k; if(li===cur.l)continue; const m=LM&&LM[li]; if(m&&!m.v)continue; scanList(fr.v[k]);}}
+    if(best){x=best[0];y=best[1];}
+  }
+  return{x,y,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};
 function layerHitAt(p){
   const segs=[['head','neck'],['neck','hip'],['neck','lSh'],['lSh','lEl'],['lEl','lHa'],['neck','rSh'],['rSh','rEl'],['rEl','rHa'],['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo']];
   for(let i=LM.length-1;i>=0;i--){
@@ -21,6 +32,28 @@ function layerHitAt(p){
       const j=stretchedJoints(pose);
       for(const k in j){ if(Math.hypot(j[k].x-p.x,j[k].y-p.y) < 18) return i; }
       for(const [a,b] of segs){const A=j[a],B=j[b]; if(!A||!B) continue; const vx=B.x-A.x,vy=B.y-A.y,l2=vx*vx+vy*vy||1; let t=((p.x-A.x)*vx+(p.y-A.y)*vy)/l2; t=Math.max(0,Math.min(1,t)); const dx=p.x-(A.x+vx*t),dy=p.y-(A.y+vy*t); if(dx*dx+dy*dy<100) return i;}
+      continue;
+    }
+    if(m.type==='symbol'){
+      const sym = (typeof symFind==='function') ? symFind(m.symId) : null;
+      if(!sym || !sym.frames || !sym.frames.length) continue;
+      const q=(m.s&&m.sc)?m.sc:(frames[cur.f]&&frames[cur.f].c[i]);
+      const tmat=(typeof currentLayerMatrix==='function')?currentLayerMatrix(i,cur.f):(q&&q._t?q._t:[1,0,0,1,0,0]);
+      const det=tmat[0]*tmat[3]-tmat[1]*tmat[2]; if(!det) continue;
+      const lx=(tmat[3]*(p.x-tmat[4]) - tmat[2]*(p.y-tmat[5]))/det;
+      const ly=(-tmat[1]*(p.x-tmat[4]) + tmat[0]*(p.y-tmat[5]))/det;
+      // invert symbol instance transform
+      let sx0=lx-(+m.symX||W/2), sy0=ly-(+m.symY||H/2);
+      const ang=-((+m.symA||0)*Math.PI/180); const ca=Math.cos(ang), sa=Math.sin(ang);
+      const rx=sx0*ca - sy0*sa, ry=sx0*sa + sy0*ca;
+      const z=+m.symZ||1; if(!z) continue;
+      const ix=rx/z + W/2, iy=ry/z + H/2;
+      if(ix<0||iy<0||ix>=W||iy>=H) continue;
+      const len=sym.frames.length; const tf=(typeof window.__timelineFrameFloat==='function')?window.__timelineFrameFloat(i,cur.f):cur.f;
+      const rate=(+m.symRate)||1, off=+m.symOff||0, mode=m.symLoop||'loop';
+      let k=0; if(mode==='single'){ k=((Math.floor(off))%len+len)%len; } else if(mode==='once'){ const raw=Math.floor(tf*rate+off); k=Math.max(0,Math.min(len-1,raw)); } else { k=((Math.floor(tf*rate+off))%len+len)%len; }
+      const img=sym.frames[k]; if(!img) continue;
+      try{ if(alphaAt(img,ix,iy)>8) return i; }catch(e){}
       continue;
     }
     const q=(m.s&&m.sc)?m.sc:(frames[cur.f]&&frames[cur.f].c[i]); if(!q) continue;
@@ -34,7 +67,7 @@ function layerHitAt(p){
   return -1;
 }
 let drw=null;
-cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();cv.setPointerCapture(e.pointerId);const p=pt(e);
+cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;if(playing)stop();cv.setPointerCapture(e.pointerId);const p=pt(e);p.shift=e.shiftKey===true;
   if(e.detail===2&&isRig(cur.l)&&window.__upgradePinAt&&window.__upgradePinAt(p))return;
   if(tool=='move'||tool=='rot'||tool=='scl'){
     const hit=layerHitAt(p);
@@ -42,6 +75,8 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
     else if(hit<0){ const rsel=rigLayerHitAt(p); if(rsel>=0&&rsel!==cur.l){ cur.l=rsel; buildLY(); render(); flash('Selected: '+(LM[rsel]?.n||('Rig '+(rsel+1)))); } }
   }
   if(!LM[cur.l].v){flash('Layer is hidden');return}
+  if(LM[cur.l].lock){flash('Layer is locked');return}
+  {let _g=LM[cur.l].group,_c=0;while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){if(LM[_g].lock){flash('Folder is locked');return}_g=LM[_g].group}}
   if(tool=='smear'&&window.__gapSmearDown&&window.__gapSmearDown(p))return;
   if(tool=='vec'&&window.__upgradeVecDown&&window.__upgradeVecDown(p))return;
   let coachResult=null;
@@ -74,12 +109,16 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1||e.altKey){e.preventDefau
   }
   // beam tool
   if(tool=='beam'){drw={beam:1,s:p,e:p}; sync1(); return;}
+  if(tool=='fill'&&window.__shapeFillAt&&window.__shapeFillAt(p))return;
   if(!LM[cur.l].s&&tool!='move'&&tool!='rot'&&tool!='scl'&&tool!='lasso')bake(cur.f,cur.l);
   if(tool=='fill'){pushH();fill(p.x|0,p.y|0);return}
   if(tool=='lasso'){drw={lasso:1,pts:[p]};return}
   if(tool=='text'){
     pushH(); const x=lc(); const txt=($('txtIn')?.value||'Text').slice(0,120); const fs=Math.max(8,Math.min(300,+($('txtSize')?.value||48))); const ff=$('txtFont')?.value||'Impact, Arial Black, sans-serif';
-    x.save(); x.fillStyle=color; x.strokeStyle='#00000055'; x.lineWidth=Math.max(1,fs*0.06); x.font=`${fs}px ${ff}`; x.textBaseline='top'; x.fillText(txt,p.x,p.y); x.restore(); render(); drw=null; thumb(cur.f); save(); return;
+    const outline = !!($('txtOutline') && $('txtOutline').checked);
+    x.save(); x.fillStyle=color; x.strokeStyle=outline ? '#000' : '#00000055'; x.lineWidth=Math.max(1,fs*(outline?0.08:0.06)); x.font=`${fs}px ${ff}`; x.textBaseline='top'; x.lineJoin='round';
+    if(outline) x.strokeText(txt,p.x,p.y);
+    x.fillText(txt,p.x,p.y); x.restore(); render(); drw=null; thumb(cur.f); save(); return;
   }
   if((tool=='move'||tool=='rot'||tool=='scl')&&!LM[cur.l].s){
     const q=frames[cur.f].c[cur.l];
@@ -190,9 +229,29 @@ function eraseFillAt(x,sx,sy){
   x.putImageData(im,0,0);
 }
 function fill(sx,sy){if(sx<0||sy<0||sx>=W||sy>=H)return;const S=mk(),s=S.getContext('2d');s.fillStyle=bg;s.fillRect(0,0,W,H);compose(frames[cur.f],s);const d=s.getImageData(0,0,W,H).data,o=(sy*W+sx)*4,r=d[o],g=d[o+1],b=d[o+2];
-const M=new Uint8Array(W*H),st=[sx+sy*W],tol=60;M[st[0]]=1;
-while(st.length){const i=st.pop(),x=i%W,y=(i/W)|0;for(const j of [x>0?i-1:-1,x<W-1?i+1:-1,y>0?i-W:-1,y<H-1?i+W:-1]){if(j<0||M[j])continue;const q=j*4;if(Math.abs(d[q]-r)+Math.abs(d[q+1]-g)+Math.abs(d[q+2]-b)<=tol){M[j]=1;st.push(j)}}}
+const tol=Math.max(0,Math.min(255,+(document.getElementById('fillTol')?.value ?? 60)||0));
+const gap=Math.max(0,Math.min(12,Math.round(+(document.getElementById('fillGap')?.value ?? 2)||0)));
+// Gap close: dilate "barrier" pixels (colors far from the click target) so small line gaps become closed.
+let blocked=null;
+if(gap>0){
+  blocked=new Uint8Array(W*H);
+  for(let i=0,px=0;i<blocked.length;i++,px+=4){
+    if(Math.abs(d[px]-r)+Math.abs(d[px+1]-g)+Math.abs(d[px+2]-b)>tol)blocked[i]=1;
+  }
+  for(let k=0;k<gap;k++){
+    const n=blocked.slice();
+    for(let y=1;y<H-1;y++)for(let x0=1;x0<W-1;x0++){
+      const i=y*W+x0;
+      if(blocked[i]||!(blocked[i-1]||blocked[i+1]||blocked[i-W]||blocked[i+W]))continue;
+      n[i]=1;
+    }
+    blocked=n;
+  }
+}
+const M=new Uint8Array(W*H),st=[sx+sy*W];M[st[0]]=1;
+while(st.length){const i=st.pop(),x=i%W,y=(i/W)|0;for(const j of [x>0?i-1:-1,x<W-1?i+1:-1,y>0?i-W:-1,y<H-1?i+W:-1]){if(j<0||M[j])continue;if(blocked&&blocked[j])continue;const q=j*4;if(Math.abs(d[q]-r)+Math.abs(d[q+1]-g)+Math.abs(d[q+2]-b)<=tol){M[j]=1;st.push(j)}}}
 const x=lc(),im=x.getImageData(0,0,W,H),p=im.data,cc=hex(color),E=new Uint8Array(M);
+// Small expansion so the fill covers anti-aliased edge pixels.
 for(let k=0;k<2;k++){const n=new Uint8Array(E);for(let y=1;y<H-1;y++)for(let xx=1;xx<W-1;xx++){const i=y*W+xx;if(E[i]||!(E[i-1]||E[i+1]||E[i-W]||E[i+W]))continue;n[i]=1}E.set(n)}
 for(let i=0;i<E.length;i++)if(E[i]&&(M[i]||p[i*4+3]<255)){p[i*4]=cc[0];p[i*4+1]=cc[1];p[i*4+2]=cc[2];p[i*4+3]=255}
 x.putImageData(im,0,0);sync();}

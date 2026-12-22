@@ -1,8 +1,38 @@
 /* Full vector path editing: bezier handles, node tools, path selection and styling. */
-const PATH=window.__PATH={sel:-1,node:-1,drag:null};
+const PATH=window.__PATH={sel:-1,node:-1,drag:null,sels:[]};
 const pathList=make=>vlist(cur.f,cur.l,make);
 const pathSel=()=>pathList()[PATH.sel]||null;
 const mod=(v,a,b)=>((v%b)+b)%b;
+const vecSelIdxs=()=>{const list=pathList();if(PATH.sels&&PATH.sels.length)return PATH.sels.filter(i=>i>=0&&i<list.length);if(PATH.sel>=0&&PATH.sel<list.length)return[PATH.sel];return[]};
+function vecToggleShapeSel(i,additive){
+  const list=pathList();if(i<0||i>=list.length)return false;
+  if(!additive){PATH.sels=[];PATH.sel=i;PATH.node=-1;}
+  else if((!PATH.sels||!PATH.sels.length)&&PATH.sel>=0&&PATH.sel<list.length){PATH.sels=[PATH.sel];}
+  if(PATH.sels.indexOf(i)>=0){PATH.sels=PATH.sels.filter(x=>x!==i);}
+  else{PATH.sels.push(i);PATH.sel=i;PATH.node=-1;}
+  if(typeof render==='function')render();
+  if(typeof flash==='function')flash(PATH.sels.length?'Vector shapes selected ('+PATH.sels.length+')':'Vector selection cleared');
+  if(typeof window!=='undefined'&&typeof window.__updateVecSelList==='function')window.__updateVecSelList();
+  return true;
+}
+function updateVecSelList(){
+  const box=document.getElementById('vecShapeSelBox');
+  if(!box)return;
+  let list=[];
+  try{ list=pathList(); }catch(e){}
+  if(!list.length){box.innerHTML='No vector shapes on this layer';if(typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();return}
+  const selArr=vecSelIdxs();
+  box.innerHTML=list.map((sh,i)=>`<button data-i="${i}" class="${selArr.indexOf(i)>=0?' sel':''}" title="Vector shape ${i+1}">${i+1}</button>`).join('');
+  box.onclick=function(e){
+    const el=e.target;
+    if(!el||typeof el.closest!=='function')return;
+    const b=el.closest('button');
+    if(!b||!b.dataset)return;
+    if(e.shiftKey)vecToggleShapeSel(+b.dataset.i,true);else vecToggleShapeSel(+b.dataset.i,false);
+  };
+  if(typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();
+}
+window.__updateVecSelList=updateVecSelList;
 
 function handleIn(n,prev){
   if(n[7]==='corner')return {x:0,y:0};
@@ -32,6 +62,46 @@ function pathRender(target,m,fr,i,ox,oy){
 }
 function pathDown(p){
   if(tool!=='vec'||playing)return false;const list=pathList();
+  // Gradient handles for selected shape
+  const ss = list[PATH.sel];
+  if(ss && ss.fill){
+    const f=ss.fill;
+    if(f.type==='linear' && [f.x0,f.y0,f.x1,f.y1].every(Number.isFinite)){
+      if(Math.hypot(f.x0-p.x,f.y0-p.y)<10){ vecPush(); PATH.drag={kind:'g0',s:PATH.sel}; return true; }
+      if(Math.hypot(f.x1-p.x,f.y1-p.y)<10){ vecPush(); PATH.drag={kind:'g1',s:PATH.sel}; return true; }
+    } else if(f.type==='radial' && [f.cx,f.cy,f.r1].every(Number.isFinite)){
+      const rx=f.cx+(+f.r1||0), ry=f.cy;
+      if(Math.hypot(f.cx-p.x,f.cy-p.y)<10){ vecPush(); PATH.drag={kind:'gc',s:PATH.sel}; return true; }
+      if(Math.hypot(rx-p.x,ry-p.y)<10){ vecPush(); PATH.drag={kind:'gr',s:PATH.sel}; return true; }
+    }
+  }
+  // BBox scale handles for selected shape
+  if(ss && (ss.p||[]).length){
+    const pts=ss.p||[]; let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const n of pts){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; }
+    const bx=minX-6, by=minY-6, bw=(maxX-minX)+12, bh=(maxY-minY)+12;
+    const corners=[
+      {id:'nw',x:bx,y:by,ax:maxX,ay:maxY,sx:minX,sy:minY},
+      {id:'ne',x:bx+bw,y:by,ax:minX,ay:maxY,sx:maxX,sy:minY},
+      {id:'sw',x:bx,y:by+bh,ax:maxX,ay:minY,sx:minX,sy:maxY},
+      {id:'se',x:bx+bw,y:by+bh,ax:minX,ay:minY,sx:maxX,sy:maxY}
+    ];
+    for(const c0 of corners){
+      if(Math.hypot(c0.x-p.x,c0.y-p.y)<10){
+        vecPush();
+        PATH.drag={kind:'scale',s:PATH.sel,corner:c0.id,ax:c0.ax,ay:c0.ay,sx:c0.sx,sy:c0.sy,pts:JSON.parse(JSON.stringify(pts)),fill:ss.fill?JSON.parse(JSON.stringify(ss.fill)):null,bbox:{minX,maxX,minY,maxY}};
+        return true;
+      }
+    }
+    // rotate handle (top middle)
+    const rxh=bx+bw/2, ryh=by-18;
+    if(Math.hypot(rxh-p.x,ryh-p.y)<10){
+      const cxp=minX+(maxX-minX)/2, cyp=minY+(maxY-minY)/2;
+      vecPush();
+      PATH.drag={kind:'rotate',s:PATH.sel,cx:cxp,cy:cyp,startA:Math.atan2(p.y-cyp,p.x-cxp),pts:JSON.parse(JSON.stringify(pts)),fill:ss.fill?JSON.parse(JSON.stringify(ss.fill)):null};
+      return true;
+    }
+  }
   for(let s=list.length-1;s>=0;s--){
     const nodes=list[s].p||[];
     if(s===PATH.sel&&PATH.node>=0&&nodes[PATH.node]){
@@ -41,7 +111,10 @@ function pathDown(p){
       if(Math.hypot(hout.x-p.x,hout.y-p.y)<10){vecPush();PATH.drag={kind:'out',s,i:PATH.node};return true}
     }
     for(let i=nodes.length-1;i>=0;i--){
-      if(Math.hypot(nodes[i][0]-p.x,nodes[i][1]-p.y)<12){PATH.sel=s;PATH.node=i;vecPush();PATH.drag={kind:'node',s,i};render();return true}
+      if(Math.hypot(nodes[i][0]-p.x,nodes[i][1]-p.y)<12){
+        if(p&&p.shift){vecToggleShapeSel(s,true);}
+        else{PATH.sels=[];PATH.sel=s;PATH.node=i;vecPush();PATH.drag={kind:'node',s,i};}
+        render();return true}
     }
     for(let i=0;i<nodes.length;i++){
       const a=nodes[i],b=nodes[(i+1)%nodes.length];if(i===nodes.length-1&&!list[s].closed)break;
@@ -52,10 +125,68 @@ function pathDown(p){
       }
     }
   }
+  // Whole-shape drag/select (basic on-stage manipulation)
+  for(let s=list.length-1;s>=0;s--){
+    const sh=list[s], pts=sh.p||[]; if(pts.length<1) continue;
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const n of pts){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; }
+    const pad=Math.max(6, (+sh.w||2)/2 + 4);
+    const inside = p.x>=minX-pad && p.x<=maxX+pad && p.y>=minY-pad && p.y<=maxY+pad;
+    if(inside){ if(p&&p.shift){vecToggleShapeSel(s,true);}else{PATH.sels=[];PATH.sel=s; PATH.node=-1; vecPush(); PATH.drag={kind:'shape',s,ox:p.x,oy:p.y,pts:JSON.parse(JSON.stringify(pts))};} render(); return true; }
+  }
   return false;
 }
 function pathMove(r){
-  if(!PATH.drag)return false;const s=pathList()[PATH.drag.s],n=s&&s.p&&s.p[PATH.drag.i];if(!n)return true;
+  if(!PATH.drag)return false;const s=pathList()[PATH.drag.s]; if(!s) return true;
+  if(PATH.drag.kind==='shape'){
+    const o=PATH.drag; const dx=r.x-o.ox, dy=r.y-o.oy;
+    s.p=(o.pts||[]).map(pt=>{ const n=pt.slice(); n[0]=(n[0]||0)+dx; n[1]=(n[1]||0)+dy; return n; });
+    // move gradient fill with shape (basic)
+    if(s.fill && s.fill.type==='linear' && [s.fill.x0,s.fill.y0,s.fill.x1,s.fill.y1].every(Number.isFinite)){
+      if(o.fill0==null){ o.fill0={x0:s.fill.x0,y0:s.fill.y0,x1:s.fill.x1,y1:s.fill.y1}; }
+      s.fill.x0=o.fill0.x0+dx; s.fill.y0=o.fill0.y0+dy; s.fill.x1=o.fill0.x1+dx; s.fill.y1=o.fill0.y1+dy;
+    } else if(s.fill && s.fill.type==='radial' && [s.fill.cx,s.fill.cy].every(Number.isFinite)){
+      if(o.fill0==null){ o.fill0={cx:s.fill.cx,cy:s.fill.cy}; }
+      s.fill.cx=o.fill0.cx+dx; s.fill.cy=o.fill0.cy+dy;
+    }
+    render(); return true;
+  }
+  if(PATH.drag.kind==='g0' && s.fill){ s.fill.x0=r.x; s.fill.y0=r.y; render(); return true; }
+  if(PATH.drag.kind==='g1' && s.fill){ s.fill.x1=r.x; s.fill.y1=r.y; render(); return true; }
+  if(PATH.drag.kind==='gc' && s.fill){ s.fill.cx=r.x; s.fill.cy=r.y; render(); return true; }
+  if(PATH.drag.kind==='gr' && s.fill){ const dx=r.x-(+s.fill.cx||0), dy=r.y-(+s.fill.cy||0); s.fill.r1=Math.max(1, Math.hypot(dx,dy)); render(); return true; }
+  if(PATH.drag.kind==='scale'){
+    const o=PATH.drag; const bb=o.bbox; const bw=Math.max(1, bb.maxX-bb.minX); const bh=Math.max(1, bb.maxY-bb.minY);
+    // scale based on movement of dragged corner relative to anchor
+    const ox = o.sx - o.ax, oy = o.sy - o.ay;
+    const nx = r.x - o.ax, ny = r.y - o.ay;
+    const sx = Math.abs(ox)<0.001 ? 1 : (nx/ox);
+    const sy = Math.abs(oy)<0.001 ? 1 : (ny/oy);
+    const clampS=v=>Math.max(-20, Math.min(20, v));
+    const ssx=clampS(sx), ssy=clampS(sy);
+    s.p=(o.pts||[]).map(pt=>{ const npt=pt.slice(); npt[0]=o.ax + (npt[0]-o.ax)*ssx; npt[1]=o.ay + (npt[1]-o.ay)*ssy; return npt; });
+    // scale gradient too
+    if(o.fill && s.fill && s.fill.type==='linear' && [o.fill.x0,o.fill.y0,o.fill.x1,o.fill.y1].every(Number.isFinite)){
+      s.fill.x0=o.ax + (o.fill.x0-o.ax)*ssx; s.fill.y0=o.ay + (o.fill.y0-o.ay)*ssy;
+      s.fill.x1=o.ax + (o.fill.x1-o.ax)*ssx; s.fill.y1=o.ay + (o.fill.y1-o.ay)*ssy;
+    } else if(o.fill && s.fill && s.fill.type==='radial' && [o.fill.cx,o.fill.cy,o.fill.r1].every(Number.isFinite)){
+      s.fill.cx=o.ax + (o.fill.cx-o.ax)*ssx; s.fill.cy=o.ay + (o.fill.cy-o.ay)*ssy;
+      s.fill.r1=Math.max(1, (+o.fill.r1||1) * ((Math.abs(ssx)+Math.abs(ssy))/2));
+    }
+    render(); return true;
+  }
+  if(PATH.drag.kind==='rotate'){
+    const o=PATH.drag; const ang=Math.atan2(r.y-o.cy,r.x-o.cx)-o.startA; const cos=Math.cos(ang), sin=Math.sin(ang);
+    const rot=(x,y)=>{ const dx=x-o.cx, dy=y-o.cy; return [o.cx + dx*cos - dy*sin, o.cy + dx*sin + dy*cos]; };
+    s.p=(o.pts||[]).map(pt=>{ const npt=pt.slice(); const [x,y]=rot(npt[0]||0,npt[1]||0); npt[0]=x; npt[1]=y; return npt; });
+    if(o.fill && s.fill && s.fill.type==='linear' && [o.fill.x0,o.fill.y0,o.fill.x1,o.fill.y1].every(Number.isFinite)){
+      const p0=rot(o.fill.x0,o.fill.y0), p1=rot(o.fill.x1,o.fill.y1); s.fill.x0=p0[0]; s.fill.y0=p0[1]; s.fill.x1=p1[0]; s.fill.y1=p1[1];
+    } else if(o.fill && s.fill && s.fill.type==='radial' && [o.fill.cx,o.fill.cy].every(Number.isFinite)){
+      const pc=rot(o.fill.cx,o.fill.cy); s.fill.cx=pc[0]; s.fill.cy=pc[1];
+    }
+    render(); return true;
+  }
+  const n=s.p&&s.p[PATH.drag.i];if(!n)return true;
   if(PATH.drag.kind==='node'){n[0]=r.x;n[1]=r.y}
   else if(PATH.drag.kind==='in'){n[3]=r.x-n[0];n[4]=r.y-n[1]}
   else {n[5]=r.x-n[0];n[6]=r.y-n[1]}
@@ -65,7 +196,39 @@ function pathUp(){if(!PATH.drag)return false;PATH.drag=null;save();sync();return
 function pathOverlay(c,fi){
   if(tool!=='vec'||playing)return;const list=vlist(fi,cur.l);const s=list[PATH.sel];if(!s)return;
   c.save();c.lineWidth=1.5;c.strokeStyle='#7df9ff';c.fillStyle='#fff';
-  (s.p||[]).forEach((n,i)=>{
+  const pts=s.p||[];
+  if(pts.length){
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const n of pts){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; }
+    const bx=minX-6, by=minY-6, bw=(maxX-minX)+12, bh=(maxY-minY)+12;
+    c.save(); c.setLineDash([4,3]); c.strokeStyle='rgba(125,249,255,.65)'; c.strokeRect(bx,by,bw,bh); c.restore();
+    // scale handles
+    c.save(); c.fillStyle='#7df9ff'; c.strokeStyle='#16303a'; c.lineWidth=1;
+    [[bx,by],[bx+bw,by],[bx,by+bh],[bx+bw,by+bh]].forEach(([hx,hy])=>{ c.beginPath(); c.rect(hx-4,hy-4,8,8); c.fill(); c.stroke(); });
+    // rotate handle
+    const rxh=bx+bw/2, ryh=by-18;
+    c.beginPath(); c.moveTo(rxh,by); c.lineTo(rxh,ryh+5); c.stroke();
+    c.beginPath(); c.arc(rxh,ryh,5,0,Math.PI*2); c.fillStyle='#ffd166'; c.fill(); c.stroke();
+    c.restore();
+  }
+  // Gradient handles (basic)
+  const f=s.fill;
+  if(f && f.type==='linear' && [f.x0,f.y0,f.x1,f.y1].every(Number.isFinite)){
+    c.save(); c.strokeStyle='#8fffad'; c.fillStyle='#8fffad';
+    c.beginPath(); c.moveTo(f.x0,f.y0); c.lineTo(f.x1,f.y1); c.stroke();
+    [[f.x0,f.y0],[f.x1,f.y1]].forEach(([x,y],idx)=>{ c.beginPath(); c.arc(x,y,6,0,7); c.fill(); c.fillStyle='#16301d'; c.fillText(idx?'B':'A',x+8,y-8); c.fillStyle='#8fffad'; });
+    c.restore();
+  } else if(f && f.type==='radial' && [f.cx,f.cy,f.r1].every(Number.isFinite)){
+    const rx=f.cx+(+f.r1||0), ry=f.cy;
+    c.save(); c.strokeStyle='#8fffad'; c.fillStyle='#8fffad';
+    c.beginPath(); c.arc(f.cx,f.cy,Math.max(1,+f.r1||1),0,Math.PI*2); c.stroke();
+    c.beginPath(); c.moveTo(f.cx,f.cy); c.lineTo(rx,ry); c.stroke();
+    c.beginPath(); c.arc(f.cx,f.cy,6,0,7); c.fill();
+    c.beginPath(); c.arc(rx,ry,5,0,7); c.fill();
+    c.fillStyle='#16301d'; c.fillText('C',f.cx+8,f.cy-8); c.fillText('R',rx+8,ry-8);
+    c.restore();
+  }
+  pts.forEach((n,i)=>{
     c.beginPath();c.arc(n[0],n[1],i===PATH.node?7:5,0,7);c.fill();c.stroke();
     if(i===PATH.node){
       const hi=handleIn(n,s.p[i-1]),ho=handleOut(n,s.p[i+1]);
@@ -81,7 +244,7 @@ function pathEdit(fn,msg){
 }
 function pathSelect(step){
   const list=pathList();if(!list.length)return flash('No vector strokes on this frame');
-  PATH.sel=mod((PATH.sel<0?0:PATH.sel+step),list.length);PATH.node=-1;render();flash('Vector stroke '+(PATH.sel+1)+' selected');
+  PATH.sel=mod((PATH.sel<0?0:PATH.sel+step),list.length);PATH.node=-1;PATH.sels=[];render();flash('Vector stroke '+(PATH.sel+1)+' selected');
 }
 function pathNodeType(type){
   pathEdit(s=>{
@@ -110,9 +273,43 @@ $('pathAddNode').onclick=()=>pathEdit(s=>{
 $('pathDelNode').onclick=()=>pathEdit(s=>{
   const ns=s.p||[];if(PATH.node<0||ns.length<3)return;ns.splice(PATH.node,1);PATH.node=-1;
 },'Node deleted');
+$('pathDelStroke').onclick=()=>{
+  const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
+  vecPush(); list.splice(PATH.sel,1); PATH.sel=Math.min(PATH.sel, list.length-1); PATH.node=-1; save(); sync(); render(); flash('Vector stroke deleted');
+};
+$('pathSimplify') && ($('pathSimplify').onclick=()=>pathEdit(s=>{
+  const ns=s.p||[]; if(ns.length<3) return;
+  const tol=2.0;
+  const out=[ns[0]];
+  for(let i=1;i<ns.length-1;i++){
+    const a=out[out.length-1], b=ns[i], c=ns[i+1];
+    const abx=b[0]-a[0], aby=b[1]-a[1];
+    const bcx=c[0]-b[0], bcy=c[1]-b[1];
+    const cross=Math.abs(abx*bcy-aby*bcx);
+    const distAB=Math.hypot(abx,aby);
+    const distBC=Math.hypot(bcx,bcy);
+    const nearStraight = cross < 1.5 && distAB < 60;
+    const tiny = distAB < tol;
+    if(tiny || nearStraight) continue;
+    out.push(b);
+  }
+  out.push(ns[ns.length-1]);
+  if(out.length>=2 && out.length<=ns.length) s.p=out;
+  PATH.node=-1;
+},'Path simplified'));
+$('pathDup') && ($('pathDup').onclick=()=>{
+  const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
+  vecPush();
+  const copy=JSON.parse(JSON.stringify(list[PATH.sel]));
+  if(Array.isArray(copy.p)) copy.p = copy.p.map(pt=>{ const n=pt.slice(); n[0]=(n[0]||0)+10; n[1]=(n[1]||0)+10; return n; });
+  list.splice(PATH.sel+1,0,copy);
+  PATH.sel=PATH.sel+1; PATH.node=-1;
+  save(); sync(); render(); flash('Vector stroke duplicated');
+});
 $('pathStyle').onclick=()=>pathEdit(s=>{s.c=$('pathColor').value;s.w=Math.max(1,+$('pathW').value||6)},'Stroke style applied');
 
-window.__pathDown=pathDown;window.__pathMove=pathMove;window.__pathUp=pathUp;
+window.__pathDown=function(p){const r=pathDown(p);updateVecSelList();return r;};
+window.__pathMove=pathMove;window.__pathUp=pathUp;
 window.__pathRender=pathRender;window.__pathOverlay=pathOverlay;
-window.__pathSelect=i=>{const list=pathList();if(i>=0&&i<list.length){PATH.sel=i;PATH.node=-1;render()}};
+window.__pathSelect=i=>{const list=pathList();if(i>=0&&i<list.length){PATH.sel=i;PATH.node=-1;PATH.sels=[];render();if(typeof window.__updateVecSelList==='function')window.__updateVecSelList()}};
 window.__pathData=()=>PATH;

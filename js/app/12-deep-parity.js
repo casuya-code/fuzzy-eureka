@@ -46,7 +46,7 @@ function nestedAdd(){
   if(pre()||busy)return;const arr=[],src=[];
   for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
-  const s={n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1};
+  const s=(typeof symNorm==='function'?symNorm: (x=>x))({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1});
   UP.syms.forEach(q=>q.sel=false);s.sel=true;UP.syms.push(s);
   syncUI();sync();flash('Nested cycle captured with editable timeline');
 }
@@ -71,6 +71,7 @@ function drawNested(c,fi){
   });
 }
 function nestedSelected(){const s=UP.syms.find(q=>q.sel&&q.nested)||UP.syms.find(q=>q.nested);if(s)UP.syms.forEach(q=>q.sel=q===s);return s}
+function symbolEditSelected(){const s=UP.syms.find(q=>q.sel)||UP.syms.find(q=>q.nested)||UP.syms[0]; if(s) UP.syms.forEach(q=>q.sel=q===s); return s || null;}
 function nestedKey(){
   const s=nestedSelected();if(!s)return flash('Add a nested cycle first');
   s.keys=s.keys||[];const f=Math.max(0,Math.min(Math.max(0,s.dur-1),+($('nestFrame').value)||0));
@@ -84,13 +85,14 @@ function nestedGo(d){
 }
 function nestedSync(){
   const el=$('nestSym');if(el){
-    const sig=UP.syms.length+':'+UP.syms.map(s=>s.n+(s.sel?'*':'')).join('|');
-    if(el.dataset.sig!==sig){el.dataset.sig=sig;el.innerHTML=UP.syms.map((s,i)=>`<option value="${i}"${s.sel?' selected':''}>${s.n}${s.nested?' (nested)':''}</option>`).join('')}
+    const sig=UP.syms.length+':'+UP.syms.map(s=>s.n+(s.sel?'*':'')+(s.type||'')).join('|');
+    if(el.dataset.sig!==sig){el.dataset.sig=sig;el.innerHTML=UP.syms.map((s,i)=>`<option value="${i}"${s.sel?' selected':''}>${(s.n||'Symbol')}${s.nested?' (nested)':''}</option>`).join('')}
   }
-  const s=nestedSelected();if(!s)return;
+  const s=nestedSelected() || symbolEditSelected(); if(!s)return;
   const set=(id,v)=>{const q=$(id);if(q&&String(q.value)!==String(v))q.value=v};
   set('nestFrame',s.at||0);set('nestLen',s.dur||s.frames.length||1);set('symRate',s.rate||1);set('symOff',s.off||0);
-  const v=nestedValue(s,s.at||0);set('symX',Math.round(v.x));set('symY',Math.round(v.y));set('symZ',Math.round(v.z*100));set('symAng',Math.round(v.a));set('symOpacity',Math.round(v.op*100));
+  const v=s.nested ? nestedValue(s,s.at||0) : {x:s.x||W/2,y:s.y||H/2,z:s.z||1,a:s.a||0,op:(s.op==null?1:s.op)};
+  set('symX',Math.round(v.x));set('symY',Math.round(v.y));set('symZ',Math.round(v.z*100));set('symAng',Math.round(v.a));set('symOpacity',Math.round(v.op*100));
 }
 
 /* Light source, velocity blur and live rigid shatter. */
@@ -215,30 +217,32 @@ function cloneLMState(list){return list.map(m=>{
   return o;
 })}
 function openNested(){
-  const s=nestedSelected();if(!s||!s.nested)return flash('Select a nested cycle');
-  if(NEST_BACK)return flash('Save nested first');
+  const s=symbolEditSelected();if(!s)return flash('Select a symbol to edit');
+  if(NEST_BACK)return flash('Save symbol edit first');
   if(pre())return;
   if(!s.srcFrames||!s.srcFrames.length){
     s.srcLM=cloneLMState(LM);
-    s.srcFrames=s.frames.map((img0,i)=>{const fr=newFrame(); if(img0)fr.c[0].getContext('2d').drawImage(img0,0,0); fr.h=1; return fr});
+    s.srcFrames=(s.frames&&s.frames.length)?s.frames.map((img0,i)=>{const fr=newFrame(); if(img0)fr.c[0].getContext('2d').drawImage(img0,0,0); fr.h=1; return fr}):[newFrame()];
   }
   NEST_BACK={LM:cloneLMState(LM),frames:frames.map(clone),cur:{...cur},bg,cam:JSON.parse(JSON.stringify(CAM||[])),caps:JSON.parse(JSON.stringify(CAPS||[])),flashes:JSON.parse(JSON.stringify(FLASHES||[])),tk:JSON.parse(JSON.stringify(TK||{})),ref:REF?cloneC(REF):null,ms:(MS||[]).map(c=>c?cloneC(c):null),name:s.n,idx:UP.syms.indexOf(s)};
   LM=cloneLMState(s.srcLM||LM);
   frames=(s.srcFrames&&s.srcFrames.length)?s.srcFrames.map(clone):[newFrame()];
   cur={f:0,l:Math.min(cur.l,Math.max(0,LM.length-1))};CAM=[];CAPS=[];FLASHES=[];TK={};REF=null;MS=[null,null,null,null];hist=[];redo=[];
   $('bgc').value=bg;DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
-  sync();flash('Editing nested timeline: '+s.n+' (Save nested when done)');
+  sync();flash('Editing symbol: '+(s.n||'Symbol')+' (Save symbol when done)');
 }
 async function saveNested(){
-  const s=nestedSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No nested timeline open');
+  const s=symbolEditSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No symbol edit open');
   if(busy)return; if(playing)stop();
   s.srcFrames=frames.map(clone);s.srcLM=cloneLMState(LM);s.frames=[];
   for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});s.frames.push(c)}
   s.dur=s.frames.length;
+  if(typeof symNorm==='function') symNorm(s);
+  UP.syms.forEach(q=>q.sel=(q===s));
   const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
   LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
   $('bgc').value=bg;hist=[];redo=[];
-  commit();sync();flash('Nested timeline saved: '+s.n);
+  commit();if(typeof syncUI==='function')syncUI();sync();render();flash('Symbol saved: '+(s.n||'Symbol')+' (instances updated)');
 }
 $('nestOpen').onclick=openNested;
 $('nestSave').onclick=saveNested;

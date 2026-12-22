@@ -108,8 +108,23 @@ function compose(fr,c,opts={}){
   const _sc=(typeof SC!=='undefined'&&SC)?((SC[si]&&SC[si].LM===LM)?SC[si]:(SC.find(sc=>sc.LM===LM)||SC[si])):null;
   const _tlScene=(opts&&opts.layerTimeline)||(_sc&&_sc.layerTimeline)||null;
   const _tf=(opts&&typeof opts.tFloat==='number')?opts.tFloat:((typeof cur!=='undefined'&&cur&&typeof cur.f==='number')?cur.f:0);
+  const _anySolo = LM.some(m=>m&&m.solo);
+  const _onlyLayer = (opts && Number.isInteger(opts.layerOnly)) ? opts.layerOnly : null;
+  const _groupHidden = (idx, depth)=>{
+    if(depth>8) return false;
+    const mm=LM[idx]; if(!mm || mm.group==null) return false;
+    const gf=LM[mm.group]; if(!gf || gf.type!=='folder') return false;
+    if(!gf.v) return true;
+    return _groupHidden(mm.group, depth+1);
+  };
   LM.forEach((m,i)=>{
-    if(!m.v)return;c.save();
+    if(_onlyLayer!=null && i!==_onlyLayer) return;
+    if(!m.v||m.type==='folder')return;
+    if(_groupHidden(i,0)) return;
+    if(_anySolo && !m.solo) return;
+    if(m.guide && opts && opts.export) return;
+    if(m.maskRole) return;
+    c.save();
     const _tp=(_tlScene&&_tlEngine)?_tlEngine.sampleLayer(_tlScene,i,_tf):null;
     const _tMat=(_tp&&m.type!=='rig'&&_tlEngine.hasTransformProps(_tp.props))?_tlEngine.propsToMatrix(_tp.props):null;
     const _alphaMul=(_tp&&_tp.props&&typeof _tp.props.opacity==='number')?_tp.props.opacity:1;
@@ -121,7 +136,11 @@ function compose(fr,c,opts={}){
     const blur = +m.blur||0;
     const chrom = +m.chroma||0;
     const drawLayerBase = (target, ox=ox0, oy=oy0)=>{
-      if(window.__upgradeDrawLayer&&window.__upgradeDrawLayer(target,c,m,i,fr,ox,oy))return;
+      if(window.__upgradeDrawLayer&&window.__upgradeDrawLayer(target,c,m,i,fr,ox,oy,_tf))return;
+      if(m.type==='symbol'){
+        if(window.__upgradeDrawSymbolLayer) window.__upgradeDrawSymbolLayer(target,m,i,fr,ox,oy,_tf,_tMat);
+        return;
+      }
       if(m.type==='rig'){
         const pose=(fr.rig&&fr.rig[i])||m.rig; if(pose){
           target.save(); if(ox||oy) target.translate(ox,oy);
@@ -156,20 +175,33 @@ function compose(fr,c,opts={}){
   c.globalAlpha=1; c.globalCompositeOperation='source-over';
 }
 const T=mk(),tc=T.getContext('2d');
-function ghost(fr,col,a,idx){tc.globalCompositeOperation='source-over';tc.clearRect(0,0,W,H);compose(fr,tc,{tFloat:typeof idx==='number'?idx:undefined});tc.globalCompositeOperation='source-in';tc.fillStyle=col;tc.fillRect(0,0,W,H);cx.globalAlpha=a;cx.drawImage(T,0,0);cx.globalAlpha=1}
+function ghost(fr,col,a,idx){tc.globalCompositeOperation='source-over';tc.clearRect(0,0,W,H);const om=document.getElementById('onMode'); const only=(om&&om.value==='active'&&typeof cur!=='undefined')?cur.l:null; compose(fr,tc,{tFloat:typeof idx==='number'?idx:undefined, layerOnly:only});tc.globalCompositeOperation='source-in';tc.fillStyle=col;tc.fillRect(0,0,W,H);cx.globalAlpha=a;cx.drawImage(T,0,0);cx.globalAlpha=1}
 function renderAvaFx(ctx){try{const fx=window._avaFx; if(!fx||busy) return; const active=(fx.particles&&fx.particles.length)||(fx.shockwaves&&fx.shockwaves.length)||(fx.shakeIntensity>0); if(!active) return; fx.update(); fx.render(ctx); if(!playing && !busy && active && !window._avaFxRaf){ window._avaFxRaf=1; requestAnimationFrame(()=>{ window._avaFxRaf=0; if(!playing && !busy) render(0); }); } }catch(e){} }
 function render(noOnion){window._renderFrame=cur.f; cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.restore();
 cx.fillStyle=bg;cx.fillRect(0,0,W,H);
 if(REF&&!playing&&!busy&&!noOnion){cx.globalAlpha=$('rop').value/100;cx.drawImage(REF,0,0);cx.globalAlpha=1}
 const n=+$('on').value;
-if(!noOnion&&!playing)for(let k=n;k>=1;k--){const a=.32-.08*(k-1);if(frames[cur.f-k])ghost(frames[cur.f-k],'#2b8cff',a,cur.f-k);if(frames[cur.f+k])ghost(frames[cur.f+k],'#ff4d4d',a,cur.f+k)}
+if(!noOnion&&!playing){ const base=Math.max(0.05,Math.min(1,(+(document.getElementById('onAlpha')?.value||32)||32)/100)); for(let k=n;k>=1;k--){const a=Math.max(0.04, base-(k-1)*0.08);const tintOn = !(document.getElementById('onTint') && !document.getElementById('onTint').checked); if(frames[cur.f-k])ghost(frames[cur.f-k],tintOn?'#2b8cff':'#9aa0a6',a,cur.f-k);if(frames[cur.f+k])ghost(frames[cur.f+k],tintOn?'#ff4d4d':'#9aa0a6',a,cur.f+k)} }
 // initialize released prop physics state (integration happens during playback tick)
 if(Array.isArray(frames)){const f=frames[cur.f]; const rp=f&&f.rig&&f.rig[cur.l]; const p=rp&&rp.prop; if(p&&p.released&&!p.init){p.pos=p.pos||{x:0,y:0}; p.v=p.v||{x:0,y:0}; p.rotSpin=p.rotSpin||0; p.t=p.t||0; p.init=true;}}
 // compose the current frame
 compose(frames[cur.f],cx,{tFloat:cur.f});if(window.__upgradeDraw)window.__upgradeDraw(cx,cur.f);
 if(!noOnion&&!playing&&!busy&&isRig(cur.l)&&LM[cur.l].v){const pose=rigPoseFor(cur.f,cur.l); if(pose){drawRigHandles(cx,pose)}}
 if(!noOnion&&!playing&&!busy&&(tool=='rot'||tool=='scl')&&!isRig(cur.l)){cx.save();cx.strokeStyle='#ff3b6b';cx.lineWidth=2;cx.beginPath();cx.arc(pivot.x,pivot.y,10,0,7);cx.moveTo(pivot.x-18,pivot.y);cx.lineTo(pivot.x+18,pivot.y);cx.moveTo(pivot.x,pivot.y-18);cx.lineTo(pivot.x,pivot.y+18);cx.stroke();cx.restore()}
-if(!noOnion&&!playing&&!busy&&CAM.length){const c=camAt(cur.f),w=W/c.z,h=H/c.z;cx.save();cx.strokeStyle='#ffc400';cx.lineWidth=3;cx.setLineDash([10,6]);cx.translate(c.x,c.y);cx.rotate(((c.a||0)*Math.PI)/180);cx.strokeRect(-w/2,-h/2,w,h);cx.restore()}
+if(!noOnion&&!playing&&!busy&&CAM.length){
+  const keys=(Array.isArray(CAM)?CAM:[]).slice().sort((a,b)=>a.f-b.f);
+  if(keys.length>1){
+    cx.save();cx.strokeStyle='rgba(255,196,0,.55)';cx.lineWidth=2;cx.setLineDash([6,5]);cx.beginPath();
+    keys.forEach((k,i)=>{const x=+k.x||W/2,y=+k.y||H/2; if(i===0)cx.moveTo(x,y); else cx.lineTo(x,y);});
+    cx.stroke();cx.setLineDash([]);cx.restore();
+  }
+  keys.forEach(k=>{
+    const x=+k.x||W/2,y=+k.y||H/2,at=(+k.f===+cur.f);
+    cx.save();cx.fillStyle=at?'#ffc400':'rgba(255,196,0,.75)';cx.strokeStyle='rgba(0,0,0,.35)';cx.lineWidth=1;
+    cx.beginPath();cx.arc(x,y,at?5:3.5,0,Math.PI*2);cx.fill();cx.stroke();cx.restore();
+  });
+  const c=camAt(cur.f),w=W/c.z,h=H/c.z;cx.save();cx.strokeStyle='#ffc400';cx.lineWidth=3;cx.setLineDash([10,6]);cx.translate(c.x,c.y);cx.rotate(((c.a||0)*Math.PI)/180);cx.strokeRect(-w/2,-h/2,w,h);cx.restore();
+}
 if(!playing&&!busy)capDraw(cx,CAPS,cur.f);
 drawFlash(cx);
 // draw beams for current frame
@@ -194,6 +226,21 @@ if(!playing&&!busy&&directorCoach){
     requestAnimationFrame(()=>{window._avaCoachRaf=0;if(!playing&&!busy&&directorCoach.enabled&&(directorCoach.currentStep||directorCoach.confirmationUntil>performance.now()))render(0)});
   }
 }
+  const gridOn=document.getElementById('gridOn');
+  if(gridOn&&gridOn.checked&&!noOnion){
+    const g=Math.max(2,+(document.getElementById('gridSize')?.value||32)||32);
+    cx.save(); cx.strokeStyle='rgba(127,127,127,0.22)'; cx.lineWidth=1; cx.beginPath();
+    for(let x=0;x<=W;x+=g){ cx.moveTo(x+0.5,0); cx.lineTo(x+0.5,H); }
+    for(let y=0;y<=H;y+=g){ cx.moveTo(0,y+0.5); cx.lineTo(W,y+0.5); }
+    cx.stroke(); cx.restore();
+  }
+  const guidesOn=document.getElementById('guidesOn');
+  if(guidesOn&&guidesOn.checked&&!noOnion){
+    cx.save(); cx.strokeStyle='rgba(0,200,255,0.35)'; cx.lineWidth=1; cx.beginPath();
+    cx.moveTo(W/2+0.5,0); cx.lineTo(W/2+0.5,H); cx.moveTo(0,H/2+0.5); cx.lineTo(W,H/2+0.5); cx.stroke();
+    cx.strokeStyle='rgba(0,200,255,0.18)'; cx.strokeRect(W*0.1+0.5,H*0.1+0.5,W*0.8,H*0.8); cx.strokeRect(W*0.05+0.5,H*0.05+0.5,W*0.9,H*0.9);
+    cx.restore();
+  }
 }
 function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x,{tFloat:i})}
 /* Recomposing every timeline thumbnail inside a click handler was the main cause of slow
@@ -226,17 +273,19 @@ function buildTL(){
       const ky=document.createElement('span');ky.className='fkey';
       const cm=document.createElement('span');cm.className='fcam';
       const tk=document.createElement('span');tk.className='ftk';
-      mk.append(sp,ky,cm,tk);
+      const rg=document.createElement('span');rg.className='frg';
+      mk.append(sp,ky,cm,tk,rg);
       const lab=document.createElement('span');lab.className='frlab';
-      d.append(c,mk,lab);d._fm={mk,sp,ky,cm,tk};d._lab=lab;
-      d.onclick=()=>{if(playing)stop();cur.f=i;sync()};
+      d.append(c,mk,lab);d._fm={mk,sp,ky,cm,tk,rg};d._lab=lab;
+      d.onclick=(ev)=>{if(playing)stop();if(ev&&ev.shiftKey&&window.__frameSelAnchor!=null&&typeof window.__setFrameRangeSel==='function'){const _an=Math.min(frames.length-1,Math.max(0,window.__frameSelAnchor));window.__setFrameRangeSel(Math.min(_an,i),Math.max(_an,i));}else{window.__frameSelAnchor=i;}cur.f=i;sync()};
       t.append(d)
     });
   }
   const sig=frames.length+'|'+bg+'|'+LM.map(m=>[m.n,m.v,m.o,!!m.s,m.type,m.blend,m.blur,m.chroma,m.glow,m.glowC,JSON.stringify(m.rig||null)].join('~')).join(';');
   if(full||sig!==_tlSig){markAllThumbs();_tlSig=sig}
-  frames.forEach((f,i)=>{const d=t.children[i];if(!d)return;const cls='fr'+(i==cur.f?' cur':'');if(d.className!==cls)d.className=cls;const label=`${i+1}${f.h>1?' ×'+f.h:''}${CAM.some(k=>k.f==i)?' ◉':''}${FX.some(c=>c.f==i)?' ♪':''}`;const n=d._lab||d.lastChild;if(n){if(n.nodeType===3){if(n.nodeValue!==label)n.nodeValue=label}else if(n.textContent!==label)n.textContent=label}d.title=`Frame ${i+1}`});
+  const _rfEl=$('rf'),_rtEl=$('rt');const _hasRng=!!((_rfEl&&_rfEl.value)||(_rtEl&&_rtEl.value));let _rngA=-1,_rngB=-2;if(_hasRng&&frames.length){_rngA=Math.min(frames.length,Math.max(1,Math.round(+((_rfEl&&_rfEl.value)||1))))-1;_rngB=Math.min(frames.length,Math.max(_rngA+1,Math.round(+((_rtEl&&_rtEl.value)||frames.length))))-1;}frames.forEach((f,i)=>{const d=t.children[i];if(!d)return;const cls='fr'+(i==cur.f?' cur':'')+(_hasRng&&i>=_rngA&&i<=_rngB?' sel':'')+(f.label?' labeled':'')+(f.comment?' commented':'');if(d.className!==cls)d.className=cls;const base=`${i+1}${f.h>1?' x'+f.h:''}${CAM.some(k=>k.f==i)?' cam':''}${FX.some(c=>c.f==i)?' fx':''}`;const label=f.label?`${base} ${String(f.label).slice(0,10)}`:base;const n=d._lab||d.lastChild;if(n){if(n.nodeType===3){if(n.nodeValue!==label)n.nodeValue=label}else if(n.textContent!==label)n.textContent=label}d.title=`Frame ${i+1}${f.label?' - '+f.label:''}${f.comment?'\n'+f.comment:''}`; const col=(f.label&&f.labelColor)?f.labelColor:''; if(d.dataset.lc!==col){d.dataset.lc=col; d.style.borderTop = col ? ('3px solid '+col) : '';} });
   $('info').textContent=`Frame ${cur.f+1}/${frames.length} · ${(frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12)).toFixed(1)}s`;
+  if(window.__updateCamStatus) window.__updateCamStatus();
   const sc=$('scrub');if(sc){sc.max=frames.length;sc.value=cur.f+1}
   if(_tlVisible!==cur.f){const s=t.children[cur.f];s&&s.scrollIntoView({block:'nearest',inline:'nearest'});_tlVisible=cur.f}
   if(window.__timelineAfterBuild)try{window.__timelineAfterBuild()}catch(e){}
@@ -250,6 +299,7 @@ function buildLY(){
   const active=document.activeElement;
   const keepName = active && active.tagName==='INPUT' && active.dataset && active.dataset.layerName!=null ? {i:+active.dataset.layerName, start:active.selectionStart, end:active.selectionEnd} : null;
   L.innerHTML='';[...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l?' cur':'');
+  { let _g=m.group,_dep=0,_hide=false,_c=0; while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){_dep++;if(LM[_g].open===false)_hide=true;_g=LM[_g].group;} if(_dep){d.style.marginLeft=(14*_dep)+'px';if(_hide)d.style.display='none';} }
   const e=document.createElement('button');e.textContent=m.v?'\u25cf':'\u25cb';e.title='Show or hide';e.onclick=ev=>{ev.stopPropagation();m.v=!m.v;buildLY();render();frames.forEach((_,k)=>thumb(k))};
   const n=document.createElement('input');n.type='text';n.value=m.n;n.title='Layer name (click to rename)';n.placeholder='Layer name';n.dataset.layerName=String(i);
     n.onclick=ev=>ev.stopPropagation();
@@ -262,7 +312,12 @@ function buildLY(){
     n.onblur=()=>{m.n=n.value;save();};
     n.onfocus=()=>{cur.l=i;[...L.children].forEach(c=>c.classList.remove('cur'));d.classList.add('cur');syncRigUI()};
   const o=document.createElement('input');o.type='range';o.min=5;o.max=100;o.value=m.o*100;o.onclick=ev=>ev.stopPropagation();o.oninput=()=>{m.o=o.value/100;render();frames.forEach((_,k)=>thumb(k))};
-  const hb=document.createElement('button');hb.textContent=m.type==='rig'?'R':'H';hb.title=m.type==='rig'?'Rig layer': 'Hold: show this drawing in every frame';hb.className=m.s?'on':'';hb.onclick=ev=>{ev.stopPropagation();if(m.type==='rig'){cur.l=i;buildLY();syncRigUI();return}toggleHold(i)};d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,n,hb,o);L.append(d)});
+  const hb=document.createElement('button');hb.textContent=m.type==='rig'?'R':(m.type==='folder'?(m.open===false?'▸':'▾'):(m.type==='symbol'?'I':'H'));hb.title=m.type==='rig'?'Rig layer':(m.type==='folder'?'Folder (click to collapse/expand label)':(m.type==='symbol'?'Symbol instance layer':'Hold: show this drawing in every frame'));hb.className=(m.s||(m.type==='folder'&&m.open===false))?'on':'';hb.onclick=ev=>{ev.stopPropagation();if(m.type==='rig'){cur.l=i;buildLY();syncRigUI();return} if(m.type==='folder'){m.open=m.open===false;buildLY();save();return;} toggleHold(i)};
+  const lk=document.createElement('button');lk.textContent=m.lock?'🔒':'🔓';lk.title=m.lock?'Unlock layer':'Lock layer';lk.className=m.lock?'on':'';lk.onclick=ev=>{ev.stopPropagation();m.lock=!m.lock;buildLY();save();};
+  const so=document.createElement('button');so.textContent='S';so.title=m.solo?'Unsolo layer':'Solo layer';so.className=m.solo?'on':'';so.onclick=ev=>{ev.stopPropagation();m.solo=!m.solo;buildLY();render();save();};
+  const gd=document.createElement('button');gd.textContent='G';gd.title=m.guide?'Guide layer (hidden in export)':'Mark as guide layer (hidden in export)';gd.className=m.guide?'on':'';gd.onclick=ev=>{ev.stopPropagation();m.guide=!m.guide;buildLY();render();save();};
+  const mkb=document.createElement('button');mkb.textContent='M';mkb.title=m.maskRole?'Mask layer (used as mask source, not drawn)':'Mark as mask layer (used as mask source, not drawn)';mkb.className=m.maskRole?'on':'';mkb.onclick=ev=>{ev.stopPropagation();m.maskRole=!m.maskRole;buildLY();render();save();};
+  d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,n,hb,lk,so,gd,mkb,o);L.append(d)});
   syncRigUI();
   const lb=$('lblend'); if(lb && LM[cur.l]) lb.value=LM[cur.l].blend||'source-over';
   const mb=$('mblur'); if(mb && LM[cur.l]) mb.value=+(LM[cur.l].blur||0);
@@ -279,16 +334,22 @@ function sync(opts={}){
   const keep = !!(opts.keepLayerNameFocus && isEditingLayerName());
   render();buildTL();
   if(!keep) buildLY(); // buildLY preserves caret when a layer-name input is focused
+  const _fr = (typeof frames!=='undefined'&&frames&&frames[cur.f])?frames[cur.f]:null;
+  const fl=$('frLabel'), fc=$('frComment'), flc=$('frLabelColor');
+  if(fl && document.activeElement!==fl) fl.value = (_fr&&_fr.label)||'';
+  if(fc && document.activeElement!==fc) fc.value = (_fr&&_fr.comment)||'';
+  if(flc && document.activeElement!==flc) flc.value = (_fr&&_fr.labelColor)||flc.value||'#ffd166';
+  const layOp=$('layOp'), layOpV=$('layOpV'), layBlur=$('layBlur'), layBlurV=$('layBlurV'), layChroma=$('layChroma'), layChromaV=$('layChromaV'); const _lm=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(layOp && document.activeElement!==layOp){ const ov=Math.round(((_lm&&_lm.o==null?1:_lm?_lm.o:1))*100); layOp.value=String(Math.max(0,Math.min(100,ov))); if(layOpV) layOpV.textContent=layOp.value+'%'; } if(layBlur && document.activeElement!==layBlur){ const bv=Math.max(0,Math.min(20,Math.round(+((_lm&&_lm.blur)||0)))); layBlur.value=String(bv); if(layBlurV) layBlurV.textContent=String(bv); } if(layChroma && document.activeElement!==layChroma){ const cv=Math.max(0,Math.min(20,Math.round(+((_lm&&_lm.chroma)||0)))); layChroma.value=String(cv); if(layChromaV) layChromaV.textContent=String(cv); }
   mouthUI();fxUI();if(window.__upgradeSync)window.__upgradeSync();save();scheduleWave()
 }
 let Z=1,PX=0,PY=0,pan=null,clip=null,ACX,ASRC,G1,G2,G3;const aud=new Audio(),aud2=new Audio(),aud3=new Audio();
 const applyV=()=>{$('wrap').style.transform=`translate(${PX}px,${PY}px) scale(${Z})`};
 $('stage').addEventListener('wheel',e=>{e.preventDefault();const r=$('wrap').getBoundingClientRect(),a0=r.left+r.width/2,b0=r.top+r.height/2,nz=Math.min(8,Math.max(.25,Z*(e.deltaY<0?1.15:1/1.15))),ux=(e.clientX-a0)/Z,uy=(e.clientY-b0)/Z;PX+=e.clientX-ux*nz-a0;PY+=e.clientY-uy*nz-b0;Z=nz;applyV()},{passive:false});
 $('fit').onclick=()=>{Z=1;PX=PY=0;applyV()};
-const clone=f=>{const o={h:f.h,c:f.c.map(c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m}),v:f.v?JSON.parse(JSON.stringify(f.v)):{},rig:f.rig?Object.fromEntries(Object.entries(f.rig).map(([k,v])=>[k,rigCopy(v)])):undefined,fx:f.fx};if(f.poseKey)o.poseKey=f.poseKey;if(window.__upgradeCloneFrame)window.__upgradeCloneFrame(f,o);return o};
+const clone=f=>{const o={h:f.h,c:f.c.map(c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m}),v:f.v?JSON.parse(JSON.stringify(f.v)):{},rig:f.rig?Object.fromEntries(Object.entries(f.rig).map(([k,v])=>[k,rigCopy(v)])):undefined,fx:f.fx}; if(f.label) o.label=String(f.label); if(f.comment) o.comment=String(f.comment); if(f.labelColor) o.labelColor=String(f.labelColor);if(f.poseKey)o.poseKey=f.poseKey;if(f.label)o.label=String(f.label);if(f.comment)o.comment=String(f.comment);if(window.__upgradeCloneFrame)window.__upgradeCloneFrame(f,o);return o};
 const cloneLM = ()=>LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig }));
 $('fc').onclick=()=>{clip=clone(frames[cur.f]);$('info').textContent='Frame copied'};
 $('fp').onclick=()=>{if(!clip)return;if(clip.c.length!=LM.length){$('info').textContent='Layer count changed since copy';return}frames.splice(cur.f+1,0,clone(clip));if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
 $('ab').onclick=()=>$('au').click();
 $('au').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(aud.src&&aud.src.startsWith('blob:'))URL.revokeObjectURL(aud.src);const sc=SC[si];aud.src=URL.createObjectURL(f);sc.au=aud.src;sc.auD=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});$('info').textContent='Dialogue loaded: '+f.name;save();drawWave();};
-async function acx(){if(!ACX){ACX=new AudioContext();ASRC=ACX.createMediaElementSource(aud);G1=ACX.createGain();const _dv=+$('dv').value;G1.gain.value=(Number.isFinite(_dv)?_dv:100)/100;ASRC.connect(G1);G1.connect(ACX.destination);aud2.volume=1;const S2=ACX.createMediaElementSource(aud2);G2=ACX.createGain();G2.gain.value=$('mv').value/100;S2.connect(G2);G2.connect(ACX.destination);aud3.volume=1;const S3=ACX.createMediaElementSource(aud3);G3=ACX.createGain();G3.gain.value=$('fv').value/100;S3.connect(G3);G3.connect(ACX.destination)}await ACX.resume()}
+async function acx(){if(!ACX){ACX=new AudioContext();ASRC=ACX.createMediaElementSource(aud);aud.volume=1;G1=ACX.createGain();const _dv=+$('dv').value;const _dm=!!($('dm')&&$('dm').checked);G1.gain.value=_dm?0:((Number.isFinite(_dv)?_dv:100)/100);window.P1=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P1) window.P1.pan.value=((+$('dp').value||0)/100); ASRC.connect(G1); if(window.P1){G1.connect(window.P1); window.P1.connect(ACX.destination);} else {G1.connect(ACX.destination);} aud2.volume=1;const S2=ACX.createMediaElementSource(aud2);G2=ACX.createGain();const _mm=!!($('mm')&&$('mm').checked);G2.gain.value=_mm?0:((+$('mv').value||40)/100);window.P2=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P2) window.P2.pan.value=((+$('mpan').value||0)/100); S2.connect(G2); if(window.P2){G2.connect(window.P2); window.P2.connect(ACX.destination);} else {G2.connect(ACX.destination);} aud3.volume=1;const S3=ACX.createMediaElementSource(aud3);G3=ACX.createGain();window.G3V=ACX.createGain();window.G3V.gain.value=1;const _fm=!!($('fm')&&$('fm').checked);G3.gain.value=_fm?0:((+$('fv').value||70)/100);window.P3=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P3) window.P3.pan.value=((+$('fp').value||0)/100); S3.connect(window.G3V); window.G3V.connect(G3); if(window.P3){G3.connect(window.P3); window.P3.connect(ACX.destination);} else {G3.connect(ACX.destination);} }await ACX.resume();try{if(window.__refreshAudioMixGains)window.__refreshAudioMixGains()}catch(e){}}
