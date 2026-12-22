@@ -6,7 +6,7 @@ $('hitF').onclick=()=>{
 
 /* frames */
 const go=(i)=>{if(i<0||i>=frames.length)return;cur.f=i;sync()};
-$('plh').onclick=async()=>{if(busy)return;if(playing)stop();if(FX.some(c=>c.b))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,FX);_playRaf=requestAnimationFrame(tick)};
+$('plh').onclick=async()=>{if(busy)return;if(playing)stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
 $('onT').onchange=e=>{ $('on').value = e.target.checked ? Math.max(1,+$('on').value||1) : 0; render(); };
 $('scrub').oninput=e=>{ if(playing)stop(); const i=Math.min(frames.length-1, Math.max(0, (+e.target.value||1)-1)); cur.f=i; sync(); };
 $('fa').onclick=()=>{frames.splice(cur.f+1,0,newFrame());if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
@@ -62,7 +62,7 @@ function tick(ts){
     const dur = s.duration || (window.AvaTimeline&&window.AvaTimeline.rangeDuration?window.AvaTimeline.rangeDuration(frames,fps,r.a,r.b):0);
     if(dur>0) sec = sec % dur;
     _playStartPerf = now; _playStartSec = sec;
-    playAud(_absTimeOfFrame(r.a)); playFx(_absTimeOfFrame(r.a),frames,fps,FX);
+    playAud(_absTimeOfFrame(r.a)); playFx(_absTimeOfFrame(r.a),frames,fps,SC[si].fx||FX);
     _playLastFrame = -1;
     s=_frameAtPlayTime(sec);
   }
@@ -76,7 +76,7 @@ function tick(ts){
   if(window.__timelineOnPlaybackTick)window.__timelineOnPlaybackTick();
   _playRaf=requestAnimationFrame(tick);
 }
-$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,FX);_playRaf=requestAnimationFrame(tick)};
+$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
 /* export */
 const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.style.display='none';mb.innerHTML=''}};
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
@@ -466,7 +466,7 @@ try{
 await ensureAudioReady(SC[si]);
 const c=mk(),x=c.getContext('2d'),fps=+$('fps').value||12,m=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
 const vs=c.captureStream(fps);let dst;if(hasAud()){await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t))}const rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6}),ch=[];rec.ondataavailable=e=>ch.push(e.data);
-const done=new Promise(r=>rec.onstop=r);rec.start();if(dst){playAud(tOf(LO()));playFx(tOf(LO()),frames,fps,FX)}
+const done=new Promise(r=>rec.onstop=r);rec.start();if(dst){playAud(tOf(LO()));playFx(tOf(LO()),frames,fps,SC[si].fx||FX)}
 const a=LO(),b=HI();
 const dur=(window.AvaTimeline&&window.AvaTimeline.rangeDuration)?window.AvaTimeline.rangeDuration(frames,fps,a,b):frames.slice(a,b+1).reduce((n,f)=>n+Math.max(1,+f.h||1)/fps,0);
 const totalSteps=Math.max(1,Math.ceil(dur*fps));

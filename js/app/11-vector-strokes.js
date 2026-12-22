@@ -22,8 +22,10 @@ function vecDown(p){
   vecPush();drw={vecPath:1,pts:[[p.x,p.y,p.p||.6]]};return true;
 }
 function vecMove(r){
-  if(!drw)return false;
+  // Path-node drags set PATH.drag but never set drw, so the path handler must be
+  // consulted before the drw guard or node/handle dragging silently does nothing.
   if(window.__pathMove&&window.__pathMove(r))return true;
+  if(!drw)return false;
   if(drw.vecPath){
     const q=drw.pts,a=q[q.length-1];
     if(Math.hypot(a[0]-r.x,a[1]-r.y)<3)return true;
@@ -36,8 +38,8 @@ function vecMove(r){
   return false;
 }
 function vecUp(){
-  if(!drw||!drw.vecPath&&!drw.vecNode)return false;
   if(window.__pathUp&&window.__pathUp())return true;
+  if(!drw||(!drw.vecPath&&!drw.vecNode))return false;
   if(drw.vecPath&&drw.pts.length>1){
     const list=vlist(cur.f,cur.l,true);
     list.push({p:drw.pts,c:color,w:+size||6});
