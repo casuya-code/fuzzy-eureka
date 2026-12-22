@@ -1,6 +1,21 @@
 /* Glow UI */
-$('glowI').oninput=e=>{if(!isRig(cur.l)) { /* allow any layer */ } const m=LM[cur.l]; m.glow=+e.target.value||0; render(); frames.forEach((_,k)=>thumb(k)); save();};
-$('glowC').oninput=e=>{const m=LM[cur.l]; m.glowC=e.target.value; render(); frames.forEach((_,k)=>thumb(k)); save();};
+function syncGlowUI(){
+  const m=LM[cur.l]||{};
+  const g=+m.glow||0;
+  const on = (m.glowOn === undefined) ? (g>0) : !!m.glowOn;
+  const b=$('glowToggle'); if(b){ b.textContent = on ? 'Glow ON' : 'Glow OFF'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on?'true':'false'); }
+}
+window.__syncGlowUI=syncGlowUI;
+$('glowI').oninput=e=>{ const m=LM[cur.l]; if(!m) return; m.glow=+e.target.value||0; if(m.glow>0) m.glowOn=true; else m.glowOn=false; syncGlowUI(); render(); frames.forEach((_,k)=>thumb(k)); save();};
+$('glowC').oninput=e=>{const m=LM[cur.l]; if(!m) return; m.glowC=e.target.value; render(); frames.forEach((_,k)=>thumb(k)); save();};
+const _glowToggle=$('glowToggle'); if(_glowToggle) _glowToggle.onclick=()=>{
+  const m=LM[cur.l]; if(!m) return;
+  const g=+m.glow||0;
+  const on = (m.glowOn === undefined) ? (g>0) : !!m.glowOn;
+  if(on){ m.glowOn=false; }
+  else { m.glowOn=true; if(g<=0){ m.glow=18; const gi=$('glowI'); if(gi) gi.value=18; } }
+  syncGlowUI(); render(); frames.forEach((_,k)=>thumb(k)); save();
+};
 
 /* FPS presets */
 $('fps12').onclick=()=>{$('fps').value=12;buildTL();save();};
@@ -72,11 +87,59 @@ $('flashBtn').onclick=()=>{if(pre())return; if(!SC[si].flashes)SC[si].flashes=[]
 let debrisAngle=0; let debrisSpread=Math.PI/2; // direction and spread in radians (UI shows degrees)
 $('dda').oninput=e=>{const v=parseFloat(e.target.value); debrisAngle=(Number.isFinite(v)?v:0)*Math.PI/180};
 $('dds').oninput=e=>{const v=parseFloat(e.target.value); debrisSpread=(Number.isFinite(v)?v:90)*Math.PI/180};
-$('debris').onclick=()=>{if(pre())return;const L=cur.l; if(isRig(L))return flash('Select a raster layer for debris'); const n=12+Math.floor(Math.random()*4);
+$('debris').onclick=()=>{if(pre())return;const L=cur.l; if(isRig(L))return flash('Select a raster layer for debris');
+  const styleSel=$('debrisStyle'); const style=styleSel?styleSel.value:'shards';
+  const n=12+Math.floor(Math.random()*4);
   const cxp=W/2, cyp=H/2; const base=clone(frames[cur.f]); const punchAng=debrisAngle||0; const spread=debrisSpread||Math.PI/4;
-  for(let i=0;i<8;i++){const fi=cur.f+i; if(fi>=frames.length)frames.push(clone(base)); const fr=frames[fi]; const ctx=fr.c[L].getContext('2d'); ctx.save(); ctx.fillStyle=LM[L].glowC||color||'#888';
-    for(let k=0;k<n;k++){const baseAng=(k/n)*Math.PI*2 + (k%2?0.2:-0.2); const directionAng=punchAng + (Math.random()-0.5)*spread; const sp=18+i*14 + (k%3)*4; const gx=Math.cos(directionAng)*20; const gy=Math.sin(directionAng)*20; const x=cxp+Math.cos(baseAng)*sp + gx; const y=cyp+Math.sin(baseAng)*sp*0.7 + gy; const s=6+(k%4)*3; ctx.globalAlpha=Math.max(0,1-i*0.12); ctx.translate(x,y); ctx.rotate(directionAng+i*0.3); ctx.fillRect(-s/2,-s/2,s,s*(0.5+(k%3)*0.3)); ctx.setTransform(1,0,0,1,0,0);} ctx.restore();}
-  hist=[];sync();flash('Directional debris burst added (8 frames)');};
+  const col = (LM[L] && (LM[L].glowC||color)) || color || '#ffcc66';
+  const sparkCol = (LM[L] && (LM[L].glowC || color)) || color || '#ffd966';
+  const totalFrames = 8;
+  // precompute sparks
+  const sparks=[];
+  if(style==='sparks' || style==='mixed'){
+    const sn = style==='mixed' ? 14 : 20;
+    for(let k=0;k<sn;k++){
+      const a = punchAng + (Math.random()-0.5)*spread + (Math.random()-0.5)*0.35;
+      const spd = 18 + Math.random()*28;
+      sparks.push({x:cxp,y:cyp,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd - (4+Math.random()*6),life:6+Math.floor(Math.random()*3),w:1.2+Math.random()*1.8});
+    }
+  }
+  for(let i=0;i<totalFrames;i++){const fi=cur.f+i; if(fi>=frames.length)frames.push(clone(base)); const fr=frames[fi]; const ctx=fr.c[L].getContext('2d');
+    if(style==='shards' || style==='mixed'){
+      ctx.save(); ctx.fillStyle=col||'#888';
+      const shardN = style==='mixed' ? Math.max(6, Math.floor(n*0.7)) : n;
+      for(let k=0;k<shardN;k++){const baseAng=(k/shardN)*Math.PI*2 + (k%2?0.2:-0.2); const directionAng=punchAng + (Math.random()-0.5)*spread; const sp=18+i*14 + (k%3)*4; const gx=Math.cos(directionAng)*20; const gy=Math.sin(directionAng)*20; const x=cxp+Math.cos(baseAng)*sp + gx; const y=cyp+Math.sin(baseAng)*sp*0.7 + gy; const s=6+(k%4)*3; ctx.globalAlpha=Math.max(0,1-i*0.12); ctx.translate(x,y); ctx.rotate(directionAng+i*0.3); ctx.fillRect(-s/2,-s/2,s,s*(0.5+(k%3)*0.3)); ctx.setTransform(1,0,0,1,0,0);} 
+      ctx.restore();
+    }
+    if(style==='sparks' || style==='mixed'){
+      ctx.save();
+      ctx.globalCompositeOperation='source-over';
+      ctx.lineCap='round';
+      sparks.forEach((p,k)=>{
+        const t=i;
+        if(t>p.life) return;
+        // simulate motion up to frame i
+        let px=p.x, py=p.y, vx=p.vx, vy=p.vy;
+        let prevX=px, prevY=py;
+        for(let s=0;s<=t;s++){ prevX=px; prevY=py; px+=vx; py+=vy; vx*=0.88; vy=vy*0.88 + 1.1; }
+        // trail from previous to current
+        const alpha=Math.max(0, 0.95 - t*0.12);
+        ctx.globalAlpha=alpha;
+        ctx.strokeStyle=sparkCol;
+        ctx.shadowColor=sparkCol;
+        ctx.shadowBlur=10;
+        ctx.lineWidth=Math.max(0.8, p.w*(1 - t*0.08));
+        ctx.beginPath(); ctx.moveTo(prevX,prevY); ctx.lineTo(px,py); ctx.stroke();
+        // spark head
+        ctx.shadowBlur=14;
+        ctx.fillStyle='#ffffff';
+        ctx.globalAlpha=alpha*0.9;
+        ctx.beginPath(); ctx.arc(px,py,Math.max(0.8,p.w*0.7),0,Math.PI*2); ctx.fill();
+      });
+      ctx.restore();
+    }
+  }
+  hist=[];sync();flash((style==='sparks'?'Spark':style==='mixed'?'Mixed':'Debris')+' burst added ('+totalFrames+' frames)');};
 
 /* Backdrop generators */
 function drawOnBg(draw){if(pre())return; // draw on a new raster layer at bottom
@@ -212,6 +275,109 @@ $('smear').onclick=()=>{
   // blend next frame at 50% on top of all layers
   m.c.forEach((c,i)=>{const x=c.getContext('2d'); x.save(); x.globalAlpha=.5; x.drawImage(nx.c[i],0,0); x.restore(); if(f.rig&&f.rig[i]&&nx.rig&&nx.rig[i]){if(!m.rig)m.rig={}; m.rig[i]=rigLerp(f.rig[i],nx.rig[i],.5)}});
   frames.splice(cur.f+1,0,m); hist=[]; go(cur.f+1); flash('Smear frame added');
+};
+
+$('smearArc').onclick=()=>{
+  if(pre())return;
+  if(cur.f<=0){flash('Need a previous frame to compare motion');return}
+  if(!isRig(cur.l)){flash('Select a Rig layer first');return}
+  const prev=rigPoseFor(cur.f-1,cur.l), now=rigPoseFor(cur.f,cur.l);
+  if(!prev||!now){flash('No rig pose found to compare');return}
+  const jp=stretchedJoints(prev), jn=stretchedJoints(now);
+  const cand=[['lHa','Left hand'],['rHa','Right hand'],['lFo','Left foot'],['rFo','Right foot']];
+  // attached prop tip if socketed
+  const propNow = now.prop || (LM[cur.l]&&LM[cur.l].rig&&LM[cur.l].rig.prop) || null;
+  const propPrev = prev.prop || null;
+  const tipFor=(pose,joints,prop)=>{
+    if(!prop||!prop.socket) return null;
+    const hand=joints[prop.socket]; if(!hand) return null;
+    const sc2=(prop.size||0.3);
+    const len=Math.max(20, H*sc2*0.55);
+    // approximate tip direction from elbow->hand (or shoulder->hand fallback)
+    const map={lHa:['lEl','lHa'],rHa:['rEl','rHa'],lFo:['lKn','lFo'],rFo:['rKn','rFo']};
+    const pair=map[prop.socket]||['neck',prop.socket];
+    const a=joints[pair[0]]||hand, b=joints[pair[1]]||hand;
+    let dx=b.x-a.x, dy=b.y-a.y; const d=Math.hypot(dx,dy)||1; dx/=d; dy/=d;
+    // rotate by prop.rot
+    const ang=((prop.rot||0)*Math.PI/180);
+    const rx=dx*Math.cos(ang)-dy*Math.sin(ang), ry=dx*Math.sin(ang)+dy*Math.cos(ang);
+    return {x:hand.x+rx*len, y:hand.y+ry*len};
+  };
+  const tpPrev=tipFor(prev,jp,propPrev||propNow);
+  const tpNow=tipFor(now,jn,propNow||propPrev);
+  if(tpPrev&&tpNow) cand.push(['__prop','Prop tip']);
+  const moves=cand.map(([k,label])=>{
+    let a,b;
+    if(k==='__prop'){a=tpPrev;b=tpNow;} else {a=jp[k]; b=jn[k];}
+    if(!a||!b) return null;
+    const dx=b.x-a.x, dy=b.y-a.y; return {k,label,dx,dy,dist:Math.hypot(dx,dy),a,b};
+  }).filter(Boolean).filter(m=>m.dist>=8);
+  if(!moves.length){flash('No fast limb motion detected (try a bigger pose change)');return}
+  moves.sort((a,b)=>b.dist-a.dist);
+  const picks=moves.slice(0,3);
+  // target raster layer: current if raster, else nearest raster below, else above, else create
+  let targetL = (!isRig(cur.l) && LM[cur.l] && LM[cur.l].type!=='folder') ? cur.l : -1;
+  if(targetL<0){ for(let i=cur.l-1;i>=0;i--){ if(LM[i] && !isRig(i) && LM[i].type!=='folder'){ targetL=i; break; } } }
+  if(targetL<0){ for(let i=cur.l+1;i<LM.length;i++){ if(LM[i] && !isRig(i) && LM[i].type!=='folder'){ targetL=i; break; } } }
+  let addedLayer=false;
+  if(targetL<0){
+    const ni=Math.min(LM.length, cur.l+1);
+    if(window.__timelineLayerRemap) window.__timelineLayerRemap(ni,1);
+    if(window.__upgradeRemap) window.__upgradeRemap(ni,1);
+    LM.splice(ni,0,{n:'FX Smear',v:1,o:1,blend:'source-over',blur:0,chroma:0});
+    frames.forEach(f=>{ f.c.splice(ni,0,mk()); if(f.rig){const nr={}; for(const k in f.rig){const ki=+k; nr[ki>=ni?ki+1:ki]=f.rig[k];} f.rig=nr;} });
+    if(cur.l>=ni) cur.l++;
+    targetL=ni;
+    addedLayer=true;
+  }
+  const prevL=cur.l; cur.l=targetL;
+  pushH();
+  cur.l=prevL;
+  const ctx=frames[cur.f].c[targetL].getContext('2d');
+  const srcRig = (isRig(prevL) && LM[prevL] && LM[prevL].rig) ? LM[prevL].rig : ((isRig(cur.l)&&LM[cur.l].rig)||{});
+  const stroke = (now.stroke || srcRig.stroke || color || '#7df9ff');
+  const glowSrc = (LM[prevL] && (window.__layerGlow?window.__layerGlow(LM[prevL]):((LM[prevL].glowOn===undefined?LM[prevL].glow>0:!!LM[prevL].glowOn)?(+LM[prevL].glow||0):0))) || 0;
+  const glowTgt = (LM[targetL] && (window.__layerGlow?window.__layerGlow(LM[targetL]):((LM[targetL].glowOn===undefined?LM[targetL].glow>0:!!LM[targetL].glowOn)?(+LM[targetL].glow||0):0))) || 0;
+  const glow = glowSrc || glowTgt;
+  const glowC = (LM[prevL]&&LM[prevL].glowC) || (LM[targetL]&&LM[targetL].glowC) || stroke;
+  const baseW = +((now.width) || (srcRig.width) || 8);
+  picks.forEach((m)=>{
+    const p0=m.a, p1=m.b;
+    const dx=p1.x-p0.x, dy=p1.y-p0.y, len=Math.hypot(dx,dy)||1;
+    const nx=-dy/len, ny=dx/len;
+    const bulge=Math.min(baseW*3.2, Math.max(baseW*1.2, len*0.28));
+    const mid={x:(p0.x+p1.x)/2, y:(p0.y+p1.y)/2};
+    // tapered crescent motion-blur arc along the swing path
+    const c1={x:mid.x+nx*bulge, y:mid.y+ny*bulge};
+    const c2={x:mid.x-nx*bulge*0.35, y:mid.y-ny*bulge*0.35};
+    ctx.save();
+    ctx.globalCompositeOperation='source-over';
+    if(glow>0){ctx.shadowColor=glowC; ctx.shadowBlur=glow;}
+    ctx.fillStyle=stroke;
+    ctx.globalAlpha=0.22;
+    ctx.beginPath();
+    ctx.moveTo(p0.x,p0.y);
+    ctx.quadraticCurveTo(c1.x,c1.y,p1.x,p1.y);
+    ctx.quadraticCurveTo(c2.x,c2.y,p0.x,p0.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha=0.16;
+    ctx.beginPath();
+    ctx.moveTo(p0.x,p0.y);
+    ctx.quadraticCurveTo(mid.x+nx*bulge*0.55, mid.y+ny*bulge*0.55, p1.x,p1.y);
+    ctx.quadraticCurveTo(mid.x-nx*bulge*0.12, mid.y-ny*bulge*0.12, p0.x,p0.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha=0.12;
+    ctx.strokeStyle=stroke;
+    ctx.lineWidth=Math.max(1, baseW*0.35);
+    ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.quadraticCurveTo(c1.x,c1.y,p1.x,p1.y); ctx.stroke();
+    ctx.restore();
+  });
+  save();
+  if(addedLayer) sync(); else { render(); thumb(cur.f); }
+  const names=picks.map(p=>p.label).join(', ');
+  flash('Smear arc added: '+names);
 };
 $('trail').onclick=()=>{
   if(pre())return; const base=clone(frames[cur.f]);
