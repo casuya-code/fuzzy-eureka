@@ -64,14 +64,26 @@ function moveRigJoint(pose, name, to){
   // keep head above neck roughly
   if(name==='neck'){ /* already moved */ }
 }
+function rigPoseStatusText(){
+  if(!isRig(cur.l)) return 'Rig: select a Rig layer to edit pose keys.';
+  const f=frames[cur.f]; const keyed=!!(f&&f.rig&&f.rig[cur.l]);
+  // find source key frame
+  let src=-1; for(let i=cur.f;i>=0;i--){ if(frames[i]&&frames[i].rig&&frames[i].rig[cur.l]){ src=i; break; } }
+  if(keyed) return 'Pose key: frame '+(cur.f+1)+' (explicit key).';
+  if(src>=0) return 'Pose: inherited from keyframe '+(src+1)+' (no key on frame '+(cur.f+1)+').';
+  return 'Pose: using layer default (no key on frame '+(cur.f+1)+').';
+}
 function syncRigUI(){
   const m=LM[cur.l]; const rig=isRig(cur.l);
   $('rgc').disabled=$('rgw').disabled=$('rgh').disabled=$('rgs').disabled=!rig;
   $('rgk').disabled=$('rgR').disabled=!rig; $('psvPose').disabled=$('pdlPose').disabled=!rig;
+  const del=$('rgDelKey'); if(del) del.disabled=!rig;
   if(rig){const p=rigPoseFor(cur.f,cur.l)||m.rig; $('rgc').value=p.stroke||'#16202b'; $('rgw').value=p.width||6; $('rgh').value=p.head||'solid'; $('rgs').value=Math.round((p.scale||1)*100);}
   if(m){$('glowI').value=m.glow||0; $('glowC').value=m.glowC||'#7df9ff';}
+  const st=$('rigPoseStatus'); if(st) st.textContent=rigPoseStatusText();
   renderPoseList();
 }
+window.__rigPoseStatusText=rigPoseStatusText;
 $('rgc').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.stroke=e.target.value;commitRigPose(p)};
 $('rgw').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.width=+e.target.value||6;commitRigPose(p)};
 $('rgh').onchange=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.head=e.target.value;commitRigPose(p)};
@@ -80,6 +92,7 @@ function getEditPose(){const m=LM[cur.l]; if(!isRig(cur.l))return null; let p=fr
 function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ sync(); save()}
 $('rgk').onclick=()=>{if(!isRig(cur.l))return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
 $('rgR').onclick=()=>{if(!isRig(cur.l))return;const p=defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
+$('rgDelKey').onclick=()=>{if(!isRig(cur.l))return;const f=frames[cur.f]; if(!f.rig||!f.rig[cur.l]){flash('No pose key on frame '+(cur.f+1));return;} delete f.rig[cur.l]; syncRigUI(); render(); save(); flash('Cleared pose key on frame '+(cur.f+1)+' (using previous/default pose)');};
 $('rgi').onclick=()=>{if(!isRig(cur.l))return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const L=cur.l;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[L]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[L]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const gap=endF-startF;const needed=n-1; // interior frames
   const before=window.__captureTimeline ? window.__captureTimeline() : null;
   if(gap>1){

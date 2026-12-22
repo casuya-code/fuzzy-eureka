@@ -11,7 +11,7 @@ function vecPush(){
 }
 function vecDown(p){
   if(tool!=='vec')return false;if(pre())return true;
-  if(window.__pathDown&&window.__pathDown(p))return true;
+  if(window.__pathDown&&window.__pathDown(p)){if(typeof window.__updateVecSelList==='function')window.__updateVecSelList();return true;}
   const list=vlist(cur.f,cur.l,true);
   for(let s=list.length-1;s>=0;s--){
     const pts=list[s].p||[];
@@ -19,7 +19,7 @@ function vecDown(p){
       if(Math.hypot(pts[i][0]-p.x,pts[i][1]-p.y)<12){vecPush();drw={vecNode:1,s,i};return true}
     }
   }
-  vecPush();drw={vecPath:1,pts:[[p.x,p.y,p.p||.6]]};return true;
+  vecPush();drw={vecPath:1,pts:[[p.x,p.y,p.p||.6]]};if(typeof window.__updateVecSelList==='function')window.__updateVecSelList();return true;
 }
 function vecMove(r){
   // Path-node drags set PATH.drag but never set drw, so the path handler must be

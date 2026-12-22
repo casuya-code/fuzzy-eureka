@@ -275,6 +275,14 @@
     return track ? sampleLayerTrack(track, tFloat) : null;
   }
 
+  /* Sample one numeric property from a layer track (null when no key/value exists). */
+  function sampleLayerProp(track, tFloat, prop) {
+    var s = sampleLayerTrack(track, tFloat);
+    if (!s || !s.props) return null;
+    var v = s.props[prop];
+    return v != null && Number.isFinite(+v) ? +v : null;
+  }
+
   function sampleCameraKeys(keys, tFloat, defaultEase) {
     if (!Array.isArray(keys) || !keys.length) return null;
     var t = +tFloat;
@@ -295,7 +303,8 @@
     }
     var u = (t - (+a.f)) / (((+b.f) - (+a.f)) || 1);
     u = clamp01(u);
-    var m = (a.e != null ? +a.e : (defaultEase != null ? +defaultEase : 0));
+    var m = (a.e != null ? a.e : (defaultEase != null ? defaultEase : 0));
+    if (typeof m === 'string' && m !== '' && !isNaN(+m)) m = +m;
     var ee = evalEase(u, m);
     var out = {
       x: (+a.x) + ((+b.x) - (+a.x)) * ee,
@@ -400,6 +409,26 @@
     var before = tr.keyframes.length;
     tr.keyframes = tr.keyframes.filter(function (k) { return +k.f !== +f; });
     return tr.keyframes.length !== before;
+  }
+
+  /* Set easing on the key at frame f and on explicit outgoing spans starting at f.
+     Returns false when there is no key at that frame. */
+  function setLayerEase(scene, layerId, f, ease) {
+    var key = layerKeyAt(scene, layerId, f);
+    if (!key) return false;
+    function copyEase(e) {
+      if (e && typeof e === 'object') { try { return JSON.parse(JSON.stringify(e)); } catch (err) { return e; } }
+      return e;
+    }
+    key.ease = copyEase(ease);
+    var tr = getLayerTrack(scene, layerId);
+    if (tr && Array.isArray(tr.spans)) {
+      for (var i = 0; i < tr.spans.length; i++) {
+        var sp = tr.spans[i];
+        if (sp && +sp.from === +f) sp.ease = copyEase(ease);
+      }
+    }
+    return true;
   }
 
   function setLayerSpan(scene, layerId, from, to, kind, ease) {
@@ -612,6 +641,15 @@
     at = Math.round(+at);
     count = Math.round(+count);
     if (!scene || !Number.isFinite(at) || at < 1 || !Number.isFinite(count) || count < 1) return false;
+    return insertFramesAt(scene, at, count, duplicateFrom);
+  }
+
+  /* General insert (range UI): allows at = 0 so frames can be inserted before
+     the first frame as well as after it. */
+  function insertFramesAt(scene, at, count, duplicateFrom) {
+    at = Math.round(+at);
+    count = Math.round(+count);
+    if (!scene || !Number.isFinite(at) || at < 0 || !Number.isFinite(count) || count < 1) return false;
     var dup = duplicateFrom == null ? null : Math.round(+duplicateFrom);
     if (dup != null && (!Number.isFinite(dup) || dup < 0 || dup >= at)) dup = null;
 
@@ -727,6 +765,18 @@
     return true;
   }
 
+  /* Delete an inclusive frame range [from, to]. Equivalent to deleting the frames
+     left-to-right: keys inside the range drop, later keys shift left, spans shrink or
+     drop consistently with deleteFrame(), and explicit spans arrays stay explicit. */
+  function deleteFrameRange(scene, from, to) {
+    from = Math.round(+from);
+    to = Math.round(+to);
+    if (!scene || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to < from) return false;
+    var len = to - from + 1;
+    for (var i = 0; i < len; i++) deleteFrame(scene, from);
+    return true;
+  }
+
   /* Swap the timeline data attached to two frames (frame reorder). */
   function swapFrames(scene, a, b) {
     a = Math.round(+a);
@@ -784,6 +834,7 @@
     restoreTimelines: restoreTimelines,
     sampleLayerTrack: sampleLayerTrack,
     sampleLayer: sampleLayer,
+    sampleLayerProp: sampleLayerProp,
     sampleCameraKeys: sampleCameraKeys,
     sampleCamera: sampleCamera,
     sampleScene: sampleScene,
@@ -794,13 +845,16 @@
     setLayerTransformKey: setLayerTransformKey,
     ensureLayerTransformKey: ensureLayerTransformKey,
     removeLayerKey: removeLayerKey,
+    setLayerEase: setLayerEase,
     setLayerSpan: setLayerSpan,
     removeLayerSpan: removeLayerSpan,
     removeLayerSpansAt: removeLayerSpansAt,
     setLayerSpansMode: setLayerSpansMode,
     clearLayerTrack: clearLayerTrack,
     insertFrames: insertFrames,
+    insertFrameRange: insertFramesAt,
     deleteFrame: deleteFrame,
+    deleteFrameRange: deleteFrameRange,
     swapFrames: swapFrames,
     normalizeScene: normalizeScene
   };
@@ -957,7 +1011,15 @@
   function selectedEase() {
     const sel = el('tlEase');
     const v = sel ? sel.value : 'linear';
+    if (v === 'custom') {
+      const n = (id, d) => { const e = el(id); const x = e ? +e.value : d; return Number.isFinite(x) ? x : d; };
+      return { type: 'cubic-bezier', x1: Math.max(0, Math.min(1, n('tlEaseX1', 0.42))), y1: n('tlEaseY1', 0), x2: Math.max(0, Math.min(1, n('tlEaseX2', 0.58))), y2: n('tlEaseY2', 1) };
+    }
     return ['linear', 'easeinout', 'easeout', 'easein', 'hold'].indexOf(v) >= 0 ? v : 'linear';
+  }
+  function easeLabel(ease) {
+    if (ease && typeof ease === 'object' && ease.type === 'cubic-bezier') return 'cubic(' + (+ease.x1).toFixed(2) + ',' + (+ease.y1).toFixed(2) + ',' + (+ease.x2).toFixed(2) + ',' + (+ease.y2).toFixed(2) + ')';
+    return String(ease == null ? 'linear' : ease);
   }
   function selectedSpanKind() {
     const sel = el('tlSpanKind');
@@ -1120,6 +1182,10 @@
       }
       fm.tk.classList.toggle('on', hasTk);
       if (hasTk) { notes.push('legacy layer key'); any = true; }
+      const isRigLayer = !!(LM[cur.l] && (LM[cur.l].type === 'rig' || (typeof isRig === 'function' && isRig(cur.l))));
+      const hasRigKey = isRigLayer && !!(frames[i] && frames[i].rig && frames[i].rig[cur.l]);
+      if (fm.rg) fm.rg.classList.toggle('on', hasRigKey);
+      if (hasRigKey) { notes.push('rig pose key'); any = true; }
       fm.mk.classList.toggle('on', any);
       const f = frames[i];
       let title = 'Frame ' + (i + 1);
@@ -1183,6 +1249,656 @@
     decorateFrameCards();
     updateTimelinePanel();
     syncTransport();
+    refreshMotionEditor();
+  }
+
+  /* -----------------------------------------------------------------------
+     Phase 4 UI: motion editor graph for the active layer + selected property.
+  ----------------------------------------------------------------------- */
+  let _meGeom = null;
+  let _meDrag = null;
+  const ME_PROPS = [
+    { k: 'x', label: 'X', step: 1, min: null, max: null, digits: 2 },
+    { k: 'y', label: 'Y', step: 1, min: null, max: null, digits: 2 },
+    { k: 'rot', label: 'Rotation', step: 1, min: null, max: null, digits: 2 },
+    { k: 'scaleX', label: 'Scale X', step: 0.01, min: null, max: null, digits: 2 },
+    { k: 'scaleY', label: 'Scale Y', step: 0.01, min: null, max: null, digits: 2 },
+    { k: 'opacity', label: 'Opacity', step: 0.05, min: 0, max: 1, digits: 2 }
+  ];
+
+  function meMeta(prop) {
+    for (let i = 0; i < ME_PROPS.length; i++) if (ME_PROPS[i].k === prop) return ME_PROPS[i];
+    return ME_PROPS[0];
+  }
+  function mePropDefault(prop) {
+    return (prop === 'opacity' || prop === 'scaleX' || prop === 'scaleY') ? 1 : 0;
+  }
+  function meRawToDisp(prop, v) { return prop === 'rot' ? (+v) * 180 / Math.PI : +v; }
+  function meDispToRaw(prop, v) { return prop === 'rot' ? (+v) * Math.PI / 180 : +v; }
+  function meFmt(prop, v, withUnit) {
+    const m = meMeta(prop);
+    const n = Number.isFinite(+v) ? +v : 0;
+    let out = String(+n.toFixed(m.digits));
+    if (withUnit && prop === 'rot') out += '\u00b0';
+    return out;
+  }
+  function meInputValue(prop, v) {
+    const digits = (prop === 'opacity' || prop === 'scaleX' || prop === 'scaleY') ? 3 : 2;
+    return String(+((Number.isFinite(+v) ? +v : 0)).toFixed(digits));
+  }
+  function motionSelectedProp() {
+    const sel = el('meProp');
+    const v = sel ? sel.value : 'x';
+    for (let i = 0; i < ME_PROPS.length; i++) if (ME_PROPS[i].k === v) return v;
+    return 'x';
+  }
+  function motionEditorOpen() {
+    const app = el('app');
+    return !!(app && app.classList.contains('me-open'));
+  }
+  function motionEditorEditable() {
+    if (isNestedEdit()) return false;
+    if (typeof frames === 'undefined' || !frames || !frames.length) return false;
+    if (typeof cur === 'undefined' || !cur) return false;
+    if (typeof LM === 'undefined' || !LM || !LM[cur.l]) return false;
+    if (timelineRig()) return false;
+    return true;
+  }
+  function motionActionAllowed() {
+    if (isNestedEdit()) return false;
+    if (typeof frames === 'undefined' || !frames || !frames.length || typeof LM === 'undefined' || !LM || !LM[cur.l]) return false;
+    if (timelineRig()) {
+      notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys');
+      return false;
+    }
+    if (typeof pre === 'function' && pre()) return false;
+    return true;
+  }
+  function meTrackKeys(tr) {
+    if (!tr || !Array.isArray(tr.keyframes)) return [];
+    const out = [];
+    for (let i = 0; i < tr.keyframes.length; i++) {
+      const k = tr.keyframes[i];
+      if (k && Number.isFinite(+k.f)) out.push(k);
+    }
+    out.sort(function (a, b) { return (+a.f) - (+b.f); });
+    return out;
+  }
+  function meKeyAt(tr, f) {
+    if (!tr || !Array.isArray(tr.keyframes)) return null;
+    for (let i = 0; i < tr.keyframes.length; i++) {
+      const k = tr.keyframes[i];
+      if (k && +k.f === +f) return k;
+    }
+    return null;
+  }
+  function meValueAtFrame(tr, prop, f) {
+    const key = meKeyAt(tr, f);
+    if (key && key.props && key.props[prop] != null && Number.isFinite(+key.props[prop])) return +key.props[prop];
+    const samp = tr ? window.AvaTimeline.sampleLayerTrack(tr, f) : null;
+    if (samp && samp.props && samp.props[prop] != null && Number.isFinite(+samp.props[prop])) return +samp.props[prop];
+    if (prop === 'opacity') return 1;
+    if (typeof cur !== 'undefined' && cur && typeof frames !== 'undefined' && frames[f] && frames[f].c && frames[f].c[cur.l]) {
+      try {
+        const p = window.AvaTimeline.fullPropsFromMatrix(currentLayerMatrix(cur.l, f));
+        if (p && p[prop] != null && Number.isFinite(+p[prop])) return +p[prop];
+      } catch (e) {}
+    }
+    return mePropDefault(prop);
+  }
+  function meGraphRawAt(tr, prop, t) {
+    if (!tr) return null;
+    const s = window.AvaTimeline.sampleLayerTrack(tr, t);
+    if (!s) return null;
+    let v = s.props ? s.props[prop] : null;
+    if (v == null || !Number.isFinite(+v)) v = mePropDefault(prop);
+    return +v;
+  }
+  function easeToControl(ease) {
+    const out = { sel: 'linear', x1: 0.42, y1: 0, x2: 0.58, y2: 1 };
+    if (ease == null) return out;
+    if (typeof ease === 'number') {
+      out.sel = ease === 1 ? 'easeinout' : ease === 2 ? 'easeout' : ease === 3 ? 'hold' : 'linear';
+      return out;
+    }
+    if (typeof ease === 'string') {
+      const k = ease.toLowerCase();
+      if (k === 'easeinout' || k === 'inout' || k === 'smooth') out.sel = 'easeinout';
+      else if (k === 'easeout' || k === 'out') out.sel = 'easeout';
+      else if (k === 'easein' || k === 'in') out.sel = 'easein';
+      else if (k === 'step' || k === 'hold') out.sel = 'hold';
+      else out.sel = 'linear';
+      return out;
+    }
+    if (typeof ease === 'object') {
+      let x1, y1, x2, y2;
+      if (Array.isArray(ease.points) && ease.points.length === 4) {
+        x1 = +ease.points[0]; y1 = +ease.points[1]; x2 = +ease.points[2]; y2 = +ease.points[3];
+      } else if ([ease.p1x, ease.p1y, ease.p2x, ease.p2y].every(function (v) { return Number.isFinite(+v); })) {
+        x1 = +ease.p1x; y1 = +ease.p1y; x2 = +ease.p2x; y2 = +ease.p2y;
+      } else if ([ease.x1, ease.y1, ease.x2, ease.y2].every(function (v) { return Number.isFinite(+v); })) {
+        x1 = +ease.x1; y1 = +ease.y1; x2 = +ease.x2; y2 = +ease.y2;
+      }
+      if ([x1, y1, x2, y2].every(function (v) { return Number.isFinite(+v); })) {
+        out.sel = 'custom'; out.x1 = x1; out.y1 = y1; out.x2 = x2; out.y2 = y2;
+      }
+    }
+    return out;
+  }
+  function easeForKey(tr, key) {
+    if (!key) return 'linear';
+    const f = +key.f;
+    if (tr && Array.isArray(tr.spans)) {
+      let covering = null;
+      for (let i = 0; i < tr.spans.length; i++) {
+        const sp = tr.spans[i];
+        if (!sp) continue;
+        if (+sp.from === f) return sp.ease != null ? sp.ease : (key.ease != null ? key.ease : 'linear');
+        if (+sp.from <= f && f < +sp.to && !covering) covering = sp;
+      }
+      if (covering && covering.ease != null) return covering.ease;
+    }
+    return key.ease != null ? key.ease : 'linear';
+  }
+  function selectedMotionEase() {
+    const sel = el('meEase');
+    const v = sel ? sel.value : 'linear';
+    if (v === 'custom') {
+      const n = function (id, d) { const e = el(id); const x = e ? +e.value : d; return Number.isFinite(x) ? x : d; };
+      return {
+        type: 'cubic-bezier',
+        x1: Math.max(0, Math.min(1, n('meEaseX1', 0.42))),
+        y1: Math.max(-2, Math.min(2, n('meEaseY1', 0))),
+        x2: Math.max(0, Math.min(1, n('meEaseX2', 0.58))),
+        y2: Math.max(-2, Math.min(2, n('meEaseY2', 1)))
+      };
+    }
+    return ['linear', 'easeinout', 'easeout', 'easein', 'hold'].indexOf(v) >= 0 ? v : 'linear';
+  }
+  function syncMotionEaseUI(editableOverride) {
+    const editable = editableOverride === undefined ? motionEditorEditable() : !!editableOverride;
+    const sel = el('meEase');
+    const box = el('meEaseCustom');
+    const custom = !!(sel && sel.value === 'custom');
+    if (box) box.style.display = custom ? 'inline-flex' : 'none';
+    if (sel) sel.disabled = !editable;
+    ['meEaseX1', 'meEaseY1', 'meEaseX2', 'meEaseY2'].forEach(function (id) {
+      const inp = el(id);
+      if (inp) inp.disabled = !editable;
+    });
+  }
+  function setMotionEaseControls(ease) {
+    const c = easeToControl(ease);
+    const sel = el('meEase');
+    if (sel) sel.value = c.sel;
+    const vals = { meEaseX1: c.x1, meEaseY1: c.y1, meEaseX2: c.x2, meEaseY2: c.y2 };
+    Object.keys(vals).forEach(function (id) {
+      const inp = el(id);
+      if (inp && document.activeElement !== inp) inp.value = String(+vals[id].toFixed(4));
+    });
+  }
+  function applyMotionKeyValueRaw(f, prop, rawValue) {
+    const s = timelineScene();
+    if (!s) return null;
+    const existing = window.AvaTimeline.layerKeyAt(s, cur.l, f);
+    const matrix = currentLayerMatrix(cur.l, f);
+    const props = window.AvaTimeline.fullPropsFromMatrix(matrix);
+    const tr = window.AvaTimeline.getLayerTrack(s, cur.l);
+    const samp = tr ? window.AvaTimeline.sampleLayerTrack(tr, f) : null;
+    let op = 1;
+    if (samp && samp.props && samp.props.opacity != null && Number.isFinite(+samp.props.opacity)) op = +samp.props.opacity;
+    else if (existing && existing.props && existing.props.opacity != null && Number.isFinite(+existing.props.opacity)) op = +existing.props.opacity;
+    let val = +rawValue;
+    if (!Number.isFinite(val)) return null;
+    if (prop === 'opacity') { val = Math.max(0, Math.min(1, val)); op = val; }
+    else props[prop] = val;
+    const ease = existing ? existing.ease : selectedMotionEase();
+    const key = window.__setLayerMatrixKey(f, cur.l, window.AvaTimeline.propsToMatrix(props), ease);
+    if (key) key.props.opacity = op;
+    return key;
+  }
+  function applyMotionValue() {
+    if (!motionActionAllowed()) return;
+    const prop = motionSelectedProp();
+    const inp = el('meVal');
+    let disp = Number(inp && inp.value);
+    if (!Number.isFinite(disp)) { notify('Enter a numeric value'); return; }
+    if (prop === 'opacity') disp = Math.max(0, Math.min(1, disp));
+    const raw = meDispToRaw(prop, disp);
+    const f = cur.f;
+    const s = timelineScene();
+    const existing = s ? window.AvaTimeline.layerKeyAt(s, cur.l, f) : null;
+    const r = runTimelineEdit(existing ? 'Update motion key' : 'Add motion key', function () {
+      return applyMotionKeyValueRaw(f, prop, raw);
+    });
+    if (r.changed) {
+      notify((existing ? 'Key updated' : 'Key added') + ' at frame ' + (f + 1) + ' (' + meMeta(prop).label + ')');
+      sync();
+    } else {
+      notify('Key already up to date');
+      refreshMotionEditor();
+    }
+  }
+  function applyMotionEaseFromControls() {
+    if (!motionActionAllowed()) return;
+    const s = timelineScene();
+    const f = cur.f;
+    const existing = s ? window.AvaTimeline.layerKeyAt(s, cur.l, f) : null;
+    if (!existing) {
+      notify('No key at frame ' + (f + 1) + ' \u2014 ease will be used when you add a key');
+      return;
+    }
+    const ease = selectedMotionEase();
+    const r = runTimelineEdit('Set motion key ease', function () {
+      return window.AvaTimeline.setLayerEase(s, cur.l, f, ease);
+    });
+    if (r.changed) {
+      notify('Ease set at frame ' + (f + 1) + ': ' + easeLabel(ease));
+      sync();
+    }
+  }
+  function jumpMotionKey(dir) {
+    if (typeof cur === 'undefined' || !cur) return;
+    const s = visibleTimelineScene();
+    const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+    const keys = meTrackKeys(tr).map(function (k) { return +k.f; });
+    if (!keys.length) { notify('No transform keyframes on active layer'); return; }
+    let target = null;
+    if (dir < 0) {
+      for (let i = keys.length - 1; i >= 0; i--) if (keys[i] < cur.f) { target = keys[i]; break; }
+      if (target == null) target = keys[keys.length - 1];
+    } else {
+      for (let i = 0; i < keys.length; i++) if (keys[i] > cur.f) { target = keys[i]; break; }
+      if (target == null) target = keys[0];
+    }
+    if (target != null) timelineGoFrame(target + 1);
+  }
+  function updateMotionEditor() {
+    if (!motionEditorOpen()) return;
+    const prop = motionSelectedProp();
+    const meta = meMeta(prop);
+    const s = visibleTimelineScene();
+    const rig = timelineRig();
+    const nested = isNestedEdit();
+    const editable = motionEditorEditable();
+    const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+    const keys = meTrackKeys(tr);
+    const atKey = meKeyAt(tr, cur.f);
+    const propSel = el('meProp');
+    if (propSel) propSel.disabled = !editable;
+    const keySel = el('meKey');
+    if (keySel) {
+      const sig = prop + '|' + keys.map(function (k) {
+        return (+k.f) + '=' + meValueAtFrame(tr, prop, +k.f);
+      }).join(',');
+      if (keySel.dataset.sig !== sig) {
+        while (keySel.firstChild) keySel.removeChild(keySel.firstChild);
+        const o0 = document.createElement('option');
+        o0.value = '';
+        o0.textContent = keys.length ? '\u2014 pick key \u2014' : '\u2014 no keys \u2014';
+        keySel.appendChild(o0);
+        for (let i = 0; i < keys.length; i++) {
+          const o = document.createElement('option');
+          const kf = +keys[i].f;
+          const raw = meValueAtFrame(tr, prop, kf);
+          o.value = String(kf);
+          o.textContent = 'F' + (kf + 1) + ' \u00b7 ' + meFmt(prop, meRawToDisp(prop, raw), true);
+          keySel.appendChild(o);
+        }
+        keySel.dataset.sig = sig;
+      }
+      const want = atKey ? String(+atKey.f) : '';
+      if (document.activeElement !== keySel) keySel.value = want;
+      else if (keySel.value !== want) keySel.value = want;
+      keySel.disabled = !editable || !keys.length;
+    }
+    const valInp = el('meVal');
+    if (valInp) {
+      const raw = meValueAtFrame(tr, prop, cur.f);
+      const disp = meRawToDisp(prop, raw);
+      valInp.disabled = !editable;
+      valInp.step = String(meta.step);
+      if (meta.min != null) valInp.min = String(meta.min); else valInp.removeAttribute('min');
+      if (meta.max != null) valInp.max = String(meta.max); else valInp.removeAttribute('max');
+      if (document.activeElement !== valInp) valInp.value = meInputValue(prop, disp);
+      valInp.title = 'Timeline ' + meta.label + ' at frame ' + (cur.f + 1) + (meta.min != null ? ' (0-1)' : '') + ' \u2014 press Enter or Set value to add/update a key';
+    }
+    const applyBtn = el('meApply');
+    if (applyBtn) {
+      applyBtn.disabled = !editable;
+      applyBtn.textContent = atKey ? 'Update key' : 'Add key';
+      applyBtn.title = 'Set the ' + meta.label + ' value at frame ' + (cur.f + 1) + ' as a timeline key';
+    }
+    const prevBtn = el('mePrev'), nextBtn = el('meNext');
+    if (prevBtn) prevBtn.disabled = !editable || !keys.length;
+    if (nextBtn) nextBtn.disabled = !editable || !keys.length;
+    if (atKey) setMotionEaseControls(easeForKey(tr, atKey));
+    syncMotionEaseUI(editable);
+    const info = el('meInfo');
+    if (info) {
+      if (nested) info.textContent = 'Nested edit \u2014 save/close nested timeline to edit scene timeline';
+      else if (rig) info.textContent = 'Rig layer \u2014 use pose keyframes';
+      else if (!keys.length) info.textContent = 'No keys \u2014 edit Value and click Add key';
+      else {
+        const shown = keys.slice(0, 8).map(function (k) {
+          const kf = +k.f;
+          return 'F' + (kf + 1) + '=' + meFmt(prop, meRawToDisp(prop, meValueAtFrame(tr, prop, kf)), true);
+        }).join(' \u00b7 ');
+        info.textContent = keys.length + (keys.length > 1 ? ' keys \u00b7 ' : ' key \u00b7 ') + shown + (keys.length > 8 ? ' \u00b7 \u2026' : '');
+      }
+    }
+  }
+  function drawMotionGraph() {
+    const cv = el('meGraph');
+    if (!cv) return;
+    if (!motionEditorOpen()) { _meGeom = null; return; }
+    const rect = cv.getBoundingClientRect();
+    if (!rect || rect.width < 10 || rect.height < 10) { _meGeom = null; return; }
+    const w = Math.round(rect.width), h = Math.round(rect.height);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const prop = motionSelectedProp();
+    const s = visibleTimelineScene();
+    const rig = timelineRig();
+    const nested = isNestedEdit();
+    const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+    const keys = meTrackKeys(tr);
+    if (nested || rig || !tr || !keys.length) {
+      _meGeom = null;
+      ctx.fillStyle = 'rgba(210,220,235,.72)';
+      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const msg = nested ? 'Motion editor unavailable in nested edit'
+        : rig ? 'Rig layers use pose keyframes \u2014 no transform timeline graph'
+        : 'No timeline keys on this layer \u2014 edit Value and click Add key';
+      ctx.fillText(msg, w / 2, h / 2);
+      return;
+    }
+    const n = Math.max(1, frames.length);
+    const padL = 52, padR = 14, padT = 12, padB = 20;
+    const x0 = padL, x1 = Math.max(padL + 10, w - padR);
+    const y0 = padT, y1 = Math.max(padT + 10, h - padB);
+    const keyPts = keys.map(function (k) {
+      const kf = +k.f;
+      const raw = meValueAtFrame(tr, prop, kf);
+      return { f: kf, raw: raw, val: meRawToDisp(prop, raw) };
+    });
+    const curve = [];
+    const samples = Math.max(1, Math.min(400, Math.round((x1 - x0) / 3)));
+    for (let i = 0; i <= samples; i++) {
+      const t = n <= 1 ? 0 : (i / samples) * (n - 1);
+      const raw = meGraphRawAt(tr, prop, t);
+      curve.push({ t: t, v: raw == null ? null : meRawToDisp(prop, raw) });
+    }
+    let min = Infinity, max = -Infinity;
+    keyPts.forEach(function (p) { if (Number.isFinite(p.val)) { if (p.val < min) min = p.val; if (p.val > max) max = p.val; } });
+    curve.forEach(function (p) { if (p.v != null && Number.isFinite(p.v)) { if (p.v < min) min = p.v; if (p.v > max) max = p.v; } });
+    if (!Number.isFinite(min) || !Number.isFinite(max)) { min = 0; max = 1; }
+    const fixedDrag = _meDrag && _meDrag.prop === prop && Number.isFinite(_meDrag.min) && Number.isFinite(_meDrag.max);
+    if (fixedDrag) {
+      min = _meDrag.min; max = _meDrag.max;
+    } else if (prop === 'opacity') {
+      let span = max - min;
+      if (span < 0.02) { min = 0; max = 1; }
+      else { min = Math.max(0, min - span * 0.12); max = Math.min(1, max + span * 0.12); }
+      if (max - min < 1e-6) { min = 0; max = 1; }
+    } else {
+      let span = max - min;
+      if (span < 1e-6) {
+        const pad = Math.max(Math.abs(max) * 0.15, 1);
+        min -= pad; max += pad;
+      } else {
+        min -= span * 0.12; max += span * 0.12;
+      }
+    }
+    const spanY = (max - min) || 1;
+    const frameToX = function (f) {
+      return n <= 1 ? (x0 + x1) / 2 : x0 + (Math.max(0, Math.min(n - 1, +f)) / (n - 1)) * (x1 - x0);
+    };
+    const valToY = function (v) { return y1 - ((+v - min) / spanY) * (y1 - y0); };
+    ctx.fillStyle = 'rgba(255,255,255,.025)';
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.lineWidth = 1;
+    const gridVals = [min, (min + max) / 2, max];
+    ctx.font = '10px "Cascadia Mono", ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+    for (let gi = 0; gi < gridVals.length; gi++) {
+      const gy = Math.round(valToY(gridVals[gi])) + 0.5;
+      ctx.strokeStyle = 'rgba(255,255,255,.09)';
+      ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x1, gy); ctx.stroke();
+      ctx.fillStyle = 'rgba(200,212,228,.72)';
+      ctx.textAlign = 'right';
+      ctx.fillText(meFmt(prop, gridVals[gi], true), x0 - 6, gy);
+    }
+    const maxTicks = Math.max(2, Math.floor((x1 - x0) / 58));
+    const tickStep = Math.max(1, Math.ceil((n - 1) / maxTicks));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let f = 0; f < n; f += tickStep) {
+      const gx = Math.round(frameToX(f)) + 0.5;
+      ctx.strokeStyle = 'rgba(255,255,255,.055)';
+      ctx.beginPath(); ctx.moveTo(gx, y0); ctx.lineTo(gx, y1); ctx.stroke();
+      ctx.fillStyle = 'rgba(185,198,214,.72)';
+      ctx.textAlign = f === 0 ? 'left' : 'center';
+      ctx.fillText('F' + (f + 1), gx, y1 + 5);
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+    const buildCurvePath = function () {
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i < curve.length; i++) {
+        const c = curve[i];
+        if (c.v == null || !Number.isFinite(c.v)) { pen = false; continue; }
+        const cx = frameToX(c.t), cy = valToY(c.v);
+        if (!pen) { ctx.moveTo(cx, cy); pen = true; } else ctx.lineTo(cx, cy);
+      }
+    };
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    buildCurvePath(); ctx.strokeStyle = 'rgba(77,163,255,.16)'; ctx.lineWidth = 5; ctx.stroke();
+    buildCurvePath(); ctx.strokeStyle = '#5db2ff'; ctx.lineWidth = 2; ctx.stroke();
+    const px = Math.round(frameToX(cur.f)) + 0.5;
+    ctx.strokeStyle = 'rgba(255,122,106,.75)'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(px, y0); ctx.lineTo(px, y1); ctx.stroke();
+    ctx.setLineDash([]);
+    const pts = [];
+    for (let ki = 0; ki < keyPts.length; ki++) {
+      const p = keyPts[ki];
+      const kx = frameToX(p.f), ky = valToY(p.val);
+      pts.push({ f: p.f, x: kx, y: ky, val: p.val, raw: p.raw });
+      const active = Math.abs(p.f - cur.f) < 0.5;
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.rotate(Math.PI / 4);
+      const r = active ? 5 : 4;
+      ctx.fillStyle = active ? '#ffb300' : '#8fc7ff';
+      ctx.strokeStyle = active ? '#ffe2a0' : '#dcecff';
+      ctx.lineWidth = 1;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.strokeRect(-r, -r, r * 2, r * 2);
+      ctx.restore();
+      if (active || keyPts.length <= 10) {
+        ctx.fillStyle = active ? '#ffd77a' : 'rgba(215,228,245,.82)';
+        ctx.font = (active ? '600 ' : '') + '10px "Cascadia Mono", ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        let ly = ky - 9;
+        if (ly < y0 + 12) ly = ky + 20;
+        ctx.fillText('F' + (p.f + 1) + ' ' + meFmt(prop, p.val, true), kx, ly);
+      }
+    }
+    ctx.restore();
+    _meGeom = { w: w, h: h, x0: x0, x1: x1, y0: y0, y1: y1, prop: prop, min: min, max: max, n: n, points: pts };
+  }
+  function refreshMotionEditor() {
+    if (!motionEditorOpen()) return;
+    updateMotionEditor();
+    drawMotionGraph();
+  }
+  function updateMotionDuringPlayback() {
+    if (!motionEditorOpen()) return;
+    drawMotionGraph();
+    const s = visibleTimelineScene();
+    const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+    const prop = motionSelectedProp();
+    const inp = el('meVal');
+    if (inp && document.activeElement !== inp) {
+      inp.value = meInputValue(prop, meRawToDisp(prop, meValueAtFrame(tr, prop, cur.f)));
+    }
+    const keySel = el('meKey');
+    if (keySel && document.activeElement !== keySel) {
+      const atKey = meKeyAt(tr, cur.f);
+      keySel.value = atKey ? String(+atKey.f) : '';
+    }
+  }
+  function setMotionEditorOpen(open) {
+    const app = el('app');
+    const btn = el('meToggle');
+    if (app) app.classList.toggle('me-open', !!open);
+    if (btn) {
+      btn.classList.toggle('on', !!open);
+      btn.setAttribute('aria-pressed', open ? 'true' : 'false');
+    }
+    if (open) refreshMotionEditor();
+    else { _meDrag = null; _meGeom = null; }
+  }
+  function motionGraphPos(ev) {
+    const cv = el('meGraph');
+    if (!cv) return null;
+    const r = cv.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  }
+  function motionFrameFromX(g, x) {
+    if (!g || g.n <= 1) return 0;
+    const t = (x - g.x0) / Math.max(1, g.x1 - g.x0);
+    return Math.max(0, Math.min(g.n - 1, Math.round(t * (g.n - 1))));
+  }
+  function onMotionGraphPointerDown(ev) {
+    if (!motionEditorOpen() || !_meGeom) return;
+    if (ev.button != null && ev.button !== 0) return;
+    const pos = motionGraphPos(ev);
+    if (!pos) return;
+    const g = _meGeom;
+    let hit = null, best = 15;
+    for (let i = 0; i < g.points.length; i++) {
+      const p = g.points[i];
+      const dist = Math.hypot(pos.x - p.x, pos.y - p.y);
+      if (dist <= best) { best = dist; hit = p; }
+    }
+    if (hit) {
+      if (cur.f !== hit.f) timelineGoFrame(hit.f + 1);
+      if (!motionEditorEditable()) return;
+      const s = timelineScene();
+      const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      if (!tr) return;
+      const prop = motionSelectedProp();
+      const g2 = _meGeom || g;
+      const disp = meRawToDisp(prop, meValueAtFrame(tr, prop, hit.f));
+      _meDrag = {
+        pointerId: ev.pointerId,
+        f: hit.f,
+        prop: prop,
+        startY: ev.clientY,
+        startDisp: disp,
+        lastDisp: disp,
+        moved: false,
+        before: captureTimeline(),
+        min: g2.min,
+        max: g2.max,
+        plotH: Math.max(1, g2.y1 - g2.y0)
+      };
+      const cv = el('meGraph');
+      if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    const fi = motionFrameFromX(g, pos.x);
+    if (fi !== cur.f) timelineGoFrame(fi + 1);
+  }
+  function onMotionGraphPointerMove(ev) {
+    if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
+    const dy = ev.clientY - _meDrag.startY;
+    if (!_meDrag.moved && Math.abs(dy) < 2) return;
+    let newDisp = _meDrag.startDisp - (dy / _meDrag.plotH) * (_meDrag.max - _meDrag.min);
+    if (_meDrag.prop === 'opacity') newDisp = Math.max(0, Math.min(1, newDisp));
+    if (Math.abs(newDisp - _meDrag.lastDisp) < 1e-9) return;
+    _meDrag.moved = true;
+    _meDrag.lastDisp = newDisp;
+    const raw = meDispToRaw(_meDrag.prop, newDisp);
+    applyMotionKeyValueRaw(_meDrag.f, _meDrag.prop, raw);
+    commitTimelineScene();
+    if (typeof sync === 'function') sync();
+    if (ev.preventDefault) ev.preventDefault();
+  }
+  function onMotionGraphPointerUp(ev) {
+    if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
+    const d = _meDrag;
+    _meDrag = null;
+    const cv = el('meGraph');
+    if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+    if (d.moved) {
+      commitTimelineScene();
+      const changed = pushTimelineHistory(d.before, captureTimeline(), 'Edit key value from graph');
+      if (changed) notify('Key value updated at frame ' + (d.f + 1));
+      if (typeof sync === 'function') sync();
+    } else if (motionEditorOpen()) {
+      drawMotionGraph();
+    }
+  }
+  function initMotionEditorUI() {
+    const toggle = el('meToggle');
+    if (toggle) toggle.onclick = function () { setMotionEditorOpen(!motionEditorOpen()); };
+    const propSel = el('meProp');
+    if (propSel) propSel.onchange = function () { refreshMotionEditor(); };
+    const keySel = el('meKey');
+    if (keySel) keySel.onchange = function () {
+      const raw = keySel.value;
+      if (raw === '') return;
+      const f = Math.round(+raw);
+      if (!Number.isFinite(f)) return;
+      if (cur.f !== f) timelineGoFrame(f + 1);
+      else refreshMotionEditor();
+    };
+    const valInp = el('meVal');
+    if (valInp) {
+      valInp.onkeydown = function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); applyMotionValue(); }
+        else if (e.key === 'Escape') { refreshMotionEditor(); }
+      };
+    }
+    const applyBtn = el('meApply');
+    if (applyBtn) applyBtn.onclick = applyMotionValue;
+    const prevBtn = el('mePrev'), nextBtn = el('meNext');
+    if (prevBtn) prevBtn.onclick = function () { jumpMotionKey(-1); };
+    if (nextBtn) nextBtn.onclick = function () { jumpMotionKey(1); };
+    const easeSel = el('meEase');
+    if (easeSel) easeSel.onchange = function () { syncMotionEaseUI(); applyMotionEaseFromControls(); };
+    ['meEaseX1', 'meEaseY1', 'meEaseX2', 'meEaseY2'].forEach(function (id) {
+      const inp = el(id);
+      if (!inp) return;
+      inp.onchange = function () { applyMotionEaseFromControls(); };
+      inp.onkeydown = function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); applyMotionEaseFromControls(); }
+      };
+    });
+    const cv = el('meGraph');
+    if (cv) {
+      cv.onpointerdown = onMotionGraphPointerDown;
+      cv.onpointermove = onMotionGraphPointerMove;
+      cv.onpointerup = onMotionGraphPointerUp;
+      cv.onpointercancel = onMotionGraphPointerUp;
+    }
+    if (!window.__meResizeBound) {
+      window.__meResizeBound = true;
+      window.addEventListener('resize', function () { if (motionEditorOpen()) drawMotionGraph(); });
+    }
+    syncMotionEaseUI();
   }
 
   function setKeyHere() {
@@ -1224,6 +1940,18 @@
     if (r.changed) { notify('Key removed at frame ' + (cur.f + 1)); sync(); }
   }
 
+  function jumpLayerKey(dir){
+    if (typeof cur === 'undefined' || !cur) return;
+    const s = timelineScene();
+    const tr = window.AvaTimeline && window.AvaTimeline.getLayerTrack ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+    const keys = (tr && Array.isArray(tr.keyframes) ? tr.keyframes : []).map(k=>+k.f).filter(Number.isFinite).sort((a,b)=>a-b);
+    if(!keys.length){ notify('No transform keyframes on active layer'); return; }
+    let target=null;
+    if(dir<0){ for(let i=keys.length-1;i>=0;i--){ if(keys[i] < cur.f){ target=keys[i]; break; } } if(target==null) target=keys[keys.length-1]; }
+    else { for(let i=0;i<keys.length;i++){ if(keys[i] > cur.f){ target=keys[i]; break; } } if(target==null) target=keys[0]; }
+    if(target==null) return;
+    if(typeof go==='function') go(target); else { cur.f=target; if(typeof sync==='function') sync(); }
+  }
   function clearTrackHere() {
     if (!canTimelineEdit()) return;
     const s = timelineScene();
@@ -1267,7 +1995,7 @@
     });
     if (r.changed) {
       const created = (had0 ? 0 : 1) + (had1 ? 0 : 1);
-      notify('Span added: frames ' + from + '\u2013' + to + ' (' + kind + ', ' + ease + ')' +
+      notify('Span added: frames ' + from + '\u2013' + to + ' (' + kind + ', ' + easeLabel(ease) + ')' +
         (created ? ' \u00b7 ' + created + ' endpoint key' + (created > 1 ? 's' : '') + ' created' : ''));
       sync();
     } else {
@@ -1392,6 +2120,84 @@
     return nt;
   }
 
+  function remapTkDeleteRange(from, to) {
+    const src = (typeof TK !== 'undefined' && TK) ? TK : {};
+    const nt = {};
+    const len = to - from + 1;
+    for (const k in src) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+      const arr = Array.isArray(src[k]) ? src[k] : [];
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it) continue;
+        const f = +it.f;
+        if (f >= from && f <= to) continue;
+        const cp = clone(it);
+        if (f > to) cp.f = f - len;
+        out.push(cp);
+      }
+      out.sort(function (x, y) { return (+x.f) - (+y.f); });
+      nt[k] = out;
+    }
+    return nt;
+  }
+
+  function remapSceneMetaInsert(at, count) {
+    const sc = timelineScene();
+    if (!sc) return;
+    function shiftList(list) {
+      if (!Array.isArray(list)) return;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c && Number.isFinite(+c.f) && +c.f >= at) c.f = +c.f + count;
+      }
+    }
+    shiftList(sc.fx);
+    shiftList(sc.flashes);
+    if (Array.isArray(sc.caps)) {
+      for (let i = 0; i < sc.caps.length; i++) {
+        const c = sc.caps[i];
+        if (!c) continue;
+        if (Number.isFinite(+c.a) && +c.a >= at) c.a = +c.a + count;
+        if (Number.isFinite(+c.b) && +c.b >= at) c.b = +c.b + count;
+      }
+    }
+  }
+
+  function remapSceneMetaDelete(from, to) {
+    const sc = timelineScene();
+    if (!sc) return;
+    const len = to - from + 1;
+    function delList(list) {
+      if (!Array.isArray(list)) return;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const c = list[i];
+        if (!c) continue;
+        const f = +c.f;
+        if (f >= from && f <= to) list.splice(i, 1);
+        else if (f > to) c.f = f - len;
+      }
+    }
+    delList(sc.fx);
+    delList(sc.flashes);
+    if (Array.isArray(sc.caps)) {
+      for (let i = sc.caps.length - 1; i >= 0; i--) {
+        const c = sc.caps[i];
+        if (!c) continue;
+        const a = +c.a, b = +c.b;
+        if (!Number.isFinite(a) || !Number.isFinite(b)) { sc.caps.splice(i, 1); continue; }
+        if (b < from) continue;
+        if (a > to) { c.a = a - len; c.b = b - len; continue; }
+        if (a >= from && b <= to) { sc.caps.splice(i, 1); continue; }
+        const na = a < from ? a : from;
+        const nb = b > to ? b - len : from - 1;
+        if (nb < na) { sc.caps.splice(i, 1); continue; }
+        c.a = na; c.b = nb;
+      }
+    }
+  }
+
   function remapTkSwap(a, b) {
     const src = (typeof TK !== 'undefined' && TK) ? TK : {};
     const nt = {};
@@ -1443,6 +2249,30 @@
     window.AvaTimeline.deleteFrame(s, a);
     commitAfterFrameRemap(remapTkDelete(a));
   };
+  window.__timelineFramesInsertRange = function (at, count) {
+    if (isNestedEdit()) return false;
+    const s = timelineScene();
+    if (!s) return false;
+    commitTimelineScene();
+    const a = Math.round(+at), c = Math.round(+count);
+    if (!Number.isFinite(a) || a < 0 || !Number.isFinite(c) || c < 1) return false;
+    if (!window.AvaTimeline.insertFrameRange(s, a, c)) return false;
+    remapSceneMetaInsert(a, c);
+    commitAfterFrameRemap(remapTkInsert(a, c));
+    return true;
+  };
+  window.__timelineFramesDeleteRange = function (from, to) {
+    if (isNestedEdit()) return false;
+    const s = timelineScene();
+    if (!s) return false;
+    commitTimelineScene();
+    const f0 = Math.round(+from), f1 = Math.round(+to);
+    if (!Number.isFinite(f0) || !Number.isFinite(f1) || f0 < 0 || f1 < f0) return false;
+    if (!window.AvaTimeline.deleteFrameRange(s, f0, f1)) return false;
+    remapSceneMetaDelete(f0, f1);
+    commitAfterFrameRemap(remapTkDeleteRange(f0, f1));
+    return true;
+  };
   window.__timelineFramesSwap = function (a, b) {
     if (isNestedEdit()) return;
     const s = timelineScene();
@@ -1478,6 +2308,8 @@
     const bind = function (id, fn) { const b = el(id); if (b) b.onclick = fn; };
     bind('tlKeyAdd', setKeyHere);
     bind('tlKeyDel', deleteKeyHere);
+    bind('tlKeyPrev', ()=>jumpLayerKey(-1));
+    bind('tlKeyNext', ()=>jumpLayerKey(1));
     bind('tlTrackClear', clearTrackHere);
     bind('tlSpanAdd', addSpanFromInputs);
     bind('tlSpanDel', removeSpanHere);
@@ -1490,15 +2322,28 @@
         if (e.key === 'Enter') { e.preventDefault(); addSpanFromInputs(); }
       };
     });
+    const easeSel = el('tlEase');
+    const syncEaseUI = function(){ const box=el('tlEaseCustom'); if(box) box.style.display = (easeSel && easeSel.value==='custom') ? 'inline-flex' : 'none'; };
+    if (easeSel) { easeSel.addEventListener('change', syncEaseUI); syncEaseUI(); }
+    initMotionEditorUI();
     _tlUIReady = true;
     refreshTimelineUI();
   }
 
   window.__timelineAfterBuild = function () { refreshTimelineUI(); };
-  window.__timelineOnPlaybackTick = function () { syncTransport(); };
+  window.__timelineOnPlaybackTick = function () { syncTransport(); if (motionEditorOpen()) updateMotionDuringPlayback(); };
   window.__timelineGoFrame = timelineGoFrame;
   window.__timelineSetKey = setKeyHere;
   window.__timelineAddSpan = addSpanFromInputs;
+  window.__motionEditorRefresh = refreshMotionEditor;
+  window.__motionEditorGeom = function () {
+    if (!_meGeom) return null;
+    return {
+      w: _meGeom.w, h: _meGeom.h, x0: _meGeom.x0, x1: _meGeom.x1, y0: _meGeom.y0, y1: _meGeom.y1,
+      prop: _meGeom.prop, min: _meGeom.min, max: _meGeom.max, n: _meGeom.n,
+      points: _meGeom.points.map(function (p) { return { f: p.f, x: p.x, y: p.y, val: p.val, raw: p.raw }; })
+    };
+  };
 
   function paintAutoKey() {
     const btn = document.getElementById('autoKey');

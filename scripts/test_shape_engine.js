@@ -1,0 +1,225 @@
+﻿const assert = require('assert');
+const SH = require('../js/app/16-shape-engine.js');
+
+function approx(a,b,eps=1e-6){ assert(Math.abs(a-b) <= eps, `${a} != ${b}`); }
+
+// normalizeFill
+assert.deepStrictEqual(SH.normalizeFill(null), null);
+assert.deepStrictEqual(SH.normalizeFill('none'), null);
+assert.deepStrictEqual(SH.normalizeFill('#abc'), {type:'solid', color:'#abc'});
+const lin = SH.normalizeFill({type:'linear', x0:0,y0:0,x1:10,y1:0, colorA:'#111', colorB:'#eee'});
+assert.strictEqual(lin.type,'linear');
+assert.strictEqual(lin.stops.length,2);
+assert.strictEqual(lin.stops[0].c,'#111');
+assert.strictEqual(lin.stops[1].o,1);
+const rad = SH.normalizeFill({type:'radial', cx:5,cy:6,r0:0,r1:20, stops:[{o:0,c:'#f00'},{o:1,c:'#00f'}]});
+assert.strictEqual(rad.type,'radial');
+assert.strictEqual(rad.r1,20);
+
+// makeFill
+const solid = SH.makeFill('solid','#ff0');
+assert.deepStrictEqual(solid,{type:'solid',color:'#ff0'});
+const g = SH.makeFill('linear','#f00','#00f',{x:0,y:0,w:100,h:50},0);
+assert.strictEqual(g.type,'linear');
+assert.strictEqual(g.stops[0].c,'#f00');
+assert.strictEqual(g.stops[1].c,'#00f');
+assert(g.x0 < g.x1);
+approx(g.y0, g.y1);
+
+// pointInPolygon
+const square=[[0,0],[10,0],[10,10],[0,10]];
+assert.strictEqual(SH.pointInPolygon(square,5,5), true);
+assert.strictEqual(SH.pointInPolygon(square,-1,5), false);
+assert.strictEqual(SH.pointInPolygon(square,9.5,9.5), true);
+
+// hitTestShapes (topmost wins)
+const shapes=[
+  {p:[[0,0],[20,0],[20,20],[0,20]], closed:true, fill:{type:'solid',color:'#111'}, c:'#000', w:2},
+  {p:[[5,5],[15,5],[15,15],[5,15]], closed:true, fill:{type:'solid',color:'#222'}, c:'#000', w:2}
+];
+assert.strictEqual(SH.hitTestShapes(shapes, 2,2), 0);
+assert.strictEqual(SH.hitTestShapes(shapes, 7,7), 1);
+assert.strictEqual(SH.hitTestShapes(shapes, 30,30), -1);
+// unclosed no-fill shape is not fill-hittable
+assert.strictEqual(SH.hitTestShapes([{p:[[0,0],[10,0],[10,10]], closed:false, c:'#000', w:2}], 5,2), -1);
+
+// SVG path
+const open={p:[[0,0],[10,0],[10,10]], closed:false, c:'#000', w:2};
+const d=SH.shapeToSVGPath(open);
+assert(d.startsWith('M0 0'));
+assert(d.includes('C'));
+assert(!d.trim().endsWith('Z'));
+const closed={p:[[0,0],[10,0],[10,10]], closed:true, c:'#111', w:3, fill:{type:'solid',color:'#abc'}};
+const d2=SH.shapeToSVGPath(closed);
+assert(d2.trim().endsWith('Z'));
+const svg=SH.shapeToSVG(closed,{});
+assert(svg.includes('fill="#abc"'));
+assert(svg.includes('stroke="#111"'));
+assert(svg.includes('stroke-width="3"'));
+
+// gradient SVG
+const lg = SH.makeFill('linear','#f00','#00f',{x:0,y:0,w:100,h:100},0);
+const def = SH.gradientToSVG(lg,'g1');
+assert(def.includes('<linearGradient'));
+assert(def.includes('id="g1"'));
+assert(def.includes('#f00'));
+const svgGrad = SH.shapeToSVG({p:[[0,0],[10,0],[10,10]],closed:true,c:'none',w:0,fill:lg},{registerGradient:()=> 'g1'});
+assert(svgGrad.includes('fill="url(#g1)"'));
+
+// matrix
+const m=[2,0,0,2,10,5];
+const inv=SH.invertMatrix(m);
+const p=SH.applyMatrix(inv, 30, 25);
+approx(p[0],10); approx(p[1],10);
+
+// flatten/bounds (corner points => exact bounds)
+const b=SH.shapeBounds({p:[[10,20,1,0,0,0,0,'corner'],[40,20,1,0,0,0,0,'corner'],[40,60,1,0,0,0,0,'corner'],[10,60,1,0,0,0,0,'corner']],closed:true});
+approx(b.x,10); approx(b.y,20); approx(b.w,30); approx(b.h,40);
+
+// drawShape smoke with mock ctx
+function mockCtx(){
+  const calls=[];
+  const ctx={
+    lineCap:'',lineJoin:'',strokeStyle:'',lineWidth:0,fillStyle:'',globalAlpha:1,
+    beginPath(){calls.push('beginPath')},
+    moveTo(x,y){calls.push(['moveTo',x,y])},
+    lineTo(x,y){calls.push(['lineTo',x,y])},
+    bezierCurveTo(){calls.push('bezier')},
+    closePath(){calls.push('close')},
+    fill(){calls.push('fill')},
+    stroke(){calls.push('stroke')},
+    save(){calls.push('save')},
+    restore(){calls.push('restore')},
+    createLinearGradient(){return {addColorStop(){}};},
+    createRadialGradient(){return {addColorStop(){}};}
+  };
+  return {ctx,calls};
+}
+const {ctx,calls}=mockCtx();
+SH.drawShape(ctx, {p:[[0,0],[10,0],[10,10]],closed:true,c:'#000',w:2,fill:{type:'solid',color:'#f00'}});
+assert(calls.includes('fill'));
+assert(calls.includes('stroke'));
+
+// parsePathD basic
+if (typeof SH.parsePathD === 'function') {
+  const shapes = SH.parsePathD('M 10 10 L 20 10 L 20 20 Z');
+  assert.strictEqual(shapes.length, 1);
+  assert.strictEqual(shapes[0].closed, true);
+  assert.strictEqual(shapes[0].p.length, 3);
+  approx(shapes[0].p[0][0], 10); approx(shapes[0].p[0][1], 10);
+  const shapes2 = SH.parsePathD('M0 0 C10 0 10 10 0 10');
+  assert.strictEqual(shapes2.length, 1);
+  assert.strictEqual(shapes2[0].p.length, 2);
+  // second point should have an in-handle
+  assert(Math.abs(shapes2[0].p[1][3]) > 0.001 || Math.abs(shapes2[0].p[1][4]) > 0.001);
+}
+
+// stroke width profile helpers
+assert.strictEqual(SH.widthAtNode({p:[[0,0],[10,0]]}, 0), 1);
+assert.strictEqual(SH.widthAtNode({p:[[0,0],[10,0]], widths:[2.5,0.5]}, 1), 0.5);
+assert.strictEqual(SH.widthAtNode({p:[[0,0],[10,0]], widths:[9,-1]}, 0), 3);
+assert.strictEqual(SH.widthAtNode({p:[[0,0],[10,0]], widths:[9,-1]}, 1), 1);
+assert.strictEqual(SH.hasWidthProfile({p:[[0,0],[10,0]], widths:[1,1]}), false);
+assert.strictEqual(SH.hasWidthProfile({p:[[0,0],[10,0]], widths:[1,1.5]}), true);
+assert.strictEqual(SH.variableStrokeSegments({p:[[0,0],[10,0]], c:'#000', w:4}, 4), null);
+const wseg = SH.variableStrokeSegments({p:[[0,0],[10,0]], c:'#000', w:4, widths:[0.5,2]}, 4, 4);
+assert(Array.isArray(wseg) && wseg.length === 4);
+approx(wseg[0][4], 4 * (0.5 + 1.5 * 0.125));
+approx(wseg[3][4], 4 * (0.5 + 1.5 * 0.875));
+// closed shape with per-node widths emits a closing segment too
+const cseg = SH.variableStrokeSegments({p:[[0,0],[10,0],[10,10]], closed:true, w:2, widths:[1,2,1]}, 2, 2);
+assert(cseg && cseg.length === 6);
+// taper still yields variable segments for open paths
+const tseg = SH.variableStrokeSegments({p:[[0,0],[10,0],[20,0]], c:'#000', w:6, taperStart:0.2, taperEnd:1}, 6, 2);
+assert(tseg && tseg.length === 4);
+assert(tseg[0][4] < tseg[3][4]);
+// drawShape emits per-segment strokes for width profiles
+const vw = mockCtx();
+const beforeStrokes = vw.calls.filter(c => c === 'stroke').length;
+SH.drawShape(vw.ctx, {p:[[0,0],[10,0],[20,0]], c:'#000', w:4, widths:[0.5,1.5,1]});
+const afterStrokes = vw.calls.filter(c => c === 'stroke').length;
+assert(afterStrokes - beforeStrokes > 8, 'variable width draw should emit multiple strokes');
+// SVG export approximates variable width with segmented sub-strokes
+const vsvg = SH.shapeToSVG({p:[[0,0],[10,0],[20,0]], c:'#000', w:4, widths:[0.5,1.5,1]}, {});
+assert(vsvg.includes('<g ') && vsvg.includes('stroke-width='));
+assert((vsvg.match(/stroke-width=/g) || []).length > 4);
+const vsvgFill = SH.shapeToSVG({p:[[0,0],[10,0],[20,0]], c:'#000', w:4, widths:[0.5,1.5,1], fill:{type:'solid',color:'#abc'}}, {});
+assert(vsvgFill.includes('fill="#abc"') && vsvgFill.includes('stroke="none"'));
+// uniform stroke still single path
+const usvg = SH.shapeToSVG({p:[[0,0],[10,0]], c:'#000', w:4}, {});
+assert(usvg.startsWith('<path ') && usvg.includes('stroke-width="4"'));
+
+// shape tween v2 helpers: hint map + easing
+assert.deepStrictEqual(SH.shapeHintMap([0,1,2,3],[0,1,2,3],null), [0,1,2,3]);
+assert.deepStrictEqual(SH.shapeHintMap([0,1,2,3],[0,1,2,3],[[0,2],[3,0]]), [2,1,3,0]);
+// conflicting hints: first wins, rest pair in order
+assert.deepStrictEqual(SH.shapeHintMap([0,1,2],[0,1,2],[[0,1],[0,2]]), [1,0,2]);
+// invalid/out-of-range hints ignored
+assert.deepStrictEqual(SH.shapeHintMap([0,1],[0,1],[[0,9],[-1,0],[1,0]]), [1,0]);
+assert.strictEqual(SH.shapeEase('linear', 0.5), 0.5);
+assert.strictEqual(SH.shapeEase('easeIn', 0.5), 0.25);
+assert.strictEqual(SH.shapeEase('easeOut', 0.5), 0.75);
+assert.strictEqual(SH.shapeEase('easeInOut', 0.5), 0.5);
+assert(SH.shapeEase('easeIn', -1) === 0 && SH.shapeEase('easeOut', 2) === 1);
+
+// SVG import fidelity helpers (style declarations, paint alpha, gradient geometry)
+assert.deepStrictEqual(SH.parseSVGStyle('fill:#f00; stroke: rgb(1, 2, 3) ; opacity:.5;'), { fill: '#f00', stroke: 'rgb(1, 2, 3)', opacity: '.5' });
+assert.deepStrictEqual(SH.parseSVGStyle(''), {});
+assert.strictEqual(SH.svgParseColorAlpha('#ff0000', 0.5), 'rgba(255,0,0,0.5)');
+assert.strictEqual(SH.svgParseColorAlpha('#f00', 1), '#f00');
+assert.strictEqual(SH.svgParseColorAlpha('rgba(10,20,30,0.4)', 0.5), 'rgba(10,20,30,0.2)');
+// linear gradient in objectBoundingBox space mapped into a bbox, then element matrix
+const linGrad = SH.resolveSVGGradient({
+  type: 'linear', units: 'objectBoundingBox',
+  x1: '0%', y1: '0%', x2: '100%', y2: '0%',
+  stops: [{ offset: '0%', color: '#ff0000' }, { offset: '100%', color: '#0000ff', opacity: 0.5 }]
+}, { bbox: { x: 10, y: 20, w: 100, h: 50 }, matrix: [2, 0, 0, 2, 5, 5] });
+approx(linGrad.x0, 25); approx(linGrad.y0, 45); approx(linGrad.x1, 225); approx(linGrad.y1, 45);
+assert.strictEqual(linGrad.stops[0].c, '#ff0000');
+assert.strictEqual(linGrad.stops[1].c, 'rgba(0,0,255,0.5)');
+assert.strictEqual(linGrad.stops[1].o, 1);
+// radial gradient in userSpaceOnUse with gradientTransform and element matrix scaling
+const radGrad = SH.resolveSVGGradient({
+  type: 'radial', units: 'userSpaceOnUse',
+  cx: 10, cy: 20, r: 10,
+  matrix: [1, 0, 0, 1, 5, 0],
+  stops: [{ offset: 0, color: '#fff', opacity: 0.5 }, { offset: 100, color: '#000' }]
+}, { viewport: { w: 100, h: 100 }, matrix: [2, 0, 0, 2, 0, 0] });
+approx(radGrad.cx, 30); approx(radGrad.cy, 40); approx(radGrad.r1, 20);
+assert.strictEqual(radGrad.stops[0].c, 'rgba(255,255,255,0.5)');
+assert.strictEqual(radGrad.stops[1].c, '#000');
+// radial objectBoundingBox uses bbox diagonal scale; empty stops -> null
+const rgObb = SH.resolveSVGGradient({
+  type: 'radial', units: 'objectBoundingBox', cx: '50%', cy: '50%', r: '50%',
+  stops: [{ offset: 0, color: '#abcdef' }, { offset: 1, color: '#123456' }]
+}, { bbox: { x: 0, y: 0, w: 100, h: 100 } });
+approx(rgObb.cx, 50); approx(rgObb.cy, 50); approx(rgObb.r1, 50);
+assert.strictEqual(SH.resolveSVGGradient({ type: 'linear', stops: [] }, {}), null);
+assert.strictEqual(SH.resolveSVGGradient(null, {}), null);
+
+// gradient stops editor helpers (opacity + add/remove/sort + export)
+const nst = SH.normalizeStops([{ o: 0.8, c: '#00ff00', opacity: 0.5 }, { o: 0.2, c: '#ff0000' }]);
+assert.strictEqual(nst[0].o, 0.2);
+assert.strictEqual(nst[0].a, 1);
+assert.strictEqual(nst[1].a, 0.5);
+assert.strictEqual(nst[1].c, '#00ff00');
+assert.deepStrictEqual(SH.normalizeStops(null, '#111111', '#222222').map(s => s.a), [1, 1]);
+const added = SH.addGradientStop([{ o: 0, c: '#000000', a: 1 }, { o: 0.5, c: '#ff0000', a: 0.5 }, { o: 1, c: '#ffffff', a: 1 }]);
+assert.strictEqual(added.length, 4);
+assert.strictEqual(added[1].o, 0.25);
+assert.strictEqual(added[1].c, '#800000');
+assert.strictEqual(added[1].a, 0.75);
+assert.strictEqual(added[2].o, 0.5);
+assert.strictEqual(SH.removeGradientStop(added, 1).length, 3);
+assert.strictEqual(SH.removeGradientStop([{ o: 0, c: '#000' }, { o: 1, c: '#fff' }], 0).length, 2);
+assert.strictEqual(SH.removeGradientStop(added, 9).length, 4);
+assert.strictEqual(SH.sortGradientStops([{ o: 1, c: '#fff' }, { o: 0, c: '#000' }])[0].o, 0);
+const stopsForCtx = [];
+SH.applyFillStyle({ createLinearGradient: () => ({ addColorStop: (o, c) => stopsForCtx.push([o, c]) }), fillStyle: '' },
+  { type: 'linear', x0: 0, y0: 0, x1: 10, y1: 0, stops: [{ o: 0, c: '#ff0000', a: 1 }, { o: 1, c: '#00ff00', a: 0.5 }] });
+assert.deepStrictEqual(stopsForCtx[0], [0, '#ff0000']);
+assert.deepStrictEqual(stopsForCtx[1], [1, 'rgba(0,255,0,0.5)']);
+const gsvgA = SH.gradientToSVG({ type: 'linear', x0: 0, y0: 0, x1: 10, y1: 0, stops: [{ o: 0, c: '#ff0000', a: 0.25 }, { o: 1, c: '#0000ff', a: 1 }] }, 'ga');
+assert(gsvgA.includes('stop-opacity="0.25"') && !gsvgA.includes('stop-opacity="1"'), gsvgA);
+
+console.log('shape-engine tests OK');
