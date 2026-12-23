@@ -51,7 +51,43 @@ function fxDuration(c){
   }catch(e){return 0}
 }
 const img=u=>new Promise(res=>{const c=mk();if(!u){res(c);return}const i=new Image();i.onload=()=>{try{c.width=i.naturalWidth||c.width;c.height=i.naturalHeight||c.height;c.getContext('2d').drawImage(i,0,0)}catch(e){}res(c)};i.onerror=()=>res(c);i.src=u});
-async function unpack(r){setSize(r.w||960,r.h||540);if(r.frames)r={si:0,scenes:[Object.assign({},r,{n:'Scene 1',frames:r.frames})]};if(r.poses)POSES=r.poses; /* legacy global flashes */PROPS=await Promise.all((r.props||[]).map(async q=>({n:q.n,c:await imgN(q.u)})));PSEL=PROPS.length?0:-1;propUI();SC=await Promise.all(r.scenes.map(async s=>({n:s.n,LM:await Promise.all(s.LM.map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,lock:!!m.lock,solo:!!m.solo,guide:!!m.guide,maskRole:!!m.maskRole,type:m.type||(m.rig?'rig':'raster'),open:m.open!==false,blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,...(m.symId?{symId:m.symId,symX:+m.symX||0,symY:+m.symY||0,symZ:+m.symZ||1,symA:+m.symA||0,symRate:+m.symRate||1,symOff:+m.symOff||0,symOp:(m.symOp==null?1:+m.symOp),symLoop:m.symLoop||'loop'}:{}),...(m.group!=null?{group:m.group}:{}),...(window.__upgradeLMData?window.__upgradeLMData(m):{})}))),bg:s.bg,fps:s.fps,d1:s.d1||0,d2:s.d2||0,d3:s.d3||0,dv:s.dv==null?100:s.dv,mv:s.mv==null?40:s.mv,fv:s.fv==null?70:s.fv,dm:!!s.dm,mm:!!s.mm,fm:!!s.fm,afIn:+s.afIn||0,afOut:+s.afOut||0,dp:+s.dp||0,mpan:+s.mpan||0,fp:+s.fp||0,amix:(window.AvaAudioMix?window.AvaAudioMix.normAmix(s.amix):(s.amix||null)),up:s.up||null,interp:s.interp||'smooth',au:'',auD:s.auD||'',au2:'',au2D:s.au2D||'',au3:'',au3D:s.au3D||'',cam:s.cam||[],cameraTimeline:Array.isArray(s.cameraTimeline)?s.cameraTimeline:(s.cam||[]),layerTimeline:s.layerTimeline||{},caps:s.caps||[],flashes:s.flashes||[],tk:s.tk||{},fx:(s.fx||[]).filter(c=>c.d).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:fxDuration(c),b:null})),mouth:await Promise.all([0,1,2,3].map(async k=>s.mouth&&s.mouth[k]?await img(s.mouth[k]):null)),ref:s.ref?await img(s.ref):null,frames:await Promise.all(s.frames.map(async f=>{const c=await Promise.all((f.c||[]).map(img));if(f.t)c.forEach((q,i)=>{if(f.t[i])q._t=f.t[i]});return{h:f.h||1,c,rig:f.rig||{},v:f.v||{},...(f.label?{label:String(f.label)}:{}),...(f.comment?{comment:String(f.comment)}:{}),...(f.labelColor?{labelColor:String(f.labelColor)}:{})}}))})));enter(Math.min(r.si||0,SC.length-1));if(window.__upgradeLoad)await window.__upgradeLoad(SC[si].up||{});if(window.dismissEmptyHint)window.dismissEmptyHint();}
+async function unpack(r){
+  r=(r&&typeof r==='object'&&!Array.isArray(r))?r:{};
+  setSize(+r.w||960,+r.h||540);
+  if(Array.isArray(r.frames)&&r.frames.length)r={si:0,scenes:[Object.assign({},r,{n:'Scene 1',frames:r.frames})]};
+  if(Array.isArray(r.poses))POSES=r.poses;
+  /* legacy global flashes */
+  const propList=Array.isArray(r.props)?r.props:[];
+  PROPS=await Promise.all(propList.filter(q=>q&&typeof q==='object').map(async q=>({n:q.n||'Prop',c:await imgN(q.u)})));
+  PSEL=PROPS.length?0:-1;propUI();
+  const sceneList=(Array.isArray(r.scenes)&&r.scenes.length)?r.scenes:[{n:'Scene 1'}];
+  SC=await Promise.all(sceneList.map(async s0=>{
+    const s=(s0&&typeof s0==='object')?s0:{};
+    const lmList=Array.isArray(s.LM)?s.LM:(Array.isArray(s.layers)?s.layers:[{n:'Color'},{n:'Lines'}]);
+    const lm=await Promise.all(lmList.map(async (m0,i)=>{
+      const m=(m0&&typeof m0==='object')?m0:{};
+      return {n:m.n||(i===0?'Color':'Layer '+(i+1)),v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,lock:!!m.lock,solo:!!m.solo,guide:!!m.guide,maskRole:!!m.maskRole,type:m.type||(m.rig?'rig':'raster'),open:m.open!==false,blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,...(m.symId?{symId:m.symId,symX:+m.symX||0,symY:+m.symY||0,symZ:+m.symZ||1,symA:+m.symA||0,symRate:+m.symRate||1,symOff:+m.symOff||0,symOp:(m.symOp==null?1:+m.symOp),symLoop:m.symLoop||'loop'}:{}),...(m.group!=null?{group:m.group}:{}),...(window.__upgradeLMData?window.__upgradeLMData(m):{})};
+    }));
+    const frameList=Array.isArray(s.frames)?s.frames:[];
+    const safeFrames=frameList.length?frameList:[{h:1,c:[]}];
+    const sceneFrames=await Promise.all(safeFrames.map(async f0=>{
+      const f=(f0&&typeof f0==='object')?f0:{};
+      const rawC=Array.isArray(f.c)?f.c:[];
+      const c=await Promise.all(rawC.map(u=>img(typeof u==='string'?u:'')));
+      while(c.length<lm.length)c.push(mk());
+      if(Array.isArray(f.t))c.forEach((q,i)=>{if(f.t[i])q._t=f.t[i]});
+      return {h:+f.h||1,c,rig:(f.rig&&typeof f.rig==='object'&&!Array.isArray(f.rig))?f.rig:{},v:(f.v&&typeof f.v==='object'&&!Array.isArray(f.v))?f.v:{},...(f.label?{label:String(f.label)}:{}),...(f.comment?{comment:String(f.comment)}:{}),...(f.labelColor?{labelColor:String(f.labelColor)}:{})};
+    }));
+    const fxList=Array.isArray(s.fx)?s.fx:[];
+    const mouthList=Array.isArray(s.mouth)?s.mouth:[];
+    const cam=Array.isArray(s.cam)?s.cam:[];
+    const _dv=+s.dv,_mv=+s.mv,_fv=+s.fv;
+    return {n:s.n||'Scene 1',LM:lm,bg:s.bg||'#ffffff',fps:+s.fps||12,d1:+s.d1||0,d2:+s.d2||0,d3:+s.d3||0,dv:Number.isFinite(_dv)?_dv:100,mv:Number.isFinite(_mv)?_mv:40,fv:Number.isFinite(_fv)?_fv:70,dm:!!s.dm,mm:!!s.mm,fm:!!s.fm,afIn:Math.max(0,+s.afIn||0),afOut:Math.max(0,+s.afOut||0),dp:+s.dp||0,mpan:+s.mpan||0,fp:+s.fp||0,amix:(window.AvaAudioMix?window.AvaAudioMix.normAmix(s.amix):(s.amix||null)),up:(s.up&&typeof s.up==='object')?s.up:null,interp:s.interp==='stepped'?'stepped':'smooth',au:typeof s.au==='string'?s.au:'',auD:typeof s.auD==='string'?s.auD:'',au2:typeof s.au2==='string'?s.au2:'',au2D:typeof s.au2D==='string'?s.au2D:'',au3:typeof s.au3==='string'?s.au3:'',au3D:typeof s.au3D==='string'?s.au3D:'',cam,cameraTimeline:Array.isArray(s.cameraTimeline)?s.cameraTimeline:cam,layerTimeline:(s.layerTimeline&&typeof s.layerTimeline==='object'&&!Array.isArray(s.layerTimeline))?s.layerTimeline:{},caps:Array.isArray(s.caps)?s.caps:[],flashes:Array.isArray(s.flashes)?s.flashes:[],tk:(s.tk&&typeof s.tk==='object'&&!Array.isArray(s.tk))?s.tk:{},fx:fxList.filter(c=>c&&c.d).map(c=>({n:c.n,f:+c.f||0,v:c.v,d:c.d,dur:fxDuration(c),b:null})),mouth:await Promise.all([0,1,2,3].map(async k=>mouthList[k]?await img(mouthList[k]):null)),ref:(typeof s.ref==='string'&&s.ref)?await img(s.ref):null,frames:sceneFrames};
+  }));
+  enter(Math.max(0,Math.min((+r.si||0),SC.length-1)));
+  if(window.__upgradeLoad)await window.__upgradeLoad(SC[si].up||{});
+  if(window.dismissEmptyHint)window.dismissEmptyHint();
+}
 function setAud(u){if(u)aud.src=u;else{aud.removeAttribute('src');aud.load()}}
 const _wcache={};
 async function decBufCached(d){if(!d)return null;if(_wcache[d]!==undefined)return _wcache[d];const b=await decBuf(d);_wcache[d]=b;return b}
@@ -215,7 +251,7 @@ const useDL=()=>DLP||(DLP=(window.claude&&window.claude.use?window.claude.use('d
 const bu=d=>{const[h,b]=d.split(','),m=h.match(/:(.*?);/)[1],bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:m}))};
 $('psv').onclick=async()=>{if(pre())return;const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}$('info').textContent='Preparing project…';const p=await packAsync();p.v=1;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:fxDuration(c)}))});try{await dl.save({filename:'my-animation.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
 {const b=$('pop');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Replace current project?';setTimeout(()=>{b.dataset.a='';b.textContent='Open project'},3000);return}b.dataset.a='';b.textContent='Open project';$('pif').click()}}
-$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;busy=true;$('info').textContent='Opening project...';try{clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;const r=JSON.parse(await f.text());if(!(r.scenes&&r.scenes.length)&&!(r.frames&&r.frames.length))throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){console.error(x);$('info').textContent='That file is not a Flipbook project';try{sync()}catch(_){}}finally{busy=false}};
+$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;busy=true;$('info').textContent='Opening project...';try{clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;const r=JSON.parse(await f.text());if(!r||typeof r!=='object'||Array.isArray(r))throw 0;if(!(Array.isArray(r.scenes)&&r.scenes.length)&&!(Array.isArray(r.frames)&&r.frames.length))throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){console.error(x);$('info').textContent='That file is not a Flipbook project';try{sync()}catch(_){}}finally{busy=false}};
 let REF=null,CAPS=[],MS=[null,null,null,null],PROPS=[],PSEL=-1,FX=[],TK={}; // Transform Keyframes per layer
 const capEase=t=>1-Math.pow(1-t,3);
 const capPop=t=>{const c=1.70158,c3=c+1,p=t-1;return 1+c3*p*p*p+c*p*p};
