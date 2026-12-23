@@ -1,4 +1,4 @@
-$('mpApply').onclick=()=>{ if(pre())return; const mp=window.AvAMotionPaths; const _mpKindPre=$('mpPath').value||'arc'; if(!mp && _mpKindPre!=='vector'){ flash('Motion path engine not loaded'); return; }
+$('mpApply').onclick=()=>{ if(pre())return; if(window.__procBlock&&window.__procBlock())return;  const mp=window.AvAMotionPaths; const _mpKindPre=$('mpPath').value||'arc'; if(!mp && _mpKindPre!=='vector'){ flash('Motion path engine not loaded'); return; }
   const L=cur.l; if(L<0||!LM[L]) return; if(LM[cur.l].s){ $('info').textContent='Turn off Hold (H) on this layer to apply a motion path'; return; }
   if(isRig(L)){ $('info').textContent='Motion Path applies to raster/image layers. Use rig presets for rig layers.'; return; }
   const s=SC[si]; if(!s||!window.AvaTimeline){ flash('Timeline engine unavailable'); return; }
@@ -244,7 +244,7 @@ $('mv').oninput=()=>{const v=$('mv').value/100; const muted=!!($('mm')&&$('mm').
 $('mm') && ($('mm').onchange=()=>{const raw=+$('mv').value;const v=(Number.isFinite(raw)?raw:40)/100; const muted=!!$('mm').checked; if(G2)G2.gain.value=muted?0:v; else aud2.volume=muted?0:v; if(muted){ try{aud2.pause();}catch(e){} } if(SC&&SC[si]){SC[si].mm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
 $('mpan') && ($('mpan').oninput=()=>{ const v=(+$('mpan').value||0)/100; if(window.P2) window.P2.pan.value=v; if(SC&&SC[si]){SC[si].mpan=+$('mpan').value||0; save();} });
 const _te=$('te'), _teW=$('teCubicWrap'); if(_te && _te.dataset.bound!=='1'){ _te.dataset.bound='1'; const _sync=()=>{ if(_teW) _teW.style.display = (_te.value==='3')?'inline-flex':'none'; }; _te.addEventListener('change',_sync); _sync(); }
-$('tg').onclick=()=>{if(pre())return;if(LM[cur.l].s){$('info').textContent='Turn off Hold (H) on this layer to tween it';return}
+$('tg').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBlock())return; if(LM[cur.l].s){$('info').textContent='Turn off Hold (H) on this layer to tween it';return}
   const n=Math.min(120,Math.max(1,+$('tn').value|0)),dx=+$('tx').value||0,dy=+$('ty').value||0,rt=(+$('tr').value||0)*Math.PI/180,rx=(($('trx')?+$('trx').value:0))*Math.PI/180,ry=(($('try')?+$('try').value:0))*Math.PI/180,sc=Math.max(.05,(+$('ts').value||100)/100),m=+$('te').value;
   const teCubic = (()=>{ try{ const raw=(document.getElementById('teCubic')||{}).value||''; const parts=raw.split(',').map(x=>+x.trim()); if(parts.length===4 && parts.every(Number.isFinite)) return {points:parts}; }catch(e){} return {points:[0.42,0,0.58,1]}; })();
   const ez=t=> (m===3 && window.AvaTimeline && window.AvaTimeline.evalEase) ? window.AvaTimeline.evalEase(t, teCubic) : (m==1?t*t*(3-2*t):m==2?1-(1-t)*(1-t):t);
@@ -332,7 +332,7 @@ const rotM=a=>[Math.cos(a),Math.sin(a),-Math.sin(a),Math.cos(a),0,0];
 const about=(q,M)=>mul([1,0,0,1,q.x,q.y],mul(M,[1,0,0,1,-q.x,-q.y]));
 function setM(q,M){if(Math.abs(M[0]-1)<1e-6&&Math.abs(M[3]-1)<1e-6&&Math.abs(M[1])<1e-6&&Math.abs(M[2])<1e-6&&Math.abs(M[4])<1e-3&&Math.abs(M[5])<1e-3)delete q._t;else q._t=M}
 function bake(f,l){const q=frames[f]&&frames[f].c[l];if(!q||!q._t)return;const t=q._t,c=mk(),x=c.getContext('2d');x.transform(t[0],t[1],t[2],t[3],t[4],t[5]);x.drawImage(q,0,0);const qx=q.getContext('2d');qx.clearRect(0,0,W,H);qx.drawImage(c,0,0);delete q._t}
-$('lrt').onclick=()=>{if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=defRig(LM[cur.l].rig?.scale||1);p.stroke=LM[cur.l].rig?.stroke||'#16202b';p.width=LM[cur.l].rig?.width||6;p.head=LM[cur.l].rig?.head||'solid';hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});redo=[];setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();return}const q=frames[cur.f].c[cur.l];const tl=SC[si]&&SC[si].layerTimeline;const hasTl=!!(tl&&tl[cur.l]);const autoKey=!!(window.__autoKeyOn&&window.__autoKeyOn());if(hasTl||(autoKey&&q._t)){const before=window.__captureTimeline();const s=SC[si];if(!s.layerTimeline||typeof s.layerTimeline!=='object')s.layerTimeline={};window.AvaTimeline.setLayerTransformKey(s,cur.l,cur.f,[1,0,0,1,0,0]);delete q._t;if(window.__commitTimelineScene)window.__commitTimelineScene();window.__pushTimelineHistory(before,window.__captureTimeline(),'Reset transform');sync();return}if(!q._t){flash('This layer has no transform in this frame');return}hist.push({f:cur.f,l:cur.l,t:[...q._t]});redo=[];delete q._t;sync()};
+$('lrt').onclick=()=>{if(pre()||LM[cur.l].s)return;if(window.__procBlock&&window.__procBlock())return; if(isRig(cur.l)){const p=defRig(LM[cur.l].rig?.scale||1);p.stroke=LM[cur.l].rig?.stroke||'#16202b';p.width=LM[cur.l].rig?.width||6;p.head=LM[cur.l].rig?.head||'solid';hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)});redo=[];setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();return}const q=frames[cur.f].c[cur.l];const tl=SC[si]&&SC[si].layerTimeline;const hasTl=!!(tl&&tl[cur.l]);const autoKey=!!(window.__autoKeyOn&&window.__autoKeyOn());if(hasTl||(autoKey&&q._t)){const before=window.__captureTimeline();const s=SC[si];if(!s.layerTimeline||typeof s.layerTimeline!=='object')s.layerTimeline={};window.AvaTimeline.setLayerTransformKey(s,cur.l,cur.f,[1,0,0,1,0,0]);delete q._t;if(window.__commitTimelineScene)window.__commitTimelineScene();window.__pushTimelineHistory(before,window.__captureTimeline(),'Reset transform');sync();return}if(!q._t){flash('This layer has no transform in this frame');return}hist.push({f:cur.f,l:cur.l,t:[...q._t]});redo=[];delete q._t;sync()};
 async function decBuf(d){try{const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;return await new AC(2,1,44100).decodeAudioData(dAB(d))}catch(e){return null}}
 // Audio is decoded only when playback/export needs it, so large projects open fast.
 function ensureSceneAudio(s){
@@ -360,11 +360,11 @@ $('fxf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!f
 $('fxr').onclick=()=>{if(busy)return;const k=FX.filter(c=>c.f!=cur.f);FX.splice(0,FX.length,...k);fxUI();buildTL();save()};
 const MN=['Shut','Small','Mid','Wide'];
 function mouthUI(){MN.forEach((n,i)=>{const b=$('ms'+i);if(b)b.textContent=n+(MS[i]?' ✓':'')})}
-MN.forEach((n,i)=>$('ms'+i).onclick=()=>{if(busy)return;if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}bake(cur.f,cur.l);MS[i]=cloneC(lay());mouthUI();flash('Saved mouth shape: '+n);save()});
+MN.forEach((n,i)=>$('ms'+i).onclick=()=>{if(busy)return;if(window.__procBlock&&window.__procBlock())return; if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}bake(cur.f,cur.l);MS[i]=cloneC(lay());mouthUI();flash('Saved mouth shape: '+n);save()});
 $('mc').onclick=()=>{MS.fill(null);mouthUI();flash('Mouth shapes cleared');save()};
 const dAB=d=>{const bin=atob(d.split(',')[1]),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a.buffer};
 {const b=$('ma');b.onclick=async()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite layer?';setTimeout(()=>{b.dataset.a='';b.textContent='Apply to range'},3000);return}b.dataset.a='';b.textContent='Apply to range';
-if(pre())return;const s=SC[si];
+if(pre())return;if(window.__procBlock&&window.__procBlock())return; const s=SC[si];
 if(!s.auD){flash('Add a dialogue track first, and wait a moment for it to load');return}
 if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}
 const have=MS.map((m,i)=>m?i:-1).filter(i=>i>=0);if(!have.length){flash('Save at least one mouth shape first');return}
@@ -425,7 +425,7 @@ function bindShapeTweenUI(){
   if(aBtn) aBtn.onclick=()=>{ const s=captureShapeFromCurrentSelectionOrLayer(); if(!s){flash('No shape found. Draw something or use Lasso first.'); return;} shapeA=s; flash('Shape A saved (frame '+(s.frame+1)+', layer '+(s.layer+1)+'). Now edit/draw Shape B on same layer and click Shape Tween.'); };
   if(cBtn) cBtn.onclick=()=>{ shapeA=null; flash('Shape tween cleared.'); };
   if(gBtn) gBtn.onclick=()=>{
-    if(pre()) return;
+    if(pre()) return; if(window.__procBlock&&window.__procBlock())return; 
     if(!shapeA){ flash('Set Shape A first (use Lasso or draw a shape).'); return; }
     if(shapeA.layer!==cur.l){ flash('Shape tween: switch to the same layer used for Shape A (layer '+(shapeA.layer+1)+').'); cur.l=shapeA.layer; sync(); return; }
     const b= captureShapeFromCurrentSelectionOrLayer(); if(!b||!b.pts){ flash('Could not read Shape B.'); return; }

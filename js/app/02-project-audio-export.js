@@ -1509,6 +1509,7 @@ function _viralDockBuild(anim){
 /* ---------------- import / unpack ---------------- */
 function _sceneIsProcedural(){try{return !!(typeof SC!=='undefined'&&SC&&SC[si]&&(SC[si]._sceneScript||(SC[si].LM&&SC[si].LM.some(m=>m&&(m._sceneScript||m._specAnim)))))}catch(e){return false}}
 window._sceneIsProcedural=_sceneIsProcedural;
+window.__procBlock=function(){if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return true}return false};
 window.__procSceneWarn=function(){if(typeof flash==='function')flash('This is a procedural scene preview (read-only). Scene/copy/save/export work; start a New project to draw frames.');return true};
 async function unpackSceneScript(r){
   const anim=_viralPrepare(r);

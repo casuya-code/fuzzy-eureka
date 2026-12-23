@@ -601,7 +601,7 @@ function spinM(){
   return about(q,mul(rotM(z),[sx,0,0,sy,0,0]));
 }
 function applySpin(){
-  if(busy||playing)return;
+  if(busy||playing)return; if(window.__procBlock&&window.__procBlock())return; 
   const D=spinM();
   if(isRig(cur.l)){
     const pose=getEditPose();if(!pose)return;

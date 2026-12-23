@@ -125,7 +125,7 @@ function velDir(m,fi,fr){
   return {ang:Math.atan2(v.dy,v.dx)*180/Math.PI,len:Math.min(30,Math.max(2,m.vblur*Math.min(3,speed/10)))};
 }
 function liveShatter(){
-  if(pre()||busy)return;const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
+  if(pre()||busy)return;if(window.__procBlock&&window.__procBlock())return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
   const src=mk(),q=layerCanvas(li,cur.f);if(q)src.getContext('2d').drawImage(q,0,0);
   const parts=[],cx=W/2,cy=H/2;
   for(let k=0;k<8;k++){
