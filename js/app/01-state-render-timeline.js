@@ -48,7 +48,7 @@ let stretchedJoints=pose=>{
   const j=Object.fromEntries(Object.entries(pose.j).map(([k,v])=>[k,{x:v.x,y:v.y}]));
   const stretch=pose.stretch??1;
   if(stretch===1)return j;
-  const applyStretch=(base,end)=>{
+  const applyStretch=(base,end)=>{ if(!base||!end)return;
     const dx=end.x-base.x,dy=end.y-base.y,len=Math.hypot(dx,dy);
     const ratio=(len*stretch)/Math.max(len,0.001);
     end.x=base.x+dx*ratio;end.y=base.y+dy*ratio;
@@ -69,18 +69,20 @@ function drawRig(c,pose,opts={}){
   c.lineCap='round';c.lineJoin='round';c.strokeStyle=pose.stroke||'#16202b';c.lineWidth=sw;
   if(opts.glow||LM.glowTmp){c.shadowColor=opts.glowC||'#7df9ff';c.shadowBlur=opts.glow||8}
   // spine (quadratic Bézier with control point)
-  c.beginPath();c.moveTo(j.head.x,j.head.y);c.quadraticCurveTo(j.neck.x,j.neck.y,j.spineCtrl.x,j.spineCtrl.y);c.quadraticCurveTo(j.spineCtrl.x,j.spineCtrl.y,j.hip.x,j.hip.y);c.stroke();
+  if(j.head&&j.neck&&j.spineCtrl&&j.hip){
+    c.beginPath();c.moveTo(j.head.x,j.head.y);c.quadraticCurveTo(j.neck.x,j.neck.y,j.spineCtrl.x,j.spineCtrl.y);c.quadraticCurveTo(j.spineCtrl.x,j.spineCtrl.y,j.hip.x,j.hip.y);c.stroke();
+  }
   // spine control handle (draggable)
   c.shadowBlur=0;c.fillStyle=opts.handle||pose.handle?'#ff6b6b':'rgba(255,107,107,0.8)';
-  if(opts.handle||pose.handle){c.beginPath();c.arc(j.spineCtrl.x,j.spineCtrl.y,Math.max(4,sw*0.65),0,Math.PI*2);c.fill();c.strokeStyle='#ff6b6b';c.stroke()}
-  // arms (curved through elbow)
-  bone(j.neck,j.lSh);limb(j.lSh,j.lEl,j.lHa);
-  bone(j.neck,j.rSh);limb(j.rSh,j.rEl,j.rHa);
-  // legs (curved through knee)
-  limb(j.hip,j.lKn,j.lFo);
-  limb(j.hip,j.rKn,j.rFo);
-  // feet (rounded shoe shape pointing in the facing direction)
-  const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head.x-j.hip.x)>2)?1:(((j.hip.x-j.head.x)>2)?-1:1));
+  if((opts.handle||pose.handle)&&j.spineCtrl){c.beginPath();c.arc(j.spineCtrl.x,j.spineCtrl.y,Math.max(4,sw*0.65),0,Math.PI*2);c.fill();c.strokeStyle='#ff6b6b';c.stroke()}
+  // arms (curved through elbow) — skip any arm missing shoulder/elbow/wrist
+  if(j.neck&&j.lSh&&j.lEl&&j.lHa){bone(j.neck,j.lSh);limb(j.lSh,j.lEl,j.lHa)}
+  if(j.neck&&j.rSh&&j.rEl&&j.rHa){bone(j.neck,j.rSh);limb(j.rSh,j.rEl,j.rHa)}
+  // legs (curved through knee) — skip any leg missing knee/ankle
+  if(j.hip&&j.lKn&&j.lFo)limb(j.hip,j.lKn,j.lFo);
+  if(j.hip&&j.rKn&&j.rFo)limb(j.hip,j.rKn,j.rFo);
+  // feet (rounded shoe shape pointing in the facing direction); skipped when no ankle joint exists
+  const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head&&j.hip&&(j.head.x-j.hip.x)>2)?1:((j.head&&j.hip&&(j.hip.x-j.head.x)>2)?-1:1)));
   const drawFoot=(ankle)=>{
     if(!ankle)return;
     const fl=Math.max(10,Math.min(30,sw*1.5)),fh=Math.max(3,sw*0.55);
@@ -125,13 +127,15 @@ function drawRig(c,pose,opts={}){
   };
   drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);
   // head
-  const hr=12*sc;
-  c.beginPath();c.arc(j.head.x,j.head.y,hr,0,Math.PI*2);
-  if(pose.head==='ring'){c.stroke()} else {c.fillStyle=pose.stroke||'#16202b';c.fill();c.strokeStyle=pose.stroke||'#16202b';c.stroke()}
+  if(j.head){
+    const hr=12*sc;
+    c.beginPath();c.arc(j.head.x,j.head.y,hr,0,Math.PI*2);
+    if(pose.head==='ring'){c.stroke()} else {c.fillStyle=pose.stroke||'#16202b';c.fill();c.strokeStyle=pose.stroke||'#16202b';c.stroke()}
+  }
   // joints
   c.shadowBlur=0;const pts=['neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'];
   c.fillStyle=opts.handle?'#ff6b6b':'rgba(0,0,0,0)';
-  if(opts.handle){for(const k of pts){c.beginPath();c.arc(j[k].x,j[k].y,Math.max(3,sw*0.55),0,Math.PI*2);c.fill()}}
+  if(opts.handle){for(const k of pts){if(!j[k])continue;c.beginPath();c.arc(j[k].x,j[k].y,Math.max(3,sw*0.55),0,Math.PI*2);c.fill()}}
   c.restore();
 }
 function drawRigProp(c,pose){
