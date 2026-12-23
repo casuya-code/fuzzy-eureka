@@ -51,6 +51,59 @@ function fxDuration(c){
   }catch(e){return 0}
 }
 const img=u=>new Promise(res=>{const c=mk();if(!u){res(c);return}const i=new Image();i.onload=()=>{try{c.width=i.naturalWidth||c.width;c.height=i.naturalHeight||c.height;c.getContext('2d').drawImage(i,0,0)}catch(e){}res(c)};i.onerror=()=>res(c);i.src=u});
+/* Pose-reference import helpers: derive missing walk-cycle phases from a defined walk_1_* contact pose. */
+function _poseClone(p){return JSON.parse(JSON.stringify(p))}
+function _swapRigSides(p){
+  const q=_poseClone(p),j=q.j||{};
+  for(const pair of [['lSh','rSh'],['lEl','rEl'],['lHa','rHa'],['lKn','rKn'],['lFo','rFo']]){
+    const a=pair[0],b=pair[1];
+    if(j[a]&&j[b]){const tx=j[a].x,ty=j[a].y;j[a].x=j[b].x;j[a].y=j[b].y;j[b].x=tx;j[b].y=ty}
+  }
+  if(q.pole){const po=q.pole,t={lEl:po.lEl,rEl:po.rEl,lKn:po.lKn,rKn:po.rKn};po.lEl=t.rEl;po.rEl=t.lEl;po.lKn=t.rKn;po.rKn=t.lKn}
+  return q;
+}
+function _lerpRigPose(a,b,t){
+  const q=_poseClone(a),j=q.j||{},aj=a.j||{},bj=b.j||{};
+  for(const k in j)if(aj[k]&&bj[k]){j[k].x=aj[k].x+(bj[k].x-aj[k].x)*t;j[k].y=aj[k].y+(bj[k].y-aj[k].y)*t}
+  return q;
+}
+function _shiftRigBody(q,dy){
+  if(!dy||!q.j)return q;
+  for(const k in q.j)if(k!=='lFo'&&k!=='rFo')q.j[k].y+=dy;
+  return q;
+}
+function _synthesizeWalkPose(name,base){
+  if(!base||!base.j)return null;
+  const m=/^walk[_-]?(\d+)/i.exec(String(name||''));
+  if(!m)return null;
+  const n=+m[1];
+  if(!(n>=1&&n<=8))return null;
+  const A=_poseClone(base),B=_swapRigSides(A),s=Math.min(W,H)*0.18;
+  if(n===1)return A;
+  if(n===5)return B;
+  const phase=(idx)=>{ // idx 2=down, 3=passing, 4=up within a half-cycle (contact A -> contact B)
+    const t=idx===2?0.25:(idx===3?0.5:0.75);
+    const q=_lerpRigPose(A,B,t),j=q.j;
+    if(!j)return q;
+    if(idx===2){
+      _shiftRigBody(q,-0.065*s);
+      if(j.lFo)j.lFo.y-=0.07*s;            // trailing foot peels off
+      if(j.rKn)j.rKn.x+=0.035*s;           // support knee flexes
+      if(j.lKn)j.lKn.y-=0.02*s;
+    }else if(idx===3){
+      _shiftRigBody(q,0.015*s);
+      if(j.lKn){j.lKn.x+=0.12*s;j.lKn.y-=0.10*s}   // swing knee lifts
+      if(j.lFo){j.lFo.x+=0.02*s;j.lFo.y-=0.30*s}   // swing foot clears ground
+    }else{
+      _shiftRigBody(q,0.055*s);
+      if(j.rFo)j.rFo.y-=0.10*s;            // rear foot pushes off
+      if(j.rKn)j.rKn.y-=0.02*s;
+    }
+    return q;
+  };
+  if(n>=2&&n<=4)return phase(n);
+  return _swapRigSides(phase(n-4));
+}
 async function unpack(r){
   r=(r&&typeof r==='object'&&!Array.isArray(r))?r:{};
   setSize(+r.w||960,+r.h||540);
@@ -63,6 +116,23 @@ async function unpack(r){
   const sceneList=(Array.isArray(r.scenes)&&r.scenes.length)?r.scenes:[{n:'Scene 1'}];
   const poseRefs=new Map();
   for(const p of (Array.isArray(POSES)?POSES:[]))if(p&&p.n&&p.d&&typeof p.d==='object'&&p.d.j)poseRefs.set(p.n,p.d);
+  const derivedPoses=new Set();
+  let walkBase=null;
+  for(const p of (Array.isArray(POSES)?POSES:[]))if(p&&p.d&&p.d.j&&/^walk[_-]?1(\D|$)/i.test(p.n||'')){walkBase=p.d;break}
+  if(!walkBase)for(const [n,d] of poseRefs)if(/^walk[_-]?1(\D|$)/i.test(n)){walkBase=d;break}
+  if(walkBase){
+    const wanted=new Set();
+    for(const sc of sceneList)for(const f of (Array.isArray(sc&&sc.frames)?sc.frames:[]))if(f&&typeof f.pose==='string')wanted.add(f.pose);
+    for(const nm of wanted){
+      if(poseRefs.has(nm))continue;
+      const syn=_synthesizeWalkPose(nm,walkBase);
+      if(!syn)continue;
+      poseRefs.set(nm,syn);
+      const ex=Array.isArray(POSES)?POSES.find(p=>p&&p.n===nm):null;
+      if(ex)ex.d=syn;else if(Array.isArray(POSES))POSES.push({n:nm,d:syn});
+      derivedPoses.add(nm);
+    }
+  }
   const cloneRigData=p=>{try{return JSON.parse(JSON.stringify(p))}catch(_){return p}};
   SC=await Promise.all(sceneList.map(async s0=>{
     const s=(s0&&typeof s0==='object')?s0:{};
@@ -100,6 +170,7 @@ async function unpack(r){
   enter(Math.max(0,Math.min((+r.si||0),SC.length-1)));
   if(window.__upgradeLoad)await window.__upgradeLoad(SC[si].up||{});
   if(window.dismissEmptyHint)window.dismissEmptyHint();
+  if(derivedPoses.size&&typeof flash==='function')flash('Imported project: derived '+derivedPoses.size+' missing walk pose(s) from the defined contact pose');
 }
 function setAud(u){if(u)aud.src=u;else{aud.removeAttribute('src');aud.load()}}
 const _wcache={};
