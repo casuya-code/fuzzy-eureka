@@ -61,14 +61,25 @@ async function unpack(r){
   PROPS=await Promise.all(propList.filter(q=>q&&typeof q==='object').map(async q=>({n:q.n||'Prop',c:await imgN(q.u)})));
   PSEL=PROPS.length?0:-1;propUI();
   const sceneList=(Array.isArray(r.scenes)&&r.scenes.length)?r.scenes:[{n:'Scene 1'}];
+  const poseRefs=new Map();
+  for(const p of (Array.isArray(POSES)?POSES:[]))if(p&&p.n&&p.d&&typeof p.d==='object'&&p.d.j)poseRefs.set(p.n,p.d);
+  const cloneRigData=p=>{try{return JSON.parse(JSON.stringify(p))}catch(_){return p}};
   SC=await Promise.all(sceneList.map(async s0=>{
     const s=(s0&&typeof s0==='object')?s0:{};
-    const lmList=Array.isArray(s.LM)?s.LM:(Array.isArray(s.layers)?s.layers:[{n:'Color'},{n:'Lines'}]);
+    const frameList=Array.isArray(s.frames)?s.frames:[];
+    const rawLM=Array.isArray(s.LM)?s.LM:(Array.isArray(s.layers)?s.layers:null);
+    const firstPoseFrame=frameList.find(f=>f&&typeof f.pose==='string'&&poseRefs.has(f.pose));
+    const hasPoseRefs=!!firstPoseFrame;
+    let lmList=rawLM?rawLM.slice():(hasPoseRefs?[{n:'Rig 1',type:'rig'}]:[{n:'Color'},{n:'Lines'}]);
+    if(hasPoseRefs&&!lmList.some(m=>m&&(m.type==='rig'||m.rig)))lmList.push({n:'Rig '+(lmList.filter(m=>m&&(m.type==='rig'||m.rig)).length+1),type:'rig'});
+    const rigIdx=lmList.findIndex(m=>m&&(m.type==='rig'||m.rig));
+    const fallbackRig=(typeof defRig==='function')?defRig(1):cloneRigData(poseRefs.get(firstPoseFrame.pose));
     const lm=await Promise.all(lmList.map(async (m0,i)=>{
       const m=(m0&&typeof m0==='object')?m0:{};
-      return {n:m.n||(i===0?'Color':'Layer '+(i+1)),v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,lock:!!m.lock,solo:!!m.solo,guide:!!m.guide,maskRole:!!m.maskRole,type:m.type||(m.rig?'rig':'raster'),open:m.open!==false,blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,...(m.symId?{symId:m.symId,symX:+m.symX||0,symY:+m.symY||0,symZ:+m.symZ||1,symA:+m.symA||0,symRate:+m.symRate||1,symOff:+m.symOff||0,symOp:(m.symOp==null?1:+m.symOp),symLoop:m.symLoop||'loop'}:{}),...(m.group!=null?{group:m.group}:{}),...(window.__upgradeLMData?window.__upgradeLMData(m):{})};
+      const isRigLayer=m.type==='rig'||!!m.rig||i===rigIdx;
+      const rigDefault=isRigLayer?(m.rig||cloneRigData(fallbackRig)):null;
+      return {n:m.n||(i===0?'Color':'Layer '+(i+1)),v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,lock:!!m.lock,solo:!!m.solo,guide:!!m.guide,maskRole:!!m.maskRole,type:m.type||(rigDefault?'rig':'raster'),open:m.open!==false,blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:rigDefault,sc:m.sc?await img(m.sc):null,...(m.symId?{symId:m.symId,symX:+m.symX||0,symY:+m.symY||0,symZ:+m.symZ||1,symA:+m.symA||0,symRate:+m.symRate||1,symOff:+m.symOff||0,symOp:(m.symOp==null?1:+m.symOp),symLoop:m.symLoop||'loop'}:{}),...(m.group!=null?{group:m.group}:{}),...(window.__upgradeLMData?window.__upgradeLMData(m):{})};
     }));
-    const frameList=Array.isArray(s.frames)?s.frames:[];
     const safeFrames=frameList.length?frameList:[{h:1,c:[]}];
     const sceneFrames=await Promise.all(safeFrames.map(async f0=>{
       const f=(f0&&typeof f0==='object')?f0:{};
@@ -76,7 +87,9 @@ async function unpack(r){
       const c=await Promise.all(rawC.map(u=>img(typeof u==='string'?u:'')));
       while(c.length<lm.length)c.push(mk());
       if(Array.isArray(f.t))c.forEach((q,i)=>{if(f.t[i])q._t=f.t[i]});
-      return {h:+f.h||1,c,rig:(f.rig&&typeof f.rig==='object'&&!Array.isArray(f.rig))?f.rig:{},v:(f.v&&typeof f.v==='object'&&!Array.isArray(f.v))?f.v:{},...(f.label?{label:String(f.label)}:{}),...(f.comment?{comment:String(f.comment)}:{}),...(f.labelColor?{labelColor:String(f.labelColor)}:{})};
+      const rig=(f.rig&&typeof f.rig==='object'&&!Array.isArray(f.rig))?{...f.rig}:{};
+      if(rigIdx>=0&&typeof f.pose==='string'&&poseRefs.has(f.pose)&&!rig[rigIdx])rig[rigIdx]=cloneRigData(poseRefs.get(f.pose));
+      return {h:+f.h||1,c,rig,v:(f.v&&typeof f.v==='object'&&!Array.isArray(f.v))?f.v:{},...(f.label?{label:String(f.label)}:{}),...(f.comment?{comment:String(f.comment)}:{}),...(f.labelColor?{labelColor:String(f.labelColor)}:{})};
     }));
     const fxList=Array.isArray(s.fx)?s.fx:[];
     const mouthList=Array.isArray(s.mouth)?s.mouth:[];
