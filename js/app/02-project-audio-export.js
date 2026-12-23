@@ -104,8 +104,77 @@ function _synthesizeWalkPose(name,base){
   if(n>=2&&n<=4)return phase(n);
   return _swapRigSides(phase(n-4));
 }
+/* External rig-spec JSON renderer (canvas/joints/render_order schema). */
+function _specPath(c,pts){
+  if(!pts||!pts.length)return;
+  c.beginPath();
+  c.moveTo(pts[0].x,pts[0].y);
+  if(pts.length===2){c.lineTo(pts[1].x,pts[1].y);return}
+  for(let i=0;i<pts.length-1;i++){
+    const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
+    const c1x=p1.x+(p2.x-p0.x)/6,c1y=p1.y+(p2.y-p0.y)/6;
+    const c2x=p2.x-(p3.x-p1.x)/6,c2y=p2.y-(p3.y-p1.y)/6;
+    c.bezierCurveTo(c1x,c1y,c2x,c2y,p2.x,p2.y);
+  }
+}
+function drawRigSpecArt(spec,cw,ch){
+  const art=document.createElement('canvas');art.width=cw;art.height=ch;
+  const c=art.getContext('2d');
+  const st=(spec&&spec.style)||{},J=(spec&&spec.joints)||{},order=Array.isArray(spec&&spec.render_order)?spec.render_order:[];
+  const baseColor=st.color_hex||'#FF5500',bg=((spec&&spec.canvas&&spec.canvas.background_hex)||'#14181D');
+  c.lineCap=st.line_cap||'round';c.lineJoin=st.line_join||'round';
+  for(const part of order){
+    if(!part||typeof part!=='object')continue;
+    const cut=/_cutout$/i.test(part.part||'');
+    const color=part.color||(cut?st.overlap_cutout_color||bg:baseColor);
+    const width=+part.width||+st.torso_stroke_width||48;
+    c.save();
+    c.strokeStyle=color;c.fillStyle=color;c.lineWidth=width;
+    c.lineCap=st.line_cap||'round';c.lineJoin=st.line_join||'round';
+    if(!cut){
+      c.shadowColor=st.glow_color||'rgba(255,85,0,0.55)';
+      c.shadowBlur=(st.glow_blur==null?12:+st.glow_blur);
+    }else{
+      c.shadowColor='transparent';c.shadowBlur=0;
+    }
+    if(part.part==='head'||part.joint){
+      const p=J[part.joint||'head'];if(p){
+        const r=+part.radius||+st.head_radius||100;
+        c.beginPath();c.arc(p.x,p.y,r,0,Math.PI*2);
+        if(st.head_type==='hollow_ring'||st.head_type==='ring'||!st.head_type){
+          c.lineWidth=+part.width||+st.head_stroke_width||width;
+          c.stroke();
+        }else{c.fill()}
+      }
+    }else{
+      const ids=Array.isArray(part.joints)?part.joints:[];
+      const pts=ids.map(k=>J[k]).filter(p=>p&&Number.isFinite(+p.x)&&Number.isFinite(+p.y));
+      if(pts.length>=2){_specPath(c,pts,part.curve_control);c.stroke()}
+    }
+    c.restore();
+  }
+  return art;
+}
+async function unpackRigSpec(r){
+  const cw=Math.max(1,Math.round(+((r.canvas&&r.canvas.width)||960)));
+  const ch=Math.max(1,Math.round(+((r.canvas&&r.canvas.height)||540)));
+  setSize(cw,ch);
+  const bg=(r.canvas&&typeof r.canvas.background_hex==='string')?r.canvas.background_hex:'#ffffff';
+  const art=drawRigSpecArt(r,cw,ch);
+  const layers=[{n:'Stickman',v:1,o:1,blend:'source-over',blur:0,chroma:0,glow:0,glowC:'#7df9ff',type:'raster',open:true}];
+  LM=layers;
+  PROPS=[];PSEL=-1;if(typeof propUI==='function')propUI();
+  frames=[{h:1,c:[art],rig:{},v:{}}];
+  SC=[{n:r.rig_id||'Rig Spec',LM:layers,frames,bg,fps:12,d1:0,d2:0,d3:0,dv:100,mv:40,fv:70,dm:false,mm:false,fm:false,afIn:0,afOut:0,dp:0,mpan:0,fp:0,amix:null,up:null,interp:'smooth',au:'',auD:'',au2:'',au2D:'',au3:'',au3D:'',cam:[],cameraTimeline:[],layerTimeline:{},caps:[],flashes:[],tk:{},fx:[],mouth:[null,null,null,null],ref:null}];
+  si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
+  enter(0);
+  if(window.__upgradeLoad)await window.__upgradeLoad({});
+  if(window.dismissEmptyHint)window.dismissEmptyHint();
+  if(typeof flash==='function')flash('Imported rig spec as static art ('+cw+'×'+ch+')');
+}
 async function unpack(r){
   r=(r&&typeof r==='object'&&!Array.isArray(r))?r:{};
+  if(r.joints&&typeof r.joints==='object'&&Array.isArray(r.render_order)){await unpackRigSpec(r);return}
   setSize(+r.w||960,+r.h||540);
   if(Array.isArray(r.frames)&&r.frames.length)r={si:0,scenes:[Object.assign({},r,{n:'Scene 1',frames:r.frames})]};
   if(Array.isArray(r.poses))POSES=r.poses;
@@ -335,7 +404,7 @@ const useDL=()=>DLP||(DLP=(window.claude&&window.claude.use?window.claude.use('d
 const bu=d=>{const[h,b]=d.split(','),m=h.match(/:(.*?);/)[1],bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:m}))};
 $('psv').onclick=async()=>{if(pre())return;const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}$('info').textContent='Preparing project…';const p=await packAsync();p.v=1;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:fxDuration(c)}))});try{await dl.save({filename:'my-animation.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
 {const b=$('pop');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Replace current project?';setTimeout(()=>{b.dataset.a='';b.textContent='Open project'},3000);return}b.dataset.a='';b.textContent='Open project';$('pif').click()}}
-$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;busy=true;$('info').textContent='Opening project...';try{clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;const r=JSON.parse(await f.text());if(!r||typeof r!=='object'||Array.isArray(r))throw 0;if(!(Array.isArray(r.scenes)&&r.scenes.length)&&!(Array.isArray(r.frames)&&r.frames.length))throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){console.error(x);$('info').textContent='That file is not a Flipbook project';try{sync()}catch(_){}}finally{busy=false}};
+$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;busy=true;$('info').textContent='Opening project...';try{clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;const r=JSON.parse(await f.text());if(!r||typeof r!=='object'||Array.isArray(r))throw 0;const _isRigSpec=!!(r.joints&&typeof r.joints==='object'&&Array.isArray(r.render_order));if(!_isRigSpec&&!(Array.isArray(r.scenes)&&r.scenes.length)&&!(Array.isArray(r.frames)&&r.frames.length))throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){console.error(x);$('info').textContent='That file is not a Flipbook project';try{sync()}catch(_){}}finally{busy=false}};
 let REF=null,CAPS=[],MS=[null,null,null,null],PROPS=[],PSEL=-1,FX=[],TK={}; // Transform Keyframes per layer
 const capEase=t=>1-Math.pow(1-t,3);
 const capPop=t=>{const c=1.70158,c3=c+1,p=t-1;return 1+c3*p*p*p+c*p*p};
