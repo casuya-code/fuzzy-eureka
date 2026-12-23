@@ -77,6 +77,8 @@ function _timeOfFrame(i, fromStart){
 function _absTimeOfFrame(i){ return _timeOfFrame(i,true); }
 /* change scene-script playback speed without jumping the clock mid-play */
 window.__setViralSpeed=function(v){ v=+v>0?+v:1; const now=performance.now(); if(typeof playing!=='undefined'&&playing){ const old=window.__viralPlaySpeed||1; const elapsed=Math.max(0,(now-_playStartPerf)/1000)*old; _playStartSec+=elapsed; _playStartPerf=now; window.__viralPrevT=null; } window.__viralPlaySpeed=v; };
+/* jump to a frame while keeping playback running (scene-script dock buttons) */
+window.__viralJumpTo=function(idx){ idx=Math.max(0,Math.min(frames.length-1,Math.round(+idx||0))); if(typeof playing!=='undefined'&&playing){ const r=_playRange(); if(idx>=r.a&&idx<=r.b){ _playStartSec=_timeOfFrame(idx); _playStartPerf=performance.now(); window.__viralPrevT=null; _playLastFrame=-1; cur.f=idx; if(typeof sync==='function')sync(); return; } if(typeof stop==='function')stop(); } if(typeof cur!=='undefined'){ cur.f=idx; if(typeof sync==='function')sync(); } };
 function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();window.__viralPrevT=null;$('pl').textContent='Play';$('pl').classList.add('on');sync()}
 function _stepRigPropForFrame(fi){
   const f=frames[fi]; if(!f) return;
