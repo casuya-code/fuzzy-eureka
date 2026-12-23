@@ -79,6 +79,51 @@ function drawRig(c,pose,opts={}){
   // legs (curved through knee)
   limb(j.hip,j.lKn,j.lFo);
   limb(j.hip,j.rKn,j.rFo);
+  // feet (rounded shoe shape pointing in the facing direction)
+  const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head.x-j.hip.x)>2)?1:(((j.hip.x-j.head.x)>2)?-1:1));
+  const drawFoot=(ankle)=>{
+    if(!ankle)return;
+    const fl=Math.max(10,Math.min(30,sw*1.5)),fh=Math.max(3,sw*0.55);
+    const soleY=ankle.y+Math.max(2,sw*0.42);
+    c.save();
+    c.strokeStyle=pose.stroke||'#16202b';
+    c.lineCap='round';c.lineJoin='round';
+    c.lineWidth=Math.max(3,sw*0.9);
+    c.beginPath();
+    c.moveTo(ankle.x-facing*fl*0.24,ankle.y+sw*0.10);
+    c.quadraticCurveTo(ankle.x-facing*fl*0.36,soleY,ankle.x-facing*fl*0.06,soleY);
+    c.lineTo(ankle.x+facing*fl*0.72,soleY);
+    c.quadraticCurveTo(ankle.x+facing*fl*0.98,soleY,ankle.x+facing*fl*0.94,soleY-fh*0.38);
+    c.stroke();
+    c.restore();
+  };
+  drawFoot(j.lFo);drawFoot(j.rFo);
+  // hands (palm + four fingers + thumb)
+  const drawHand=(hand,elbow)=>{
+    if(!hand||!elbow)return;
+    const dx=hand.x-elbow.x,dy=hand.y-elbow.y,len=Math.hypot(dx,dy)||1;
+    const ang=Math.atan2(dy,dx),ux=dx/len,uy=dy/len;
+    const hs=Math.max(7,Math.min(20,sw*1.05)),palmR=hs*0.36;
+    const cx=hand.x+ux*hs*0.20,cy=hand.y+uy*hs*0.20;
+    c.save();
+    c.fillStyle=pose.stroke||'#16202b';
+    c.strokeStyle=pose.stroke||'#16202b';
+    c.lineCap='round';c.lineJoin='round';
+    c.beginPath();c.ellipse(cx,cy,palmR*1.12,palmR,ang,0,Math.PI*2);c.fill();
+    c.lineWidth=Math.max(1.5,sw*0.30);
+    const flens=[0.72,0.95,0.90,0.72];
+    for(let i=0;i<4;i++){
+      const off=(i-1.5)*0.19,fa=ang+off;
+      const fx=cx+Math.cos(fa)*palmR*0.85,fy=cy+Math.sin(fa)*palmR*0.85;
+      const tx=fx+Math.cos(fa+off*0.15)*hs*flens[i],ty=fy+Math.sin(fa+off*0.15)*hs*flens[i];
+      c.beginPath();c.moveTo(fx,fy);c.lineTo(tx,ty);c.stroke();
+    }
+    c.lineWidth=Math.max(1.5,sw*0.32);
+    const ta=ang-0.95,bx=cx+Math.cos(ang)*palmR*0.35,by=cy+Math.sin(ang)*palmR*0.35;
+    c.beginPath();c.moveTo(bx,by);c.lineTo(bx+Math.cos(ta)*hs*0.62,by+Math.sin(ta)*hs*0.62);c.stroke();
+    c.restore();
+  };
+  drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);
   // head
   const hr=12*sc;
   c.beginPath();c.arc(j.head.x,j.head.y,hr,0,Math.PI*2);
