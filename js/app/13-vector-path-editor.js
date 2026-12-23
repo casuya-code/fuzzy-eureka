@@ -121,7 +121,7 @@ function pathDown(p){
       const vx=b[0]-a[0],vy=b[1]-a[1],l2=vx*vx+vy*vy||1;
       const t=Math.max(0,Math.min(1,((p.x-a[0])*vx+(p.y-a[1])*vy)/l2));
       if(Math.hypot(a[0]+vx*t-p.x,a[1]+vy*t-p.y)<8){
-        vecPush();nodes.splice(i+1,0,[p.x,p.y,p.p||.6,0,0,0,0,'smooth']);PATH.sel=s;PATH.node=i+1;render();return true;
+        vecPush();nodes.splice(i+1,0,[p.x,p.y,p.p||.6,0,0,0,0,'smooth']);if(Array.isArray(s.widths)&&s.widths.length===nodes.length-1){const w0=+s.widths[i]||1,w1=+s.widths[(i+1)%(nodes.length-1)]||1;s.widths.splice(i+1,0,Math.round(((w0+w1)/2)*100)/100);}PATH.sel=s;PATH.node=i+1;render();return true;
       }
     }
   }
@@ -268,10 +268,12 @@ $('pathAddNode').onclick=()=>pathEdit(s=>{
     const a=ns[i],b=ns[(i+1)%ns.length];if(i===ns.length-1&&!s.closed)break;
     const d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d<bd){bd=d;best=i}
   }
-  const a=ns[best],b=ns[(best+1)%ns.length];ns.splice(best+1,0,[(a[0]+b[0])/2,(a[1]+b[1])/2,.6,0,0,0,0,'smooth']);PATH.node=best+1;
+  const a=ns[best],b=ns[(best+1)%ns.length];ns.splice(best+1,0,[(a[0]+b[0])/2,(a[1]+b[1])/2,.6,0,0,0,0,'smooth']);
+  if(Array.isArray(s.widths)&&s.widths.length===ns.length-1){const w0=+s.widths[best]||1,w1=+s.widths[(best+1)%(ns.length-1)]||1;s.widths.splice(best+1,0,Math.round(((w0+w1)/2)*100)/100);}
+  PATH.node=best+1;
 },'Node added');
 $('pathDelNode').onclick=()=>pathEdit(s=>{
-  const ns=s.p||[];if(PATH.node<0||ns.length<3)return;ns.splice(PATH.node,1);PATH.node=-1;
+  const ns=s.p||[];if(PATH.node<0||ns.length<3)return;const idx=PATH.node;ns.splice(idx,1);if(Array.isArray(s.widths)&&s.widths.length===ns.length+1)s.widths.splice(idx,1);PATH.node=-1;
 },'Node deleted');
 $('pathDelStroke').onclick=()=>{
   const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
@@ -280,7 +282,7 @@ $('pathDelStroke').onclick=()=>{
 $('pathSimplify') && ($('pathSimplify').onclick=()=>pathEdit(s=>{
   const ns=s.p||[]; if(ns.length<3) return;
   const tol=2.0;
-  const out=[ns[0]];
+  const out=[ns[0]], kept=[0];
   for(let i=1;i<ns.length-1;i++){
     const a=out[out.length-1], b=ns[i], c=ns[i+1];
     const abx=b[0]-a[0], aby=b[1]-a[1];
@@ -291,10 +293,14 @@ $('pathSimplify') && ($('pathSimplify').onclick=()=>pathEdit(s=>{
     const nearStraight = cross < 1.5 && distAB < 60;
     const tiny = distAB < tol;
     if(tiny || nearStraight) continue;
-    out.push(b);
+    out.push(b); kept.push(i);
   }
-  out.push(ns[ns.length-1]);
-  if(out.length>=2 && out.length<=ns.length) s.p=out;
+  out.push(ns[ns.length-1]); kept.push(ns.length-1);
+  if(out.length>=2 && out.length<=ns.length){
+    s.p=out;
+    if(Array.isArray(s.widths) && s.widths.length===ns.length) s.widths=kept.map(i=>s.widths[i]);
+    if(Array.isArray(s.widthProfile) && s.widthProfile.length===ns.length) s.widthProfile=kept.map(i=>s.widthProfile[i]);
+  }
   PATH.node=-1;
 },'Path simplified'));
 $('pathReverse') && ($('pathReverse').onclick=()=>pathEdit(s=>{
@@ -315,8 +321,9 @@ $('pathReverse') && ($('pathReverse').onclick=()=>pathEdit(s=>{
     }
     return c;
   });
+  if(Array.isArray(s.widths) && s.widths.length===ns.length) s.widths = s.widths.slice().reverse();
   if(Array.isArray(s.widthProfile) && s.widthProfile.length===ns.length) s.widthProfile = s.widthProfile.slice().reverse();
-  if(Array.isArray(s.hints)) s.hints = s.hints.map(pair=>Array.isArray(pair)?[pair[1],pair[0]]:pair);
+  if(Array.isArray(s.hints)) s.hints = s.hints.map(pair=>Array.isArray(pair)?[Math.max(0,Math.min(ns.length-1,ns.length-1-Math.floor(+pair[0]||0))),pair[1]]:pair);
   PATH.node = (PATH.node>=0 && PATH.node<ns.length) ? (ns.length-1-PATH.node) : -1;
 },'Path reversed'));
 $('pathDup') && ($('pathDup').onclick=()=>{

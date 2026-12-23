@@ -75,7 +75,8 @@ function symbolEditSelected(){const s=UP.syms.find(q=>q.sel)||UP.syms.find(q=>q.
 function nestedKey(){
   const s=nestedSelected();if(!s)return flash('Add a nested cycle first');
   s.keys=s.keys||[];const f=Math.max(0,Math.min(Math.max(0,s.dur-1),+($('nestFrame').value)||0));
-  const k={f,x:+$('symX').value||W/2,y:+$('symY').value||H/2,z:Math.max(.05,+$('symZ').value/100||1),a:+$('symAng').value||0,op:Math.max(0,Math.min(1,(+$('symOpacity').value||100)/100))};
+  const _sv=(id,def)=>{const el=$(id);const raw=el?+el.value:NaN;return Number.isFinite(raw)?raw:def};
+  const k={f,x:_sv('symX',W/2),y:_sv('symY',H/2),z:Math.max(.05,_sv('symZ',100)/100),a:_sv('symAng',0),op:Math.max(0,Math.min(1,_sv('symOpacity',100)/100))};
   const at=s.keys.findIndex(q=>q.f===f);if(at>=0)s.keys[at]=k;else s.keys.push(k);
   s.keys.sort((a,b)=>a.f-b.f);s.at=f;s.paused=true;save();sync();flash('Nested key set at '+f);
 }
@@ -91,7 +92,7 @@ function nestedSync(){
   const s=nestedSelected() || symbolEditSelected(); if(!s)return;
   const set=(id,v)=>{const q=$(id);if(q&&String(q.value)!==String(v))q.value=v};
   set('nestFrame',s.at||0);set('nestLen',s.dur||s.frames.length||1);set('symRate',s.rate||1);set('symOff',s.off||0);
-  const v=s.nested ? nestedValue(s,s.at||0) : {x:s.x||W/2,y:s.y||H/2,z:s.z||1,a:s.a||0,op:(s.op==null?1:s.op)};
+  const v=s.nested ? nestedValue(s,s.at||0) : {x:s.x==null?W/2:s.x,y:s.y==null?H/2:s.y,z:s.z==null?1:s.z,a:s.a||0,op:(s.op==null?1:s.op)};
   set('symX',Math.round(v.x));set('symY',Math.round(v.y));set('symZ',Math.round(v.z*100));set('symAng',Math.round(v.a));set('symOpacity',Math.round(v.op*100));
 }
 

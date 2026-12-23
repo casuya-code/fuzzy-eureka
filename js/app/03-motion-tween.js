@@ -96,7 +96,7 @@ function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||
   const amix=AM.normAmix(cs&&cs.amix);
   const readVol=(k)=>scene
     ? Math.max(0,+((k==='d'?(scene.dv==null?100:scene.dv):k==='m'?(scene.mv==null?40:scene.mv):(scene.fv==null?70:scene.fv)))/100)
-    : (k==='d' ? ((Number.isFinite(+$('dv').value)?+$('dv').value:100)/100) : k==='m' ? ((+$('mv').value||40)/100) : ((+$('fv').value||70)/100));
+    : (k==='d' ? ((Number.isFinite(+$('dv').value)?+$('dv').value:100)/100) : k==='m' ? ((Number.isFinite(+$('mv').value)?+$('mv').value:40)/100) : ((Number.isFinite(+$('fv').value)?+$('fv').value:70)/100));
   const readMuted=(k)=>scene
     ? (k==='d'?!!scene.dm:k==='m'?!!scene.mm:!!scene.fm)
     : (k==='d'?!!($('dm')&&$('dm').checked):k==='m'?!!($('mm')&&$('mm').checked):!!($('fm')&&$('fm').checked));
@@ -236,12 +236,12 @@ function setAud3(u){if(u)aud3.src=u;else{aud3.removeAttribute('src');aud3.load()
 $('ab3').onclick=()=>$('au3').click();
 $('au3').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(aud3.src&&aud3.src.startsWith('blob:'))URL.revokeObjectURL(aud3.src);const sc=SC[si];aud3.src=URL.createObjectURL(f);sc.au3=aud3.src;sc.au3D=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});await acx();$('info').textContent='Effects loaded: '+f.name;save();drawWave();};
 $('fv').oninput=()=>{const v=$('fv').value/100; const muted=!!($('fm')&&$('fm').checked); if(G3)G3.gain.value=muted?0:v;else aud3.volume=muted?0:v; if(SC&&SC[si]){SC[si].fv=+$('fv').value; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();};
-$('fm') && ($('fm').onchange=()=>{const v=(+$('fv').value||70)/100; const muted=!!$('fm').checked; if(G3)G3.gain.value=muted?0:v; else aud3.volume=muted?0:v; if(muted){ try{aud3.pause();}catch(e){} } if(SC&&SC[si]){SC[si].fm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
-$('fp') && ($('fp').oninput=()=>{ const v=(+$('fp').value||0)/100; if(window.P3) window.P3.pan.value=v; if(SC&&SC[si]){SC[si].fp=+$('fp').value||0; save();} });
+$('fm') && ($('fm').onchange=()=>{const raw=+$('fv').value;const v=(Number.isFinite(raw)?raw:70)/100; const muted=!!$('fm').checked; if(G3)G3.gain.value=muted?0:v; else aud3.volume=muted?0:v; if(muted){ try{aud3.pause();}catch(e){} } if(SC&&SC[si]){SC[si].fm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
+$('fxpan') && ($('fxpan').oninput=()=>{ const v=(+$('fxpan').value||0)/100; if(window.P3) window.P3.pan.value=v; if(SC&&SC[si]){SC[si].fp=+$('fxpan').value||0; save();} });
 $('ab2').onclick=()=>$('au2').click();
 $('au2').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(aud2.src&&aud2.src.startsWith('blob:'))URL.revokeObjectURL(aud2.src);const sc=SC[si];aud2.src=URL.createObjectURL(f);sc.au2=aud2.src;sc.au2D=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});await acx();$('info').textContent='Music loaded: '+f.name;save();drawWave();};
 $('mv').oninput=()=>{const v=$('mv').value/100; const muted=!!($('mm')&&$('mm').checked); if(G2)G2.gain.value=muted?0:v;else aud2.volume=muted?0:v; if(SC&&SC[si]){SC[si].mv=+$('mv').value; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();};
-$('mm') && ($('mm').onchange=()=>{const v=(+$('mv').value||40)/100; const muted=!!$('mm').checked; if(G2)G2.gain.value=muted?0:v; else aud2.volume=muted?0:v; if(muted){ try{aud2.pause();}catch(e){} } if(SC&&SC[si]){SC[si].mm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
+$('mm') && ($('mm').onchange=()=>{const raw=+$('mv').value;const v=(Number.isFinite(raw)?raw:40)/100; const muted=!!$('mm').checked; if(G2)G2.gain.value=muted?0:v; else aud2.volume=muted?0:v; if(muted){ try{aud2.pause();}catch(e){} } if(SC&&SC[si]){SC[si].mm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
 $('mpan') && ($('mpan').oninput=()=>{ const v=(+$('mpan').value||0)/100; if(window.P2) window.P2.pan.value=v; if(SC&&SC[si]){SC[si].mpan=+$('mpan').value||0; save();} });
 const _te=$('te'), _teW=$('teCubicWrap'); if(_te && _te.dataset.bound!=='1'){ _te.dataset.bound='1'; const _sync=()=>{ if(_teW) _teW.style.display = (_te.value==='3')?'inline-flex':'none'; }; _te.addEventListener('change',_sync); _sync(); }
 $('tg').onclick=()=>{if(pre())return;if(LM[cur.l].s){$('info').textContent='Turn off Hold (H) on this layer to tween it';return}
