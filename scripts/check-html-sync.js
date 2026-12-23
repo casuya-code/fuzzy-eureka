@@ -20,4 +20,17 @@ if (hash(left) !== hash(right)) {
   process.exit(1);
 }
 
+const html = fs.readFileSync(left, 'utf8');
+const seen = new Map();
+const dups = [];
+for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
+  const count = (seen.get(m[1]) || 0) + 1;
+  seen.set(m[1], count);
+  if (count === 2) dups.push(m[1]);
+}
+if (dups.length) {
+  console.error('Duplicate HTML ids found: ' + dups.join(', '));
+  process.exit(1);
+}
+
 console.log('HTML entry files are synchronized.');

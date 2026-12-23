@@ -123,19 +123,33 @@ const _camDraw=camDraw;
 camDraw=function(t,fr,bgc,cam,caps,i,flashes){_camDraw(t,fr,bgc,cam,caps,i,flashes);applyBloom(t)};
 
 /* 2.1 dual 12/24 pose track mode */
+function poseStepLabel(){
+  const el=$('trackMode');
+  if(!el)return;
+  if(GF.poseStep)el.textContent='Track: pose 12fps / render 24fps';
+  else el.textContent='Track: '+((+($('fps')&&$('fps').value))||12)+'fps';
+}
 function poseStepToggle(){
   GF.poseStep=!GF.poseStep;
-  const el=$('trackMode');
+  const fpsEl=$('fps');
   if(GF.poseStep){
-    $('fps').value=24;UP.on2=false;buildTL();
-    if(el)el.textContent='Track: pose 12fps / render 24fps';
+    GF._posePrev={fps:fpsEl?fpsEl.value:12,on2:!!UP.on2};
+    if(fpsEl)fpsEl.value=24;
+    UP.on2=false;
+    buildTL();
     flash('Pose step on: 24fps render, pose keys on 2s');
   } else {
-    if(el)el.textContent='Track: 24fps';
-    flash('Pose step mode off');
+    const prev=GF._posePrev||{};
+    if(fpsEl&&prev.fps!=null)fpsEl.value=prev.fps;
+    UP.on2=!!prev.on2;
+    GF._posePrev=null;
+    buildTL();
+    flash('Pose step mode off: restored '+(+($('fps')&&$('fps').value)||12)+'fps'+(UP.on2?' + global on-twos':''));
   }
+  poseStepLabel();
   sync();
 }
+if($('fps'))$('fps').addEventListener('change',poseStepLabel);
 const _commitRigPose=commitRigPose;
 commitRigPose=function(p){
   if(GF.poseStep&&isRig(cur.l)&&frames[cur.f]){
