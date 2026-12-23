@@ -117,43 +117,187 @@ function _specPath(c,pts){
     c.bezierCurveTo(c1x,c1y,c2x,c2y,p2.x,p2.y);
   }
 }
-function drawRigSpecArt(spec,cw,ch){
+function _hexToRgb(h){h=String(h||'').replace('#','');if(h.length===3)h=h.split('').map(x=>x+x).join('');const n=parseInt(h,16);if(!Number.isFinite(n))return [255,85,0];return [(n>>16)&255,(n>>8)&255,n&255]}
+function _rigSpecParts(spec){
+  const raw=Array.isArray(spec&&spec.render_order)?spec.render_order:[];
+  return raw.map(p=>typeof p==='string'?{part:p}:p).filter(p=>p&&typeof p==='object');
+}
+function _rigSpecFlat(spec){return !!(spec&&spec.canvas&&(spec.canvas.flat===true||spec.canvas.atmosphere===false))}
+function _rigSpecBgCanvas(spec,cw,ch){
   const art=document.createElement('canvas');art.width=cw;art.height=ch;
   const c=art.getContext('2d');
-  const st=(spec&&spec.style)||{},J=(spec&&spec.joints)||{},order=Array.isArray(spec&&spec.render_order)?spec.render_order:[];
+  const bg=((spec&&spec.canvas&&spec.canvas.background_hex)||'#14181D');
+  c.fillStyle=bg;c.fillRect(0,0,cw,ch);
+  if(_rigSpecFlat(spec))return art;
+  // Soft studio backdrop. Keeps the JSON background as the base color.
+  const vg=c.createLinearGradient(0,0,0,ch);
+  vg.addColorStop(0,'rgba(0,0,0,0.24)');vg.addColorStop(0.42,'rgba(0,0,0,0)');vg.addColorStop(0.68,'rgba(255,255,255,0.018)');vg.addColorStop(1,'rgba(185,210,235,0.055)');
+  c.fillStyle=vg;c.fillRect(0,0,cw,ch);
+  const sp=c.createRadialGradient(cw*0.5,ch*0.43,0,cw*0.5,ch*0.43,Math.max(cw,ch)*0.66);
+  sp.addColorStop(0,'rgba(125,165,195,0.13)');sp.addColorStop(0.55,'rgba(125,165,195,0.035)');sp.addColorStop(1,'rgba(0,0,0,0.30)');
+  c.fillStyle=sp;c.fillRect(0,0,cw,ch);
+  return art;
+}
+/* Contact shadow + warm floor reflection. Works in canvas coords (static art) or local sprite coords (animation). */
+function _rigSpecFloor(c,spec,J,cw,ch){
+  if(_rigSpecFlat(spec))return;
+  const st=(spec&&spec.style)||{};
+  const footPts=['foot_l','foot_r','ankle_l','ankle_r'].map(k=>J[k]).filter(p=>p&&Number.isFinite(+p.x)&&Number.isFinite(+p.y));
+  const floorY=footPts.length?Math.max(...footPts.map(p=>+p.y)):ch*0.86;
+  const footCx=footPts.length?footPts.reduce((s,p)=>s+(+p.x),0)/footPts.length:cw*0.5;
+  const rgb=_hexToRgb(st.color_hex||'#FF5500');
+  const rad=Math.max(cw*0.30,60),ref=Math.max(cw*0.42,84);
+  c.save();
+  // contact shadow under the feet
+  c.translate(footCx,floorY+Math.max(2,cw*0.007));c.scale(1,0.16);
+  let g=c.createRadialGradient(0,0,0,0,0,rad);
+  g.addColorStop(0,'rgba(0,0,0,0.55)');g.addColorStop(0.55,'rgba(0,0,0,0.22)');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=g;c.beginPath();c.arc(0,0,rad,0,Math.PI*2);c.fill();
+  c.restore();
+  // soft warm floor reflection
+  c.save();
+  c.globalCompositeOperation='lighter';
+  c.translate(footCx,floorY+Math.max(ch*0.055,10));c.scale(1,0.22);
+  g=c.createRadialGradient(0,0,0,0,0,ref);
+  g.addColorStop(0,`rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.20)`);g.addColorStop(0.45,`rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.08)`);g.addColorStop(1,`rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+  c.fillStyle=g;c.beginPath();c.arc(0,0,ref,0,Math.PI*2);c.fill();
+  c.restore();
+}
+function _rigSpecFigure(c,spec,J){
+  const st=(spec&&spec.style)||{},order=_rigSpecParts(spec);
   const baseColor=st.color_hex||'#FF5500',bg=((spec&&spec.canvas&&spec.canvas.background_hex)||'#14181D');
   c.lineCap=st.line_cap||'round';c.lineJoin=st.line_join||'round';
   for(const part of order){
-    if(!part||typeof part!=='object')continue;
-    const cut=/_cutout$/i.test(part.part||'');
-    const color=part.color||(cut?st.overlap_cutout_color||bg:baseColor);
-    const width=+part.width||+st.torso_stroke_width||48;
+    const pname=String(part.part||'');
+    const cut=/_cutout$/i.test(pname);
+    const isHead=pname==='head'||part.joint==='head'||(!!part.joint&&!Array.isArray(part.joints));
+    const isTorso=/torso|spine/i.test(pname);
+    const width=+part.width||(cut?+st.overlap_cutout_width:(isHead?+st.head_stroke_width:(isTorso?+st.torso_stroke_width:+st.limb_stroke_width)))||(+st.torso_stroke_width||48);
+    const color=part.color||(cut?(st.overlap_cutout_color||bg):baseColor);
     c.save();
     c.strokeStyle=color;c.fillStyle=color;c.lineWidth=width;
-    c.lineCap=st.line_cap||'round';c.lineJoin=st.line_join||'round';
+    c.lineCap=part.line_cap||st.line_cap||'round';c.lineJoin=part.line_join||st.line_join||'round';
+    if(typeof part.opacity==='number')c.globalAlpha=Math.max(0,Math.min(1,part.opacity));
     if(!cut){
       c.shadowColor=st.glow_color||'rgba(255,85,0,0.55)';
       c.shadowBlur=(st.glow_blur==null?12:+st.glow_blur);
     }else{
       c.shadowColor='transparent';c.shadowBlur=0;
     }
-    if(part.part==='head'||part.joint){
-      const p=J[part.joint||'head'];if(p){
+    if(isHead){
+      const p=J[part.joint||'head'];if(p&&Number.isFinite(+p.x)&&Number.isFinite(+p.y)){
         const r=+part.radius||+st.head_radius||100;
-        c.beginPath();c.arc(p.x,p.y,r,0,Math.PI*2);
+        c.beginPath();c.arc(+p.x,+p.y,r,0,Math.PI*2);
         if(st.head_type==='hollow_ring'||st.head_type==='ring'||!st.head_type){
           c.lineWidth=+part.width||+st.head_stroke_width||width;
           c.stroke();
         }else{c.fill()}
       }
     }else{
-      const ids=Array.isArray(part.joints)?part.joints:[];
+      // render_order string entries (e.g. "leg_r", "arm_l_cutout") imply the joint chain from their name
+      const base=pname.replace(/_cutout$/i,'').toLowerCase();
+      const implied={leg_r:['hip_r','knee_r','ankle_r','foot_r'],leg_l:['hip_l','knee_l','ankle_l','foot_l'],arm_r:['shoulder_r','elbow_r','hand_r'],arm_l:['shoulder_l','elbow_l','hand_l'],torso:['hip','chest','neck'],spine:['hip','chest','neck']}[base];
+      const ids=Array.isArray(part.joints)?part.joints:(implied||[]);
       const pts=ids.map(k=>J[k]).filter(p=>p&&Number.isFinite(+p.x)&&Number.isFinite(+p.y));
-      if(pts.length>=2){_specPath(c,pts,part.curve_control);c.stroke()}
+      if(pts.length>=2){_specPath(c,pts);c.stroke()}
     }
     c.restore();
   }
+}
+function drawRigSpecArt(spec,cw,ch){
+  const art=_rigSpecBgCanvas(spec,cw,ch),c=art.getContext('2d');
+  const J=(spec&&spec.joints)||{};
+  _rigSpecFloor(c,spec,J,cw,ch);
+  _rigSpecFigure(c,spec,J);
   return art;
+}
+/* ---- Animated walk keyframe spec (local_walk_cycle_keyframes_24f + walk_mechanics + playback_formula) ---- */
+function _rigSpecKeyJoints(k){
+  const out={};
+  for(const key in k){const v=k[key];if(v&&typeof v==='object'&&Number.isFinite(+v.x)&&Number.isFinite(+v.y))out[key]={x:+v.x,y:+v.y}}
+  return out;
+}
+function _rigSpecAnimJoints(anim,phase){
+  const keys=anim.keys,cyc=anim.cycle;
+  if(!keys.length)return {};
+  let k0=keys[keys.length-1],k1=keys[0];
+  for(let i=0;i<keys.length;i++){if(keys[i].off<=phase){k0=keys[i];k1=keys[(i+1)%keys.length]}}
+  let span=k1.off-k0.off;
+  let u=phase-k0.off;
+  if(span<=0){span+=cyc;if(u<0)u+=cyc}else if(span<0)span+=cyc;
+  u=span>0?Math.max(0,Math.min(1,u/span)):0;
+  // cubic ease-in-out (matches walk_mechanics.interpolation default)
+  const e=(anim.ease==='linear')?u:(anim.ease==='smooth'?u*u*(3-2*u):(u<0.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2));
+  const out={};
+  for(const name in k0.J){
+    const a=k0.J[name],b=k1.J&&k1.J[name];
+    out[name]=b?{x:a.x+(b.x-a.x)*e,y:a.y+(b.y-a.y)*e}:{x:a.x,y:a.y};
+  }
+  if(k1.J)for(const name in k1.J)if(!out[name])out[name]={x:k1.J[name].x,y:k1.J[name].y};
+  return out;
+}
+function _rigSpecAnimPrepare(spec){
+  const cw=Math.max(1,Math.round(+((spec.canvas&&spec.canvas.width)||1280)));
+  const ch=Math.max(1,Math.round(+((spec.canvas&&spec.canvas.height)||720)));
+  const mech=(spec.walk_mechanics&&typeof spec.walk_mechanics==='object')?spec.walk_mechanics:{};
+  const raw=Array.isArray(spec.local_walk_cycle_keyframes_24f)?spec.local_walk_cycle_keyframes_24f:[];
+  const keys=raw.filter(k=>k&&typeof k==='object').map(k=>({off:+k.frame_offset||0,J:_rigSpecKeyJoints(k)})).sort((a,b)=>a.off-b.off);
+  let cycle=Math.max(1,Math.round(+mech.walk_cycle_frames||(keys.length===8?24:keys.length)||24));
+  if(keys.length)cycle=Math.max(cycle,Math.round(Math.max(...keys.map(k=>k.off)))+1);
+  const fps=Math.max(1,+spec.fps||24);
+  const total=Math.max(1,Math.round(+spec.total_frames||(+spec.duration_seconds?+spec.duration_seconds*fps:cycle)));
+  // playback_formula overrides if present (e.g. "100 + (frame * 4.5)")
+  let startX=Number.isFinite(+mech.start_x)?+mech.start_x:100;
+  let speed=Number.isFinite(+mech.horizontal_speed_px_per_frame)?+mech.horizontal_speed_px_per_frame:((+mech.step_distance_px||54)/Math.max(1,cycle/2));
+  let groundY=Number.isFinite(+(spec.canvas&&spec.canvas.ground_y))?+spec.canvas.ground_y:ch*0.86;
+  const fx=(spec.playback_formula&&typeof spec.playback_formula.world_x_at_frame==='string')?spec.playback_formula.world_x_at_frame:'';
+  const mx=fx.match(/^\s*([+-]?[\d.]+)\s*\+\s*\(?\s*frame\s*\*\s*([+-]?[\d.]+)/i);
+  if(mx){startX=+mx[1];speed=+mx[2]}
+  const fy=(spec.playback_formula&&typeof spec.playback_formula.world_y_at_frame==='string')?spec.playback_formula.world_y_at_frame:'';
+  const my=fy.match(/^\s*([+-]?[\d.]+)\s*\+\s*\(?\s*local_joint\.y/i);
+  if(my)groundY=+my[1];
+  // character bounds across all keyframes
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const k of keys)for(const n in k.J){const p=k.J[n];if(p.x<minX)minX=p.x;if(p.x>maxX)maxX=p.x;if(p.y<minY)minY=p.y;if(p.y>maxY)maxY=p.y}
+  if(!Number.isFinite(minX)){minX=-80;maxX=80;minY=-300;maxY=0}
+  const st=spec.style||{};
+  const headR=(+st.head_radius||44)+(+st.head_stroke_width||15);
+  if(keys.length)for(const k of keys)if(k.J.head){minX=Math.min(minX,k.J.head.x-headR);maxX=Math.max(maxX,k.J.head.x+headR);minY=Math.min(minY,k.J.head.y-headR);maxY=Math.max(maxY,k.J.head.y+headR)}
+  const pad=Math.max(28,(+st.limb_stroke_width||19)*1.5+(+st.glow_blur||10)*2);
+  const refH=Math.max(80,maxY-minY);
+  const L=minX-pad,T=minY-pad,R=maxX+pad,B=Math.max(maxY,0)+refH*0.55+pad;
+  const anim={spec,cw,ch,keys,cycle,fps,total,startX,groundY,speed,ease:/linear/i.test(mech.interpolation||'')?'linear':(/smooth/i.test(mech.interpolation||'')?'smooth':'cubic'),
+    bounds:{L,T,W:Math.ceil(R-L),H:Math.ceil(B-T),ox:Math.ceil(-L),oy:Math.ceil(-T)},refH,backdrop:null,sprites:{}};
+  return anim;
+}
+function _rigSpecAnimSprite(anim,phase){
+  const b=anim.bounds;
+  const sp=document.createElement('canvas');sp.width=b.W;sp.height=b.H;
+  const c=sp.getContext('2d');
+  const J=_rigSpecAnimJoints(anim,phase);
+  c.save();c.translate(b.ox,b.oy);
+  // floor effects scale with the character size (not the whole stage width)
+  _rigSpecFloor(c,anim.spec,J,anim.refH*0.86,anim.refH*0.86);
+  _rigSpecFigure(c,anim.spec,J);
+  c.restore();
+  return sp;
+}
+function _rigSpecAnimDraw(target,anim,tf){
+  const f=(typeof tf==='number'&&isFinite(tf))?Math.max(0,tf):0;
+  if(!anim.backdrop)anim.backdrop=_rigSpecBgCanvas(anim.spec,anim.cw,anim.ch);
+  target.drawImage(anim.backdrop,0,0);
+  const b=anim.bounds;
+  const wx=anim.startX+f*anim.speed;
+  // moving contact shadow/reflection stays clipped to the stage floor area, the character itself is never clipped
+  const phase=((f%anim.cycle)+anim.cycle)%anim.cycle;
+  const idx=Math.round(phase)%anim.cycle;
+  const key=idx;
+  if(!anim.sprites[key]){
+    // free far-away cached sprites when playback cycles through (keeps memory bounded)
+    if(Object.keys(anim.sprites).length>anim.cycle+2)anim.sprites={};
+    anim.sprites[key]=_rigSpecAnimSprite(anim,idx);
+  }
+  target.drawImage(anim.sprites[key],wx+b.L,anim.groundY+b.T);
 }
 async function unpackRigSpec(r){
   const cw=Math.max(1,Math.round(+((r.canvas&&r.canvas.width)||960)));
@@ -172,9 +316,28 @@ async function unpackRigSpec(r){
   if(window.dismissEmptyHint)window.dismissEmptyHint();
   if(typeof flash==='function')flash('Imported rig spec as static art ('+cw+'×'+ch+')');
 }
+async function unpackRigSpecAnim(r){
+  const anim=_rigSpecAnimPrepare(r);
+  const cw=anim.cw,ch=anim.ch;
+  setSize(cw,ch);
+  const bg=(r.canvas&&typeof r.canvas.background_hex==='string')?r.canvas.background_hex:'#14181D';
+  const layers=[{n:'Stickman',v:1,o:1,blend:'source-over',blur:0,chroma:0,glow:0,glowC:'#7df9ff',type:'raster',open:true}];
+  // non-enumerable: procedural animation data stays out of project JSON; compose() draws each frame on demand
+  Object.defineProperty(layers[0],'_specAnim',{value:anim,enumerable:false,writable:true,configurable:true});
+  LM=layers;
+  PROPS=[];PSEL=-1;if(typeof propUI==='function')propUI();
+  frames=Array.from({length:anim.total},()=>({h:1,c:[],rig:{},v:{}}));
+  SC=[{n:r.animation_id||r.rig_id||'Rig Spec Anim',LM:layers,frames,bg,fps:anim.fps,d1:0,d2:0,d3:0,dv:100,mv:40,fv:70,dm:false,mm:false,fm:false,afIn:0,afOut:0,dp:0,mpan:0,fp:0,amix:null,up:null,interp:'smooth',au:'',auD:'',au2:'',au2D:'',au3:'',au3D:'',cam:[],cameraTimeline:[],layerTimeline:{},caps:[],flashes:[],tk:{},fx:[],mouth:[null,null,null,null],ref:null}];
+  si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
+  enter(0);
+  if(window.__upgradeLoad)await window.__upgradeLoad({});
+  if(window.dismissEmptyHint)window.dismissEmptyHint();
+  if(typeof flash==='function')flash('Imported animated rig ('+anim.total+' frames @ '+anim.fps+'fps, '+cw+'×'+ch+')');
+}
 async function unpack(r){
   r=(r&&typeof r==='object'&&!Array.isArray(r))?r:{};
   if(r.joints&&typeof r.joints==='object'&&Array.isArray(r.render_order)){await unpackRigSpec(r);return}
+  if(Array.isArray(r.local_walk_cycle_keyframes_24f)&&r.local_walk_cycle_keyframes_24f.length){await unpackRigSpecAnim(r);return}
   setSize(+r.w||960,+r.h||540);
   if(Array.isArray(r.frames)&&r.frames.length)r={si:0,scenes:[Object.assign({},r,{n:'Scene 1',frames:r.frames})]};
   if(Array.isArray(r.poses))POSES=r.poses;
@@ -404,7 +567,7 @@ const useDL=()=>DLP||(DLP=(window.claude&&window.claude.use?window.claude.use('d
 const bu=d=>{const[h,b]=d.split(','),m=h.match(/:(.*?);/)[1],bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:m}))};
 $('psv').onclick=async()=>{if(pre())return;const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}$('info').textContent='Preparing project…';const p=await packAsync();p.v=1;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:fxDuration(c)}))});try{await dl.save({filename:'my-animation.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
 {const b=$('pop');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Replace current project?';setTimeout(()=>{b.dataset.a='';b.textContent='Open project'},3000);return}b.dataset.a='';b.textContent='Open project';$('pif').click()}}
-$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;busy=true;$('info').textContent='Opening project...';try{clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;const r=JSON.parse(await f.text());if(!r||typeof r!=='object'||Array.isArray(r))throw 0;const _isRigSpec=!!(r.joints&&typeof r.joints==='object'&&Array.isArray(r.render_order));if(!_isRigSpec&&!(Array.isArray(r.scenes)&&r.scenes.length)&&!(Array.isArray(r.frames)&&r.frames.length))throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){console.error(x);$('info').textContent='That file is not a Flipbook project';try{sync()}catch(_){}}finally{busy=false}};
+$('pif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||pre())return;busy=true;$('info').textContent='Opening project...';try{clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;const r=JSON.parse(await f.text());if(!r||typeof r!=='object'||Array.isArray(r))throw 0;const _isRigSpec=!!(r.joints&&typeof r.joints==='object'&&Array.isArray(r.render_order));const _isRigAnim=Array.isArray(r.local_walk_cycle_keyframes_24f)&&r.local_walk_cycle_keyframes_24f.length>0;if(!_isRigSpec&&!_isRigAnim&&!(Array.isArray(r.scenes)&&r.scenes.length)&&!(Array.isArray(r.frames)&&r.frames.length))throw 0;await unpack(r);sync();$('info').textContent='Project opened';scheduleWave()}catch(x){console.error(x);$('info').textContent='That file is not a Flipbook project';try{sync()}catch(_){}}finally{busy=false}};
 let REF=null,CAPS=[],MS=[null,null,null,null],PROPS=[],PSEL=-1,FX=[],TK={}; // Transform Keyframes per layer
 const capEase=t=>1-Math.pow(1-t,3);
 const capPop=t=>{const c=1.70158,c3=c+1,p=t-1;return 1+c3*p*p*p+c*p*p};
