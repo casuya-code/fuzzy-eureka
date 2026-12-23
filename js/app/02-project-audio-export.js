@@ -748,7 +748,7 @@ function _viralIsSpec(r){
   if(r.joints&&typeof r.joints==='object')return false;
   if(Array.isArray(r.timeline_keyframes)&&r.timeline_keyframes.length)return false;
   if(Array.isArray(r.local_walk_cycle_keyframes_24f)&&r.local_walk_cycle_keyframes_24f.length)return false;
-  return (Array.isArray(r.acts)||Array.isArray(r.captions)||Array.isArray(r.follower_keyframes)||typeof r.project_id==='string')&&(Number.isFinite(+r.total_steps)||Number.isFinite(+r.duration_seconds)||Array.isArray(r.stage));
+  return (Array.isArray(r.acts)||Array.isArray(r.captions)||Array.isArray(r.follower_keyframes)||typeof r.project_id==='string')&&(Number.isFinite(+r.total_steps)||Number.isFinite(+r.total_frames)||Number.isFinite(+r.duration_seconds)||Number.isFinite(+r.total_sec)||Number.isFinite(+r.duration)||(r.stage&&typeof r.stage==='object')||(r.canvas&&typeof r.canvas==='object'));
 }
 function _viralExpandCues(list,fps){
   const out=[];
@@ -774,11 +774,13 @@ function _viralExpandCues(list,fps){
   return out;
 }
 function _viralPrepare(spec){
-  const fps=Math.max(1,+spec.fps||10);
-  const stage=(spec.stage&&typeof spec.stage==='object')?spec.stage:{};
-  const W=Math.max(1,Math.round(+stage.width||960));
-  const H=Math.max(1,Math.round(+stage.height||540));
-  const total=Math.max(1,Math.round(+spec.total_steps||((+spec.duration_seconds||180)*fps)));
+  const fps=Math.max(1,+(+spec.fps||+spec.frame_rate||+spec.frames_per_second||(spec.step_sec?1/+spec.step_sec:0)||10));
+  const stage=(spec.stage&&typeof spec.stage==='object'&&!Array.isArray(spec.stage))?spec.stage:{};
+  const cvs=(spec.canvas&&typeof spec.canvas==='object'&&!Array.isArray(spec.canvas))?spec.canvas:{};
+  const W=Math.max(1,Math.round(+stage.width||+cvs.width||+spec.width||960));
+  const H=Math.max(1,Math.round(+stage.height||+cvs.height||+spec.height||540));
+  const durRaw=(+spec.duration_seconds||+spec.duration_sec||+spec.total_sec||+spec.duration||(spec.total_steps?0:180));
+  const total=Math.max(1,Math.round(+spec.total_steps||+spec.total_frames||+spec.frames||(durRaw*fps)||1800));
   const num=(v,d)=>{const n=+v;return Number.isFinite(n)?n:d};
   let acts=(Array.isArray(spec.acts)&&spec.acts.length?spec.acts:VIRAL_DEFAULT_ACTS).filter(a=>a&&typeof a==='object').map((a,i)=>{
     const sraw=(a.start!=null?a.start:(a.start_sec!=null?a.start_sec:(a.start_time_sec!=null?a.start_time_sec:(a.startSec!=null?a.startSec:(a.from!=null?a.from:(a.time_sec!=null?a.time_sec:(a.at!=null?a.at:i*30)))))));
@@ -799,12 +801,13 @@ function _viralPrepare(spec){
     return null;
   }).filter(Boolean).sort((a,b)=>a[0]-b[0]);
   if(!fol.length)fol=VIRAL_DEFAULT_FOLLOW.slice();
-  const comments=(Array.isArray(spec.comments)&&spec.comments.length?spec.comments:VIRAL_DEFAULT_COMMENTS).map(String);
+  const comments=(Array.isArray(spec.comments)&&spec.comments.length?spec.comments:VIRAL_DEFAULT_COMMENTS).map(c=>typeof c==='string'?c:String((c&&typeof c==='object'&&(c.text||c.caption||c.label||c.line))||'')).filter(Boolean);
   const flashTimes=(Array.isArray(spec.flash_times_sec)?spec.flash_times_sec:[]).map(Number).filter(Number.isFinite);
-  const speeds=(Array.isArray(spec.playback_speeds)&&spec.playback_speeds.length?spec.playback_speeds:[0.5,1,2,4]).map(Number).filter(v=>v>0);
+  let speeds=(Array.isArray(spec.playback_speeds)&&spec.playback_speeds.length?spec.playback_speeds:[0.5,1,2,4]).map(Number).filter(v=>v>0);
+  if(!speeds.length)speeds=[0.5,1,2,4];
   const audioCues=_viralExpandCues(spec.audio_cues,fps);
   const st=(spec.style&&typeof spec.style==='object')?spec.style:{};
-  return {spec,id:(window.__viralAnimSeq=(window.__viralAnimSeq||0)+1),fps,total,W,H,floorRatio:Number.isFinite(+stage.floor_ratio)?+stage.floor_ratio:0.84,
+  return {spec,id:(window.__viralAnimSeq=(window.__viralAnimSeq||0)+1),fps,total,W,H,floorRatio:Number.isFinite(+stage.floor_ratio)?+stage.floor_ratio:(Number.isFinite(+st.floor_ratio)?+st.floor_ratio:0.84),
     acts,caps,fol,comments,flashTimes,speeds,audioCues,style:st,
     heroColor:st.hero_color||'#f4f1ea',accent:st.accent_color||'#ff3b5c',gold:st.gold_color||'#ffb03a',
     heroGlow:st.hero_glow||'rgba(255,59,92,0.4)',heroShadow:st.hero_shadow||'rgba(0,0,0,0.22)',
@@ -1776,9 +1779,9 @@ for(const t of trk){
   outNode.connect(off.destination);
   src.start(st,Math.max(0,ts-t.d)); src.stop(en);
 }
-if(s._sceneScript&&s._sceneScript.audioCues&&s._sceneScript.audioCues.length&&typeof _viralScheduleCues==='function'){try{_viralScheduleCues(off,s._sceneScript,T0[k]-ts,ts,ts+DU[k])}catch(e){}}
 const fOn=AM?AM.audible(amix,'f',!!s.fm):!s.fm;
 const fvol=(s.fv==null?((Number.isFinite(+$('fv').value)?+$('fv').value:70)):s.fv)/100;
+if(s._sceneScript&&s._sceneScript.audioCues&&s._sceneScript.audioCues.length&&typeof _viralScheduleCues==='function'){try{const cg=off.createGain();cg.gain.value=fOn?Math.max(0,Math.min(1.5,fvol)):0;let co=cg;if(off.createStereoPanner){const pn=off.createStereoPanner();pn.pan.value=Math.max(-1,Math.min(1,(+s.fp||0)/100));cg.connect(pn);co=pn}co.connect(off.destination);_viralScheduleCues(off,s._sceneScript,T0[k]-ts,ts,ts+DU[k],cg)}catch(e){}}
 for(const c of (s.fx||[])){if(!c.b||!fOn)continue;let cs=0;for(let i=0;i<c.f&&i<s.frames.length;i++)cs+=s.frames[i].h/fps;const st=T0[k]+cs-ts,en=T0[k]+DU[k];if(st>=en||st+c.b.duration<=T0[k])continue;const src=off.createBufferSource();src.buffer=c.b;const gn=off.createGain();const g0=(c.v==null?1:c.v)*fvol; const afIn=Math.max(0,+s.afIn||0), afOut=Math.max(0,+s.afOut||0); const sst=Math.max(st,T0[k]); gn.gain.setValueAtTime(0,sst); gn.gain.linearRampToValueAtTime(g0, Math.min(en,sst+afIn)); if(afOut>0){ const fo=Math.max(sst+afIn,en-afOut); gn.gain.setValueAtTime(g0,fo); gn.gain.linearRampToValueAtTime(0,en);} else { gn.gain.setValueAtTime(g0,en);} src.connect(gn); let outNode=gn; if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,(+s.fp||0)/100)); gn.connect(pn); outNode=pn; } outNode.connect(off.destination);if(st>=T0[k])src.start(st);else src.start(T0[k],T0[k]-st);src.stop(en)}
 }
 const mix=await off.startRendering();
