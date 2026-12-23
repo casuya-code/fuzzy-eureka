@@ -6,7 +6,7 @@ $('hitF').onclick=()=>{
 
 /* frames */
 const go=(i)=>{if(i<0||i>=frames.length)return;cur.f=i;sync()};
-$('plh').onclick=async()=>{if(busy)return;if(playing)stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
+$('plh').onclick=async()=>{if(busy)return;if(playing)stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
 $('onT').onchange=e=>{ $('on').value = e.target.checked ? Math.max(1,+$('on').value||1) : 0; render(); };
 $('scrub').oninput=e=>{ if(playing)stop(); const i=Math.min(frames.length-1, Math.max(0, (+e.target.value||1)-1)); cur.f=i; sync(); };
 $('fa').onclick=()=>{frames.splice(cur.f+1,0,newFrame());if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
@@ -75,7 +75,7 @@ function _timeOfFrame(i, fromStart){
   let t=0; for(let k=r.a;k<i&&k<frames.length;k++) t+=Math.max(1,+(frames[k]?.h||1))/fps; return t;
 }
 function _absTimeOfFrame(i){ return _timeOfFrame(i,true); }
-function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();$('pl').textContent='Play';$('pl').classList.add('on');sync()}
+function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();window.__viralPrevT=null;$('pl').textContent='Play';$('pl').classList.add('on');sync()}
 function _stepRigPropForFrame(fi){
   const f=frames[fi]; if(!f) return;
   const rp=f&&f.rig&&f.rig[cur.l]; const pp=rp&&rp.prop;
@@ -87,7 +87,7 @@ function tick(ts){
   const r=_playRange();
   if(_playStartPerf==null) _playStartPerf=ts||performance.now();
   const now = (typeof ts==='number'?ts:performance.now());
-  let sec = _playStartSec + Math.max(0,(now-_playStartPerf)/1000);
+  let sec = _playStartSec + Math.max(0,(now-_playStartPerf)/1000) * (window.__viralPlaySpeed||1);
   let s=_frameAtPlayTime(sec);
   if(s.atEnd && sec >= (s.duration||0) - 0.0005){
     if(!$('lp').checked) { cur.f=r.b; sync(); return stop(); }
@@ -95,9 +95,16 @@ function tick(ts){
     const dur = s.duration || (window.AvaTimeline&&window.AvaTimeline.rangeDuration?window.AvaTimeline.rangeDuration(frames,fps,r.a,r.b):0);
     if(dur>0) sec = sec % dur;
     _playStartPerf = now; _playStartSec = sec;
+    window.__viralPrevT=null;
     playAud(_absTimeOfFrame(r.a)); playFx(_absTimeOfFrame(r.a),frames,fps,SC[si].fx||FX);
     _playLastFrame = -1;
     s=_frameAtPlayTime(sec);
+  }
+  if(SC[si]&&SC[si]._sceneScript&&typeof _viralCueTick==='function'){
+    const prevT=window.__viralPrevT;
+    const curFilmT=Math.min(SC[si]._sceneScript.total/SC[si]._sceneScript.fps,sec);
+    if(prevT!=null&&curFilmT>=prevT&&curFilmT-prevT<0.6){try{_viralCueTick(SC[si]._sceneScript,prevT,curFilmT)}catch(e){}}
+    window.__viralPrevT=curFilmT;
   }
   const fi = Math.max(0, Math.min(frames.length-1, s.index|0));
   if(fi!==_playLastFrame){ _stepRigPropForFrame(fi); _playLastFrame=fi; }
@@ -109,7 +116,7 @@ function tick(ts){
   if(window.__timelineOnPlaybackTick)window.__timelineOnPlaybackTick();
   _playRaf=requestAnimationFrame(tick);
 }
-$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
+$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
 /* export */
 const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.style.display='none';mb.innerHTML=''}};
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
