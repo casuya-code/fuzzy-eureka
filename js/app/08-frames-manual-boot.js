@@ -15,7 +15,7 @@ $('fx').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){
 $('fl').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i-1,i);hist=[];go(i-1)};
 $('fr2').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i,i+1);hist=[];go(i+1)};
 $('h1').onclick=()=>{frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
-$('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=buildTL;
+$('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=()=>{const a=SC[si]&&SC[si]._sceneScript;if(a){if(+$('fps').value!==a.fps){$('fps').value=a.fps;flash('FPS is fixed by the scene script ('+a.fps+' fps)')}return}buildTL()};
 $('bgc').oninput=e=>{bg=e.target.value;sync()};
 /* layers */
 $('la').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
@@ -109,8 +109,8 @@ function tick(ts){
     const anim=SC[si]._sceneScript,dur=anim.total/anim.fps;
     const rangeOff=Math.min(dur,_absTimeOfFrame(r.a));
     const curFilmT=Math.min(dur,rangeOff+sec);
-    const prevT=window.__viralPrevT;
-    if(prevT!=null&&curFilmT>=prevT&&curFilmT-prevT<0.6){try{_viralCueTick(anim,prevT,curFilmT)}catch(e){}}
+    const prevT=window.__viralPrevT==null?(curFilmT-0.05):window.__viralPrevT;
+    if(curFilmT>=prevT){const from=Math.max(prevT,curFilmT-0.5);try{_viralCueTick(anim,from,curFilmT)}catch(e){}}
     window.__viralPrevT=curFilmT;
   }
   const fi = Math.max(0, Math.min(frames.length-1, s.index|0));
