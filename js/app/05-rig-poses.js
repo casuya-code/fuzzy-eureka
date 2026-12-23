@@ -100,16 +100,16 @@ function syncRigUI(){
   renderPoseList();
 }
 window.__rigPoseStatusText=rigPoseStatusText;
-$('rgc').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.stroke=e.target.value;commitRigPose(p)};
-$('rgw').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.width=+e.target.value||6;commitRigPose(p)};
-$('rgh').onchange=e=>{if(!isRig(cur.l))return;const p=getEditPose();p.head=e.target.value;commitRigPose(p)};
-$('rgs').oninput=e=>{if(!isRig(cur.l))return;const p=getEditPose();const ns=(+e.target.value||100)/100;const os=p.scale||1;const cxp=p.j.hip.x,cyp=p.j.hip.y;for(const k in p.j){p.j[k].x=cxp+(p.j[k].x-cxp)*ns/os;p.j[k].y=cyp+(p.j[k].y-cyp)*ns/os}p.scale=ns;commitRigPose(p)};
+$('rgc').oninput=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();p.stroke=e.target.value;commitRigPose(p)};
+$('rgw').oninput=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();p.width=+e.target.value||6;commitRigPose(p)};
+$('rgh').onchange=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();p.head=e.target.value;commitRigPose(p)};
+$('rgs').oninput=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();const ns=(+e.target.value||100)/100;const os=p.scale||1;const cxp=p.j.hip.x,cyp=p.j.hip.y;for(const k in p.j){p.j[k].x=cxp+(p.j[k].x-cxp)*ns/os;p.j[k].y=cyp+(p.j[k].y-cyp)*ns/os}p.scale=ns;commitRigPose(p)};
 function getEditPose(){const m=LM[cur.l]; if(!isRig(cur.l))return null; let p=frames[cur.f].rig&&frames[cur.f].rig[cur.l]; if(!p){p=rigCopy(rigPoseFor(cur.f,cur.l)||m.rig); setRigPose(cur.f,cur.l,p)} return p}
 function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ if(window.dismissEmptyHint) window.dismissEmptyHint(); sync(); save()}
-$('rgk').onclick=()=>{if(!isRig(cur.l))return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
-$('rgR').onclick=()=>{if(!isRig(cur.l))return;const p=defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
-$('rgDelKey').onclick=()=>{if(!isRig(cur.l))return;const f=frames[cur.f]; if(!f.rig||!f.rig[cur.l]){flash('No pose key on frame '+(cur.f+1));return;} delete f.rig[cur.l]; syncRigUI(); render(); save(); flash('Cleared pose key on frame '+(cur.f+1)+' (using previous/default pose)');};
-$('rgi').onclick=()=>{if(!isRig(cur.l))return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const L=cur.l;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[L]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[L]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const gap=endF-startF;const needed=n-1; // interior frames
+$('rgk').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
+$('rgR').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
+$('rgDelKey').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const f=frames[cur.f]; if(!f.rig||!f.rig[cur.l]){flash('No pose key on frame '+(cur.f+1));return;} delete f.rig[cur.l]; syncRigUI(); render(); save(); flash('Cleared pose key on frame '+(cur.f+1)+' (using previous/default pose)');};
+$('rgi').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const L=cur.l;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[L]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[L]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const gap=endF-startF;const needed=n-1; // interior frames
   const before=window.__captureTimeline ? window.__captureTimeline() : null;
   if(gap>1){
     // Replace existing interior frames with interpolated rig pose keys.
@@ -127,18 +127,18 @@ $('rgi').onclick=()=>{if(!isRig(cur.l))return;if(pre())return;const n=Math.min(6
   hist=[];go(startF+1);sync();save();flash('Interpolated '+out.length+' frames between rig poses');
 };
 
-function attachProp(socket){if(!isRig(cur.l))return flash('Select a Rig layer'); if(PSEL<0||!PROPS[PSEL])return flash('Select a prop first'); const p=getEditPose(); p.prop={id:PSEL,socket,rot:+$('str').value||0,size:(+$('stz').value||30)/100,flip:$('stf').checked,pivot:{x:+$('apx').value||0.5,y:+$('apy').value||0.5}}; commitRigPose(p); flash('Prop attached to '+(socket==='rHa'?'right':'left')+' hand');}
+function attachProp(socket){if(!isRig(cur.l))return flash('Select a Rig layer'); if(window.__procBlock&&window.__procBlock())return; if(PSEL<0||!PROPS[PSEL])return flash('Select a prop first'); const p=getEditPose(); p.prop={id:PSEL,socket,rot:+$('str').value||0,size:(+$('stz').value||30)/100,flip:$('stf').checked,pivot:{x:+$('apx').value||0.5,y:+$('apy').value||0.5}}; commitRigPose(p); flash('Prop attached to '+(socket==='rHa'?'right':'left')+' hand');}
 $('sockR').onclick=()=>attachProp('rHa');
 $('sockL').onclick=()=>attachProp('lHa');
-$('sockOff').onclick=()=>{if(!isRig(cur.l))return; const p=getEditPose(); p.prop=null; commitRigPose(p); flash('Prop detached');};
-$('thrw').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); const p=getEditPose(); if(!p.prop){flash('Attach a prop first');return;} p.prop.released=true; p.prop.init=false; p.prop.spin=0; p.prop.gravity=0.6; p.prop.motion='arc'; const prevPose=rigPoseFor(cur.f-1,cur.l); const curPose=rigPoseFor(cur.f,cur.l)||p; const sock=p.prop.socket||'rHa'; const hand=curPose?.j?.[sock]||{x:W/2,y:H/2}; p.prop.start={x:hand.x,y:hand.y}; p.prop.releaseFrame=cur.f; p.prop.t=0;
+$('sockOff').onclick=()=>{if(!isRig(cur.l))return; if(window.__procBlock&&window.__procBlock())return; const p=getEditPose(); p.prop=null; commitRigPose(p); flash('Prop detached');};
+$('thrw').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); if(window.__procBlock&&window.__procBlock())return; const p=getEditPose(); if(!p.prop){flash('Attach a prop first');return;} p.prop.released=true; p.prop.init=false; p.prop.spin=0; p.prop.gravity=0.6; p.prop.motion='arc'; const prevPose=rigPoseFor(cur.f-1,cur.l); const curPose=rigPoseFor(cur.f,cur.l)||p; const sock=p.prop.socket||'rHa'; const hand=curPose?.j?.[sock]||{x:W/2,y:H/2}; p.prop.start={x:hand.x,y:hand.y}; p.prop.releaseFrame=cur.f; p.prop.t=0;
   if(prevPose&&curPose&&prevPose.j[sock]&&curPose.j[sock]){ p.prop.v={x:(curPose.j[sock].x-prevPose.j[sock].x)*1.6,y:(curPose.j[sock].y-prevPose.j[sock].y)*1.2 - 2}; }
   else { p.prop.v={x:6,y:-6}; }
   // precompute a nice arc end/height for deterministic frame-based path rendering
   const vx=p.prop.v.x||0, vy=p.prop.v.y||0; p.prop.arc={x0:hand.x,y0:hand.y,x1:hand.x+vx*18,y1:Math.min(H-20,hand.y+Math.max(60,Math.abs(vy)*18)),h:Math.max(40,Math.abs(vy)*18+30),dur:24};
   commitRigPose(p); flash('Prop thrown - arc motion active (uses AvA parabolic path)'); save();};
 
-$('rgFlip').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); const p=getEditPose(); const cxp=p.j.hip.x; const mirrorX=k=>p.j[k].x=cxp-(p.j[k].x-cxp);
+$('rgFlip').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); if(window.__procBlock&&window.__procBlock())return; const p=getEditPose(); const cxp=p.j.hip.x; const mirrorX=k=>p.j[k].x=cxp-(p.j[k].x-cxp);
   // swap left/right
   const pairs=[['lSh','rSh'],['lEl','rEl'],['lHa','rHa'],['lKn','rKn'],['lFo','rFo']];
   pairs.forEach(([l,r])=>{const lx=p.j[l].x,ly=p.j[l].y; p.j[l].x=p.j[r].x; p.j[l].y=p.j[r].y; p.j[r].x=lx; p.j[r].y=ly;});
@@ -146,7 +146,7 @@ $('rgFlip').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); co
   if(p.prop){p.prop.socket = p.prop.socket==='rHa'?'lHa':'rHa'; p.prop.flip=!p.prop.flip;}
   commitRigPose(p); flash('Pose flipped');};
 
-$('rgDup').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); const src=LM[cur.l]; const pose=rigCopy(rigPoseFor(cur.f,cur.l)||src.rig);
+$('rgDup').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); if(window.__procBlock&&window.__procBlock())return; const src=LM[cur.l]; const pose=rigCopy(rigPoseFor(cur.f,cur.l)||src.rig);
   // offset a bit
   for(const k in pose.j){pose.j[k].x += 40; pose.j[k].y += 10;}
   const colors=['#1f6feb','#e5484d','#f5a524','#46a758','#6e56cf','#111827'];
@@ -237,13 +237,13 @@ function normalizePoseToRigScale(pose, refPose, opts={}){
   }catch(e){}
   return pose;
 }
-function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();const before=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); normalizePoseToRigScale(pose, curp); const after=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); if(p.d && before!==after){ p.d = rigCopy(pose); save(); }
+function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');if(window.__procBlock&&window.__procBlock())return;const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();const before=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); normalizePoseToRigScale(pose, curp); const after=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); if(p.d && before!==after){ p.d = rigCopy(pose); save(); }
   pose.stroke=curp.stroke;pose.width=curp.width;pose.head=curp.head; // keep style
   // scale/translate pose to current hip position
   const dx=curp.j.hip.x-pose.j.hip.x, dy=curp.j.hip.y-pose.j.hip.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy}
   commitRigPose(pose);};g.appendChild(b);});updateCoachHighlights()}
-$('psvPose').onclick=()=>{if(!isRig(cur.l))return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; POSES.push({n:n.slice(0,24),d:rigCopy(getEditPose())});renderPoseList();save();};
-$('pdlPose').onclick=()=>{if(!POSES.length)return;const n=prompt('Delete pose name (exact):'); const i=POSES.findIndex(p=>p.n===n); if(i<0)return flash('Pose not found'); POSES.splice(i,1);renderPoseList();save();};
+$('psvPose').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; POSES.push({n:n.slice(0,24),d:rigCopy(getEditPose())});renderPoseList();save();};
+$('pdlPose').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(!POSES.length)return;const n=prompt('Delete pose name (exact):'); const i=POSES.findIndex(p=>p.n===n); if(i<0)return flash('Pose not found'); POSES.splice(i,1);renderPoseList();save();};
 function mapImportedPosePreset(name, src, meta={}){
   const base=isRig(cur.l)?rigCopy(getEditPose()):defRig(1);
   const hip0 = (src && src.hip) ? src.hip : {x:0,y:0};

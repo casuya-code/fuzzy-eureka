@@ -6,9 +6,10 @@ function syncGlowUI(){
   const b=$('glowToggle'); if(b){ b.textContent = on ? 'Glow ON' : 'Glow OFF'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on?'true':'false'); }
 }
 window.__syncGlowUI=syncGlowUI;
-$('glowI').oninput=e=>{ const m=LM[cur.l]; if(!m) return; m.glow=+e.target.value||0; if(m.glow>0) m.glowOn=true; else m.glowOn=false; syncGlowUI(); render(); frames.forEach((_,k)=>thumb(k)); save();};
-$('glowC').oninput=e=>{const m=LM[cur.l]; if(!m) return; m.glowC=e.target.value; render(); frames.forEach((_,k)=>thumb(k)); save();};
+$('glowI').oninput=e=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m){ const gi=$('glowI'); if(gi) gi.value=String(+m.glow||0); } return; } const m=LM[cur.l]; if(!m) return; m.glow=+e.target.value||0; if(m.glow>0) m.glowOn=true; else m.glowOn=false; syncGlowUI(); render(); frames.forEach((_,k)=>thumb(k)); save();};
+$('glowC').oninput=e=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m){ const gc=$('glowC'); if(gc) gc.value=m.glowC||'#7df9ff'; } return; } const m=LM[cur.l]; if(!m) return; m.glowC=e.target.value; render(); frames.forEach((_,k)=>thumb(k)); save();};
 const _glowToggle=$('glowToggle'); if(_glowToggle) _glowToggle.onclick=()=>{
+  if(window.__procBlock&&window.__procBlock()) return;
   const m=LM[cur.l]; if(!m) return;
   const g=+m.glow||0;
   const on = (m.glowOn === undefined) ? (g>0) : !!m.glowOn;
@@ -81,7 +82,7 @@ $('shake').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBloc
   CAM.sort((a,b)=>a.f-b.f); buildTL();
   try{ if(window.AvAEngine && !window._avaFx) window._avaFx=new window.AvAEngine.AvAImpactFX(); if(window._avaFx){ window._avaFx.triggerImpact(W/2,H*0.72,16,'#0f172a'); } }catch(e){}
   render();save();flash('Impact shake added (3 frames)');};
-$('flashBtn').onclick=()=>{if(pre())return; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:(LM[cur.l]&&LM[cur.l].glowC)||'#ffffff'}); FLASHES=SC[si].flashes; save(); flash('Impact flash added at frame '+(cur.f+1)); render();};
+$('flashBtn').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBlock())return; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:(LM[cur.l]&&LM[cur.l].glowC)||'#ffffff'}); FLASHES=SC[si].flashes; save(); flash('Impact flash added at frame '+(cur.f+1)); render();};
 
 /* Debris burst */
 let debrisAngle=0; let debrisSpread=Math.PI/2; // direction and spread in radians (UI shows degrees)

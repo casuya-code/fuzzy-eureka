@@ -61,6 +61,7 @@ $('on2All').onchange=e=>{if(window.__procBlock&&window.__procBlock())return; UP.
 
 function stretchRig(v,label){
   if(!isRig(cur.l))return flash('Select a Rig layer first');
+  if(window.__procBlock&&window.__procBlock())return;
   const p=getEditPose();p.stretch=v;commitRigPose(p);flash(label);
 }
 $('rigSq').onclick=()=>stretchRig(.72,'Squash applied');
@@ -93,14 +94,14 @@ function upgradeCam(i,cams){
   return out;
 }
 window.__upgradeCam=upgradeCam;
-$('camFollow').onchange=e=>{UP.follow=e.target.checked;sync();flash(UP.follow?'Camera follows target':'Camera follow off')};
-$('shakeSync').onchange=e=>{UP.shake=e.target.checked;sync();flash(UP.shake?'Shake follows flash frames':'Flash shake off')};
-$('collisionShake').onchange=e=>{UP.collide=e.target.checked;sync();flash(UP.collide?'Shake follows real collisions':'Collision shake off')};
-$('camTarget').onchange=e=>{UP.target=e.target.value===''?null:+e.target.value;sync();flash('Camera target updated')};
-$('camSocket').onchange=e=>{UP.socket=e.target.value||'hip';sync();flash('Camera socket: '+UP.socket)};
-$('dv').oninput=()=>{const raw=+$('dv').value; const v=(Number.isFinite(raw)?raw:100)/100; const muted=!!($('dm')&&$('dm').checked); if(G1)G1.gain.value=muted?0:v;else aud.volume=muted?0:v; if(SC&&SC[si]) SC[si].dv=raw; save(); if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();};
-$('dm') && ($('dm').onchange=()=>{const raw=+$('dv').value; const v=(Number.isFinite(raw)?raw:100)/100; const muted=!!$('dm').checked; if(G1)G1.gain.value=muted?0:v; else aud.volume=muted?0:v; if(muted){ try{aud.pause();}catch(e){} } if(SC&&SC[si]){SC[si].dm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
-$('dp') && ($('dp').oninput=()=>{ const v=(+$('dp').value||0)/100; if(window.P1) window.P1.pan.value=v; if(SC&&SC[si]){SC[si].dp=+$('dp').value||0; save();} });
+$('camFollow').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.follow;return}UP.follow=e.target.checked;sync();flash(UP.follow?'Camera follows target':'Camera follow off')};
+$('shakeSync').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.shake;return}UP.shake=e.target.checked;sync();flash(UP.shake?'Shake follows flash frames':'Flash shake off')};
+$('collisionShake').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.collide;return}UP.collide=e.target.checked;sync();flash(UP.collide?'Shake follows real collisions':'Collision shake off')};
+$('camTarget').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=UP.target==null?'':String(UP.target);return}UP.target=e.target.value===''?null:+e.target.value;sync();flash('Camera target updated')};
+$('camSocket').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=UP.socket||'hip';return}UP.socket=e.target.value||'hip';sync();flash('Camera socket: '+UP.socket)};
+$('dv').oninput=()=>{if(window.__procBlock&&window.__procBlock()){const s=SC[si];$('dv').value=s&&s.dv!=null?s.dv:100;return}const raw=+$('dv').value; const v=(Number.isFinite(raw)?raw:100)/100; const muted=!!($('dm')&&$('dm').checked); if(G1)G1.gain.value=muted?0:v;else aud.volume=muted?0:v; if(SC&&SC[si]) SC[si].dv=raw; save(); if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();};
+$('dm') && ($('dm').onchange=()=>{if(window.__procBlock&&window.__procBlock()){const s=SC[si];$('dm').checked=!!(s&&s.dm);return}const raw=+$('dv').value; const v=(Number.isFinite(raw)?raw:100)/100; const muted=!!$('dm').checked; if(G1)G1.gain.value=muted?0:v; else aud.volume=muted?0:v; if(muted){ try{aud.pause();}catch(e){} } if(SC&&SC[si]){SC[si].dm=muted; save();} if(window.__refreshAudioMixGains) window.__refreshAudioMixGains();});
+$('dp') && ($('dp').oninput=()=>{if(window.__procBlock&&window.__procBlock()){const s=SC[si];$('dp').value=s&&s.dp!=null?s.dp:0;return} const v=(+$('dp').value||0)/100; if(window.P1) window.P1.pan.value=v; if(SC&&SC[si]){SC[si].dp=+$('dp').value||0; save();} });
 
 const wave=$('wave');
 function waveFrameFromEvent(e){const r=wave.getBoundingClientRect(),t=((e.clientX-r.left)/Math.max(1,r.width))*frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);let acc=0;for(let i=0;i<frames.length;i++){acc+=frames[i].h/fpsValue();if(t<=acc)return {f:i,t};}return {f:frames.length-1,t}}
