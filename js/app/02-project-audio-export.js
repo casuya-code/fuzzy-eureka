@@ -757,7 +757,6 @@ function _viralExpandCues(list,fps){
     const type=String(c.type||'pop').toLowerCase();
     if(Array.isArray(c.step_range)&&c.step_range.length>=2){
       const a=Math.round(+c.step_range[0]||0),b=Math.round(+c.step_range[1]||0);
-      const t0=+c.time_range_sec&&Array.isArray(c.time_range_sec)?+c.time_range_sec[0]:a/fps;
       const before=Math.max(1,Math.round(+c.every_steps_before_55s||8));
       const after=Math.max(1,Math.round(+c.every_steps_after_55s||before));
       const split=Math.round(55*fps);
@@ -1351,13 +1350,14 @@ function _viralCueTick(anim,prevT,curT){
     if(cue.time>a+1e-6&&cue.time<=b+1e-6){try{_viralSynth(ACX,ACX.currentTime+0.005,cue,dest)}catch(e){}}
   }
 }
-function _viralScheduleCues(off,anim,offsetTime,fromSec,toSec){
+function _viralScheduleCues(off,anim,offsetTime,fromSec,toSec,dest){
   if(!anim||!anim.audioCues||!anim.audioCues.length)return;
+  const out=dest||off.destination;
   for(const cue of anim.audioCues){
     if(cue.time<fromSec-1e-6||cue.time>toSec+1e-6)continue;
     const at=offsetTime+cue.time;
     if(at<0)continue;
-    _viralSynth(off,at,cue,off.destination);
+    _viralSynth(off,at,cue,out);
   }
 }
 /* ---------------- print-speed strip, speed + act controls ---------------- */
@@ -1392,6 +1392,7 @@ function _viralDockBuild(anim){
   if(dock.dataset.animId===animId&&dock.firstChild){
     const app=document.getElementById('app');if(app)app.classList.add('viral-dock-on');
     dock.style.display='';
+    if(typeof dock.__applySpeed==='function'){try{dock.__applySpeed(window.__viralPlaySpeed||1)}catch(e){}}
     return;
   }
   dock.dataset.animId=animId;
@@ -1446,6 +1447,7 @@ function _viralDockBuild(anim){
     if(sl)sl.textContent=v===1?'real speed: 0.1s / step':((0.1/v).toFixed(v<1?2:3)+'s / step');
   };
   setSpeed(1);
+  dock.__applySpeed=setSpeed;
   dock.querySelectorAll('[data-vsp]').forEach(b=>{b.onclick=()=>setSpeed(+b.dataset.vsp)});
   const jump=idx=>{
     idx=Math.max(0,Math.min(total-1,Math.round(idx)));
@@ -1500,6 +1502,9 @@ function _viralDockBuild(anim){
   requestAnimationFrame(mon);
 }
 /* ---------------- import / unpack ---------------- */
+function _sceneIsProcedural(){try{return !!(typeof SC!=='undefined'&&SC&&SC[si]&&(SC[si]._sceneScript||(SC[si].LM&&SC[si].LM.some(m=>m&&(m._sceneScript||m._specAnim)))))}catch(e){return false}}
+window._sceneIsProcedural=_sceneIsProcedural;
+window.__procSceneWarn=function(){if(typeof flash==='function')flash('This is a procedural scene preview (read-only). Scene/copy/save/export work; start a New project to draw frames.');return true};
 async function unpackSceneScript(r){
   const anim=_viralPrepare(r);
   const cw=anim.W,ch=anim.H;
@@ -1659,7 +1664,7 @@ function enter(i){if(window.__nestEditing&&window.__nestEditing())return;si=i;co
 const pre=()=>{if(window.__nestEditing&&window.__nestEditing()){flash('Save or close nested timeline first');return 1}if(busy)return 1;if(playing)stop();commit()};
 $('sc').onchange=()=>{if(pre()){fillSC();return}enter(+$('sc').value);sync()};
 $('sa').onclick=()=>{if(pre())return;const L=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];SC.push({n:'Scene '+(SC.length+1),LM:L,frames:[{h:1,c:L.map(mk)}],bg:'#ffffff',fps:+$('fps').value||12,au:'',tk:{},layerTimeline:{},cameraTimeline:[]});enter(SC.length-1);sync()};
-$('sdp').onclick=()=>{if(pre())return;const s=SC[si];SC.splice(si+1,0,{n:s.n+' copy',LM:s.LM.map(m=>({...m,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:+m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig?rigCopy(m.rig):null,sc:m.sc?cloneC(m.sc):null})),frames:s.frames.map(clone),bg:s.bg,fps:s.fps,interp:s.interp||'smooth',au:s.au,au2:s.au2,au3:s.au3,d1:s.d1,d2:s.d2,d3:s.d3,auD:s.auD,au2D:s.au2D,au3D:s.au3D,ref:s.ref?cloneC(s.ref):null,caps:(s.caps||[]).map(k=>({...k})),mouth:(s.mouth||[]).map(c=>c?cloneC(c):null),dv:s.dv==null?100:s.dv,mv:s.mv==null?40:s.mv,fv:s.fv==null?70:s.fv,dm:!!s.dm,mm:!!s.mm,fm:!!s.fm,afIn:+s.afIn||0,afOut:+s.afOut||0,dp:+s.dp||0,mpan:+s.mpan||0,fp:+s.fp||0,amix:(window.AvaAudioMix?window.AvaAudioMix.normAmix(s.amix):(s.amix||null)),up:s.up||null,tk:JSON.parse(JSON.stringify(s.tk||TK||{})),layerTimeline:JSON.parse(JSON.stringify(s.layerTimeline||{})),cameraTimeline:(s.cameraTimeline||s.cam||[]).map(k=>({...k})),fx:(s.fx||[]).map(c=>({...c})),flashes:(s.flashes||[]).map(x=>JSON.parse(JSON.stringify(x))),cam:(s.cam||[]).map(k=>({...k}))});enter(si+1);sync()};
+$('sdp').onclick=()=>{if(pre())return;const s=SC[si];const _cp={n:s.n+' copy',LM:s.LM.map(m=>({...m,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:+m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig?rigCopy(m.rig):null,sc:m.sc?cloneC(m.sc):null})),frames:s.frames.map(clone),bg:s.bg,fps:s.fps,interp:s.interp||'smooth',au:s.au,au2:s.au2,au3:s.au3,d1:s.d1,d2:s.d2,d3:s.d3,auD:s.auD,au2D:s.au2D,au3D:s.au3D,ref:s.ref?cloneC(s.ref):null,caps:(s.caps||[]).map(k=>({...k})),mouth:(s.mouth||[]).map(c=>c?cloneC(c):null),dv:s.dv==null?100:s.dv,mv:s.mv==null?40:s.mv,fv:s.fv==null?70:s.fv,dm:!!s.dm,mm:!!s.mm,fm:!!s.fm,afIn:+s.afIn||0,afOut:+s.afOut||0,dp:+s.dp||0,mpan:+s.mpan||0,fp:+s.fp||0,amix:(window.AvaAudioMix?window.AvaAudioMix.normAmix(s.amix):(s.amix||null)),up:s.up||null,tk:JSON.parse(JSON.stringify(s.tk||TK||{})),layerTimeline:JSON.parse(JSON.stringify(s.layerTimeline||{})),cameraTimeline:(s.cameraTimeline||s.cam||[]).map(k=>({...k})),fx:(s.fx||[]).map(c=>({...c})),flashes:(s.flashes||[]).map(x=>JSON.parse(JSON.stringify(x))),cam:(s.cam||[]).map(k=>({...k}))};if(s._sceneScript){try{Object.defineProperty(_cp,'_sceneScript',{value:s._sceneScript,enumerable:false,writable:true,configurable:true});Object.defineProperty(_cp.LM[0],'_sceneScript',{value:s._sceneScript,enumerable:false,writable:true,configurable:true})}catch(_){}_cp.frames=Array.from({length:s._sceneScript.total},()=>({h:1,c:[],rig:{},v:{}}))}SC.splice(si+1,0,_cp);enter(si+1);sync()};
 $('sren').onclick=()=>{if(pre())return; const s=SC[si]; const n=prompt('Scene name:', s.n||('Scene '+(si+1))); if(n==null) return; s.n=n.trim()||s.n||('Scene '+(si+1)); fillSC(); save(); };
 $('sl').onclick=()=>{if(pre()||si<1)return;[SC[si-1],SC[si]]=[SC[si],SC[si-1]];si--;fillSC();save()};
 $('sr').onclick=()=>{if(pre()||si>=SC.length-1)return;[SC[si+1],SC[si]]=[SC[si],SC[si+1]];si++;fillSC();save()};
@@ -1670,11 +1675,12 @@ const c=mk(),x=c.getContext('2d'),f0=SC[0].fps||12;let rec,dst,ch=[],done;
 if(record){if(!window.MediaRecorder){$('info').textContent='This browser cannot record video';return}
 const m=MIMES.find(t=>MediaRecorder.isTypeSupported(t))||'',vs=c.captureStream(f0);await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t));
 rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6});rec.ondataavailable=e=>ch.push(e.data);done=new Promise(r=>rec.onstop=r);rec.start()}
-if(SC.some(q=>(q.fx||[]).some(c=>c.b)))try{await acx()}catch(e){}
+if(SC.some(q=>(q.fx||[]).some(c=>c.b)||(q._sceneScript&&q._sceneScript.audioCues&&q._sceneScript.audioCues.length)))try{await acx()}catch(e){}
 busy=true;stopF=false;$('pf').textContent=record?'Recording…':'Stop film';$('ef').disabled=record;
 for(let k=0;k<SC.length&&!stopF;k++){const s=SC[k];await ensureAudioReady(s);LM=s.LM;setAud(s.au);setAud2(s.au2);setAud3(s.au3);playAud(0,s.d1||0,s.d2||0,s.d3||0,s);playFx(0,s.frames,s.fps||12,s.fx);
   const fps=s.fps||12, a=0, b=s.frames.length-1;
   const dur=(window.AvaTimeline&&window.AvaTimeline.rangeDuration)?window.AvaTimeline.rangeDuration(s.frames,fps,a,b):s.frames.slice(a,b+1).reduce((n,f)=>n+Math.max(1,+f.h||1)/fps,0);
+  if(s._sceneScript&&s._sceneScript.audioCues&&s._sceneScript.audioCues.length&&typeof _viralScheduleCues==='function'&&typeof ACX!=='undefined'&&ACX){try{_viralScheduleCues(ACX,s._sceneScript,ACX.currentTime+0.06,0,dur,typeof G3!=='undefined'?G3:undefined)}catch(e){}}
   const totalSteps=Math.max(1, Math.ceil(dur*fps));
   const t0=performance.now();
   for(let step=0; step<=totalSteps && !stopF; step++){
