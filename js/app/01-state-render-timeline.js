@@ -368,7 +368,7 @@ if(!playing&&!busy&&directorCoach){
     cx.restore();
   }
 }
-function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x,{tFloat:i})}
+function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);compose(frames[i],x,(LM&&LM[0]&&LM[0]._sceneScript)?{tFloat:i,thumb:true}:{tFloat:i})}
 /* Recomposing every timeline thumbnail inside a click handler was the main cause of slow
    INP on projects with many frames. Paint them in small animation-frame batches instead. */
 let _thumbQ=new Set(),_thumbRaf=0,_tlVisible=-1,_tlSig='',_framesRef=null;
