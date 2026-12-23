@@ -15,8 +15,8 @@ $('fx').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){
 $('fl').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i-1,i);hist=[];go(i-1)};
 $('fr2').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i,i+1);hist=[];go(i+1)};
 $('h1').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
-$('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=()=>{const a=SC[si]&&SC[si]._sceneScript;if(a){if(+$('fps').value!==a.fps){$('fps').value=a.fps;flash('FPS is fixed by the scene script ('+a.fps+' fps)')}return}buildTL()};
-$('bgc').oninput=e=>{bg=e.target.value;sync()};
+$('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=()=>{const s=SC[si];const a=s&&s._sceneScript;if(a){if(+$('fps').value!==a.fps){$('fps').value=a.fps;flash('FPS is fixed by the scene script ('+a.fps+' fps)')}return}if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(s)$('fps').value=s.fps||+$('fps').value||12;if(window.__procSceneWarn)window.__procSceneWarn();return}buildTL()};
+$('bgc').oninput=e=>{if(window.__procBlock&&window.__procBlock()){const s=SC[si];if(s)$('bgc').value=s.bg||bg;return}bg=e.target.value;sync()};
 /* layers */
 $('la').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
 
@@ -52,10 +52,10 @@ $('lr').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){
 
 $('lf').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Folder '+(LM.filter(m=>m.type==='folder').length+1),v:1,o:1,type:'folder',open:true,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync();flash('Folder layer added')};
 $('ld').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(pre()||LM.length<2)return;const wasRig=isRig(cur.l),name=LM[cur.l]?.n||('Layer '+(cur.l+1)),L=cur.l;LM.splice(L,1);if(window.__timelineLayerRemap)window.__timelineLayerRemap(L,-1);if(window.__upgradeRemap)window.__upgradeRemap(L,-1);frames.forEach(f=>{f.c.splice(L,1);if(f.rig){const nr={};for(const k in f.rig){const ki=+k;if(ki===L)continue;nr[ki>L?ki-1:ki]=f.rig[k]}f.rig=nr}});const nt={};for(const k in TK){const ki=+k;if(ki===L)continue;nt[ki>L?ki-1:ki]=TK[k]}TK=nt;cur.l=Math.max(0,Math.min(L,LM.length-1));hist=[];sync();flash((wasRig?'Rig':'Layer')+' deleted: '+name)};
-const swapL=d=>{const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;markAllThumbs();[LM[a],LM[b]]=[LM[b],LM[a]];if(window.__timelineLayerSwap)window.__timelineLayerSwap(a,b);if(window.__upgradeSwap)window.__upgradeSwap(a,b);frames.forEach(f=>{[f.c[a],f.c[b]]=[f.c[b],f.c[a]];if(f.rig){const ra=f.rig[a],rb=f.rig[b];if(ra===undefined)delete f.rig[b];else f.rig[b]=ra; if(rb===undefined)delete f.rig[a];else f.rig[a]=rb}});cur.l=b;hist=[];sync()};
+const swapL=d=>{if(pre())return;if(window.__procBlock&&window.__procBlock())return;const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;markAllThumbs();[LM[a],LM[b]]=[LM[b],LM[a]];if(window.__timelineLayerSwap)window.__timelineLayerSwap(a,b);if(window.__upgradeSwap)window.__upgradeSwap(a,b);frames.forEach(f=>{[f.c[a],f.c[b]]=[f.c[b],f.c[a]];if(f.rig){const ra=f.rig[a],rb=f.rig[b];if(ra===undefined)delete f.rig[b];else f.rig[b]=ra; if(rb===undefined)delete f.rig[a];else f.rig[a]=rb}});cur.l=b;hist=[];sync()};
 $('lu').onclick=()=>swapL(1);$('lo').onclick=()=>swapL(-1);
-$('lshow').onclick=()=>{LM.forEach(m=>m.v=1);buildLY();render();save();};
-$('lhide').onclick=()=>{LM.forEach(m=>m.v=0);if(LM[cur.l])LM[cur.l].v=1;buildLY();render();save();};
+$('lshow').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;LM.forEach(m=>m.v=1);buildLY();render();save();};
+$('lhide').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;LM.forEach(m=>m.v=0);if(LM[cur.l])LM[cur.l].v=1;buildLY();render();save();};
 /* playback */
 let _playRaf=0,_playStartPerf=0,_playStartSec=0,_playLastFrame=-1;
 function _playRange(){ const a=LO(), b=HI(); return {a:Math.max(0,Math.min(a,b)), b:Math.max(a,b)}; }
@@ -711,11 +711,11 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
   const el=document.getElementById('layOp'); const lab=document.getElementById('layOpV');
   if(el && el.dataset.bound!=='1'){
     el.dataset.bound='1';
-    const apply=()=>{ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m.o=Math.max(0,Math.min(100,+el.value||0))/100; if(lab) lab.textContent=Math.round(m.o*100)+'%'; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); };
+    const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(m){ el.value=String(Math.round((m.o==null?1:m.o)*100)); if(lab) lab.textContent=Math.round((m.o==null?1:m.o)*100)+'%'; } return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m.o=Math.max(0,Math.min(100,+el.value||0))/100; if(lab) lab.textContent=Math.round(m.o*100)+'%'; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); };
     el.addEventListener('input', apply);
     el.addEventListener('change', apply);
   }
-  const bindNum=(id, vid, key, max=20)=>{ const e=document.getElementById(id), v=document.getElementById(vid); if(!e || e.dataset.bound==='1') return; e.dataset.bound='1'; const apply=()=>{ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m[key]=Math.max(0,Math.min(max,+e.value||0)); if(v) v.textContent=String(Math.round(m[key])); if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); }; e.addEventListener('input',apply); e.addEventListener('change',apply); };
+  const bindNum=(id, vid, key, max=20)=>{ const e=document.getElementById(id), v=document.getElementById(vid); if(!e || e.dataset.bound==='1') return; e.dataset.bound='1'; const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(m&&v) v.textContent=String(Math.round(m[key]||0)); if(m) e.value=String(Math.round(m[key]||0)); return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m[key]=Math.max(0,Math.min(max,+e.value||0)); if(v) v.textContent=String(Math.round(m[key])); if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); }; e.addEventListener('input',apply); e.addEventListener('change',apply); };
   bindNum('layBlur','layBlurV','blur',20);
   bindNum('layChroma','layChromaV','chroma',20);
 }
@@ -725,7 +725,7 @@ function setupFrameMeta(){
     const bind=(el,key)=>{
       if(!el||el.dataset.bound==='1') return;
       el.dataset.bound='1';
-      const apply=()=>{ const fr=frames&&frames[cur.f]; if(!fr) return; const v=el.value.trim(); if(v) fr[key]=v; else delete fr[key]; if(typeof buildTL==='function') buildTL(); if(typeof save==='function') save(); };
+      const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const fr=frames&&frames[cur.f]; if(el) el.value=(fr&&fr[key])||''; return; } const fr=frames&&frames[cur.f]; if(!fr) return; const v=el.value.trim(); if(v) fr[key]=v; else delete fr[key]; if(typeof buildTL==='function') buildTL(); if(typeof save==='function') save(); };
       el.addEventListener('input',apply);
       el.addEventListener('change',apply);
     };

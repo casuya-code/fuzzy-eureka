@@ -39,6 +39,7 @@ function importPoseLibraryObject(obj){
 $('pimPose').onclick=()=>{ $('pifPose').click(); };
 $('pifPose').onchange=async(e)=>{
   const f=e.target.files && e.target.files[0]; e.target.value=''; if(!f) return;
+  if(window.__procBlock&&window.__procBlock()) return;
   try{
     const txt=await f.text();
     const obj=JSON.parse(txt);
