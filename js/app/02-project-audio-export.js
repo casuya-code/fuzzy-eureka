@@ -998,7 +998,7 @@ function _viralSceneDraw(c,W,H,t,anim,thumb){
       const sx=W*0.16+i*W*0.082,sy=floorY-i*H*0.055;
       c.fillStyle='#14161f';c.strokeStyle='rgba(244,241,234,0.35)';c.lineWidth=2*u;
       _viralRRPath(c,sx,sy-H*0.035,W*0.075,H*0.035,6*u);c.fill();c.stroke();
-      c.fillStyle=i%2?'rgba(255,59,92,0.75)':'rgba(255,217,224,0.8)';
+      c.fillStyle=i%2?('rgba('+(anim.accentRGB||[255,59,92]).join(',')+',0.75)'):'rgba(255,217,224,0.8)';
       _viralRRPath(c,sx+5*u,sy-H*0.035+4*u,W*0.075-10*u,H*0.035-8*u,4*u);c.fill();
       c.fillStyle='rgba(244,241,234,0.05)';c.fillRect(sx+W*0.03,sy,W*0.014,floorY-sy);
     }
@@ -1259,7 +1259,7 @@ function _viralSceneDraw(c,W,H,t,anim,thumb){
   c.save();
   c.translate(pillX+pillW/2,pillY+pillH/2);c.scale(pop,pop);c.translate(-pillW/2,-pillH/2);
   c.fillStyle='rgba(10,10,12,0.72)';
-  c.strokeStyle=fol===0?'rgba(244,241,234,0.3)':'rgba(255,59,92,0.85)';
+  c.strokeStyle=fol===0?'rgba(244,241,234,0.3)':('rgba('+(anim.accentRGB||[255,59,92]).join(',')+',0.85)');
   c.lineWidth=2*u;
   _viralRRPath(c,0,0,pillW,pillH,16*u);c.fill();c.stroke();
   _viralHeart(c,26*u,pillH/2,13*u,fol===0?'#6d6a63':accent);
@@ -1308,7 +1308,9 @@ function _viralDrawScene(target,anim,tf,opts){
   const step=Math.max(0,Math.min(anim.total-1,Math.floor(f+1e-6)));
   let t=step/anim.fps;
   if(step>=anim.total-1)t=Math.max(0,anim.total/anim.fps-0.01);
-  _viralSceneDraw(target,anim.W,anim.H,t,anim,!!(opts&&opts.thumb));
+  const tw=(target&&target.canvas&&target.canvas.width)||anim.W;const th=(target&&target.canvas&&target.canvas.height)||anim.H;
+  if(tw===anim.W&&th===anim.H){_viralSceneDraw(target,anim.W,anim.H,t,anim,!!(opts&&opts.thumb));return}
+  target.save();target.scale(tw/anim.W,th/anim.H);_viralSceneDraw(target,anim.W,anim.H,t,anim,!!(opts&&opts.thumb));target.restore();
 }
 /* ---------------- audio cue synthesis (playback + offline export) ---------------- */
 function _viralNoiseBuf(ac,dur){
@@ -1410,7 +1412,7 @@ function _viralDockBuild(anim){
   const spd=anim.speeds.map(s=>'<button type="button" data-vsp="'+s+'" style="'+bSpd+'">'+s+'×</button>').join('');
   dock.innerHTML='<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px">'+
     '<strong style="font-family:\'Bebas Neue\',Impact,sans-serif;letter-spacing:.04em;font-size:18px">THE VIRAL PERSON</strong>'+
-    '<span id="viralActLabel" style="color:#ff3b5c;font-weight:700"></span>'+
+    '<span id="viralActLabel" style="color:'+anim.accent+';font-weight:700"></span>'+
     '<span style="margin-left:auto;color:#9a978f">Speed</span>'+spd+
     '<span id="viralSpeedLabel" style="font-family:\'Space Mono\',monospace;font-size:10px;color:#9a978f"></span>'+
     '<button type="button" data-vrestart="1" title="Jump to the first frame" style="'+bAct+'">⟲ Restart</button>'+
@@ -1463,7 +1465,7 @@ function _viralDockBuild(anim){
   strip.querySelectorAll('[data-vsec]').forEach(b=>{b.onclick=()=>jump((+b.dataset.vsec)*fps)});
   // rAF monitor: active thumb/act highlight, auto-scroll, readout (only touches the DOM when something changes)
   let lastSec=-1,lastAct=-1,lastMine=null,lastF=-1,lastFollow=-1;
-  const setActBtns=n=>{dock.querySelectorAll('[data-vact]').forEach(b=>{const on=+b.dataset.vact===n;b.style.borderColor=on?'#ff3b5c':'#2a3340';b.style.background=on?'#2a1219':'#101012';b.style.color=on?'#fff':'#c9c5ba';b.setAttribute('aria-pressed',on?'true':'false')})};
+  const setActBtns=n=>{dock.querySelectorAll('[data-vact]').forEach(b=>{const on=+b.dataset.vact===n;b.style.borderColor=on?anim.accent:'#2a3340';b.style.background=on?'#2a1219':'#101012';b.style.color=on?'#fff':'#c9c5ba';b.setAttribute('aria-pressed',on?'true':'false')})};
   const mon=()=>{
     if(tok!==window.__viralDockTok)return;
     const dd=document.getElementById('viralDock');if(!dd)return;
@@ -1482,7 +1484,7 @@ function _viralDockBuild(anim){
         if(pb){pb.style.borderColor='#26262b';pb.style.background='#101012'}
         const ab=strip.querySelector('[data-vsec="'+sec+'"]');
         if(ab){
-          ab.style.borderColor='#ff3b5c';ab.style.background='#17171a';
+          ab.style.borderColor=anim.accent;ab.style.background='#17171a';
           if(f!==lastF){
             const L=ab.offsetLeft-strip.clientWidth/2+ab.clientWidth/2;
             try{strip.scrollTo({left:Math.max(0,L),behavior:'smooth'})}catch(e){strip.scrollLeft=Math.max(0,L)}
