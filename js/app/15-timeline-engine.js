@@ -2244,6 +2244,7 @@
   }
 
   window.__timelineFramesInsert = function (at, count, duplicateFrom) {
+    if (window.__procBlock&&window.__procBlock()) return;
     if (isNestedEdit()) return;
     const s = timelineScene();
     if (!s) return;
@@ -2254,6 +2255,7 @@
     commitAfterFrameRemap(remapTkInsert(a, c, dup));
   };
   window.__timelineFramesDelete = function (at) {
+    if (window.__procBlock&&window.__procBlock()) return;
     if (isNestedEdit()) return;
     const s = timelineScene();
     if (!s) return;
@@ -2263,6 +2265,7 @@
     commitAfterFrameRemap(remapTkDelete(a));
   };
   window.__timelineFramesInsertRange = function (at, count) {
+    if (window.__procBlock&&window.__procBlock()) return false;
     if (isNestedEdit()) return false;
     const s = timelineScene();
     if (!s) return false;
@@ -2275,6 +2278,7 @@
     return true;
   };
   window.__timelineFramesDeleteRange = function (from, to) {
+    if (window.__procBlock&&window.__procBlock()) return false;
     if (isNestedEdit()) return false;
     const s = timelineScene();
     if (!s) return false;
@@ -2287,6 +2291,7 @@
     return true;
   };
   window.__timelineFramesSwap = function (a, b) {
+    if (window.__procBlock&&window.__procBlock()) return;
     if (isNestedEdit()) return;
     const s = timelineScene();
     if (!s) return;
