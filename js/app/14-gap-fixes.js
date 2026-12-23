@@ -182,7 +182,7 @@ window.__gapPoseStep=()=>GF.poseStep;
 window.__gapSmearDown=smearDown;window.__gapSmearMove=smearMove;window.__gapSmearUp=smearUp;
 window.__gapDrawRigSmear=drawRigSmear;
 const bind=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
-bind('impactCombo',impactCombo);
+bind('impactCombo',()=>{if(window.__procBlock&&window.__procBlock())return; impactCombo()});
 bind('armStretchMore',()=>limbStretch('arm',1.15));bind('armStretchLess',()=>limbStretch('arm',.9));bind('armStretchReset',()=>limbStretch('arm',1));
 bind('legStretchMore',()=>limbStretch('leg',1.15));bind('legStretchLess',()=>limbStretch('leg',.9));bind('legStretchReset',()=>limbStretch('leg',1));
 bind('autoSmearToggle',()=>{GF.autoSmear=!GF.autoSmear;$('autoSmearToggle').textContent=GF.autoSmear?'Auto smear: on':'Auto smear: off';flash(GF.autoSmear?'Automatic smears on':'Automatic smears off')});

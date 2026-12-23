@@ -45,7 +45,7 @@ function drawPins(c,pose){
 window.__upgradePinAt=pinAt;window.__upgradePinDraw=drawPins;window.__upgradePinsApply=applyPins;
 $('cv').ondblclick=e=>{const r=$('cv').getBoundingClientRect();pinAt({x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height})};
 
-function forRange(fn){if(pre())return;const a=LO(),b=HI();for(let i=a;i<=b;i++)fn(frames[i],i);hist=[];sync()}
+function forRange(fn){if(pre())return;if(window.__procBlock&&window.__procBlock())return; const a=LO(),b=HI();for(let i=a;i<=b;i++)fn(frames[i],i);hist=[];sync()}
 function remapHold(mode,i){
   const a=LO(),t=(i-a)/Math.max(1,HI()-a);
   if(mode==='slow')return 1+Math.round(3*Math.sin(Math.PI*t));
@@ -57,7 +57,7 @@ $('on2').onclick=()=>{forRange(f=>f.h=2);flash('On-twos: holds set to 2')};
 $('normT').onclick=()=>{forRange(f=>f.h=1);flash('Normal timing restored')};
 $('slowB').onclick=()=>{forRange((f,i)=>f.h=remapHold('slow',i));flash('Slow-motion burst applied')};
 $('remapGo').onclick=()=>{const m=$('remapMode').value;forRange((f,i)=>f.h=remapHold(m,i));flash('Timing remap: '+m)};
-$('on2All').onchange=e=>{UP.on2=e.target.checked;if(UP.on2)frames.forEach(f=>f.h=2);hist=[];sync();flash(UP.on2?'Global on-twos on':'Global on-twos off')};
+$('on2All').onchange=e=>{if(window.__procBlock&&window.__procBlock())return; UP.on2=e.target.checked;if(UP.on2)frames.forEach(f=>f.h=2);hist=[];sync();flash(UP.on2?'Global on-twos on':'Global on-twos off')};
 
 function stretchRig(v,label){
   if(!isRig(cur.l))return flash('Select a Rig layer first');

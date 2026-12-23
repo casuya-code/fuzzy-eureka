@@ -185,7 +185,7 @@ $('parBind').onclick=()=>{
   const sock=$('sockSel').value||'hip';const m=LM[cur.l];m.parent=p;m.socket=sock;m.anchor=socketPos(p,cur.f,sock);syncUI();sync();flash('Parent socket bound: '+LM[p].n+' '+sock);
 };
 $('parClear').onclick=()=>{const m=LM[cur.l];if(!m)return;delete m.parent;delete m.socket;delete m.anchor;sync();flash('Parent cleared')};
-$('maskSet').onclick=()=>{const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer');m.mask=+v;sync();render();flash('Live mask bound')};
+$('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer');m.mask=+v;sync();render();flash('Live mask bound')};
 $('maskClear').onclick=()=>{const m=LM[cur.l];if(!m)return;delete m.mask;render();flash('Live mask cleared')};
 $('grpSet') && ($('grpSet').onclick=()=>{const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
 $('grpClear') && ($('grpClear').onclick=()=>{const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
@@ -225,7 +225,7 @@ function sceneDrawLayer(target,c,m,i,fr,ox,oy){
   c.globalAlpha=m.o==null?1:m.o;c.drawImage(tmp,0,0);c.restore();return true;
 }
 function shatterUI(){
-  if(pre()||busy)return;const L=cur.l;if(isRig(L)||!LM[L])return flash('Select a raster layer for shatter');
+  if(pre()||busy)return;if(window.__procBlock&&window.__procBlock())return; const L=cur.l;if(isRig(L)||!LM[L])return flash('Select a raster layer for shatter');
   const base=clone(frames[cur.f]),arr=[];
   for(let s=0;s<8;s++){
     const g=clone(base),x=g.c[L].getContext('2d');x.save();x.fillStyle=LM[L].glowC||'#9ad7ff';x.strokeStyle='#fff';x.lineWidth=1;
@@ -245,7 +245,7 @@ window.__upgradeSceneLoad=async d=>symsLoad(d.syms);
 window.__upgradeSceneReset=()=>{UP.syms=[];syncUI()};
 $('symRename') && ($('symRename').onclick=()=>{const s=symCurrent(); if(!s) return flash('No symbol selected'); const n=$('symName'); const v=(n&&n.value||'').trim(); if(!v) return flash('Enter a symbol name'); s.n=v; syncUI(); save(); flash('Symbol renamed: '+v);});
 $('symPlace') && ($('symPlace').onclick=()=>{
-  const s=symCurrent(); if(!s) return flash('No symbol selected');
+  if(window.__procBlock&&window.__procBlock())return; const s=symCurrent(); if(!s) return flash('No symbol selected');
   if(!s.id) s.id='sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
   s.overlay = false; // instance layer will render it
   if(window.__timelineLayerRemap) window.__timelineLayerRemap(cur.l+1,1);
@@ -254,7 +254,7 @@ $('symPlace') && ($('symPlace').onclick=()=>{
   cur.l++; hist=[]; sync(); flash('Symbol instance placed');
 });
 $('symConvertLayer') && ($('symConvertLayer').onclick=()=>{
-  if(pre()||busy) return;
+  if(pre()||busy) return;if(window.__procBlock&&window.__procBlock())return; 
   const m=LM[cur.l]; if(!m) return;
   if(m.type==='folder') return flash('Cannot convert a folder layer');
   if(m.type==='symbol') return flash('Layer is already a symbol instance');
