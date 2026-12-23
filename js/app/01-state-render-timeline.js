@@ -213,6 +213,7 @@ function compose(fr,c,opts={}){
         if(window.__upgradeDrawSymbolLayer) window.__upgradeDrawSymbolLayer(target,m,i,fr,ox,oy,_tf,_tMat);
         return;
       }
+      if(m._specAnim){ target.save(); if(ox||oy) target.translate(ox,oy); if(typeof _rigSpecAnimDraw==='function')_rigSpecAnimDraw(target,m._specAnim,_tf); target.restore(); return; }
       if(m.type==='rig'){
         const pose=(fr.rig&&fr.rig[i])||m.rig; if(pose){
           target.save(); if(ox||oy) target.translate(ox,oy);
