@@ -124,6 +124,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
   if(!LM[cur.l].v){flash('Layer is hidden');return}
   if(LM[cur.l].lock){flash('Layer is locked');return}
   {let _g=LM[cur.l].group,_c=0;while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){if(LM[_g].lock){flash('Folder is locked');return}_g=LM[_g].group}}
+  if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return}
   if(tool=='smear'&&window.__gapSmearDown&&window.__gapSmearDown(p))return;
   if(tool=='vec'&&window.__upgradeVecDown&&window.__upgradeVecDown(p))return;
   let coachResult=null;
