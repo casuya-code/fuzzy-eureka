@@ -14,7 +14,7 @@ $('fd').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){
 $('fx').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(frames.length<2)return;frames.splice(cur.f,1);if(window.__timelineFramesDelete)window.__timelineFramesDelete(cur.f);hist=[];cur.f=Math.min(cur.f,frames.length-1);sync()};
 $('fl').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i-1,i);hist=[];go(i-1)};
 $('fr2').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i,i+1);hist=[];go(i+1)};
-$('h1').onclick=()=>{frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
+$('h1').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
 $('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=()=>{const a=SC[si]&&SC[si]._sceneScript;if(a){if(+$('fps').value!==a.fps){$('fps').value=a.fps;flash('FPS is fixed by the scene script ('+a.fps+' fps)')}return}buildTL()};
 $('bgc').oninput=e=>{bg=e.target.value;sync()};
 /* layers */
@@ -665,6 +665,7 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
     });
   }
   function reverseRange(){
+    if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
     const a=LO(), b=HI();
     if(b<=a) { flash('Set a From/To range with at least 2 frames'); return; }
@@ -777,6 +778,7 @@ function setupFrameMeta(){
     window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked);
   }
   function duplicateRange(){
+    if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
     const a=LO(), b=HI();
     if(b<a) return;
@@ -812,6 +814,7 @@ function setupFrameMeta(){
   };
   window.__getRangeClip=function(){ return rangeClip ? rangeClip.length : 0; };
   function insertFrameRangeAction(){
+    if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
     const a=LO(), b=HI();
     if(b<a){ flash('Set a From/To range'); return; }
@@ -831,6 +834,7 @@ function setupFrameMeta(){
     flash('Inserted '+count+' blank frame(s) at '+(at+1));
   }
   function removeFrameRangeAction(){
+    if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
     const a=LO(), b=HI();
     if(b<a) return;
@@ -858,6 +862,7 @@ function setupFrameMeta(){
     flash('Copied range '+(a+1)+'-'+(b+1)+' ('+rangeClip.length+' frames)');
   }
   function pasteFrameRangeAction(){
+    if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
     if(!rangeClip || !rangeClip.length){ flash('Copy a frame range first'); return; }
     for(let i=0;i<rangeClip.length;i++){
@@ -879,6 +884,7 @@ function setupFrameMeta(){
     flash('Pasted '+copies.length+' frame(s) after frame '+at);
   }
   function tagFrameRangeAction(){
+    if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
     const a=LO(), b=HI();
     if(b<a) return;
@@ -918,6 +924,7 @@ function setupFrameMeta(){
     if(btn && btn.dataset.bound!=='1'){ btn.dataset.bound='1'; btn.addEventListener('click',()=>{ if(inp) inp.click(); }); }
     if(inp && inp.dataset.bound!=='1'){ inp.dataset.bound='1'; inp.addEventListener('change', async (e)=>{
       const files=[...((e.target&&e.target.files)||[])]; e.target.value=''; if(!files.length) return;
+      if(window.__procBlock&&window.__procBlock()) return;
       if(typeof pre==='function' && pre()) return;
       if(typeof busy!=='undefined' && busy) return;
       files.sort((a,b)=>a.name.localeCompare(b.name, undefined, {numeric:true,sensitivity:'base'}));

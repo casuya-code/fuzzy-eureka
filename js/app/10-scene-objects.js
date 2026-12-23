@@ -22,7 +22,7 @@ async function symsLoad(list){
   syncUI();
 }
 function symAdd(){
-  if(pre()||busy)return;const arr=[], srcFrames=[];
+  if(pre()||busy)return; if(window.__procBlock&&window.__procBlock())return; const arr=[], srcFrames=[];
   for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c); srcFrames.push(clone(frames[i]));}
   if(!arr.length)return flash('No frames in range');
   const sym=symNorm({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Symbol '+(UP.syms.length+1),type:'graphic',frames:arr,srcFrames,srcLM:(typeof cloneLMState==='function'?cloneLMState(LM):undefined),x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
@@ -59,7 +59,7 @@ function symApply(){
 }
 $('symAdd').onclick=symAdd;
 $('symUpdate') && ($('symUpdate').onclick=()=>{
-  if(pre()||busy) return;
+  if(pre()||busy) return; if(window.__procBlock&&window.__procBlock())return; 
   const s=symCurrent(); if(!s) return flash('No symbol selected');
   const arr=[], srcFrames=[];
   for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c); srcFrames.push(clone(frames[i]));}

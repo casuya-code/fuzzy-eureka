@@ -83,7 +83,7 @@ window.__upgradeVecUp=vecUp;
 /* 3.3 live shatter fracture along detected window edge bounds */
 const _liveShatter=liveShatter;
 liveShatter=function(){
-  if(pre()||busy)return;const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
+  if(pre()||busy)return; if(window.__procBlock&&window.__procBlock())return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
   const src=mk(),q=layerCanvas(li,cur.f);if(q)src.getContext('2d').drawImage(q,0,0);
   let minX=W,minY=H,maxX=0,maxY=0,found=0;
   try{const d=src.getContext('2d').getImageData(0,0,W,H).data;const step=4;for(let y=0;y<H;y+=step)for(let x=0;x<W;x+=step){const i=(y*W+x)*4,a=d[i+3];if(a>40){found++;if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y}}}catch(e){}
@@ -130,7 +130,7 @@ function poseStepLabel(){
   else el.textContent='Track: '+((+($('fps')&&$('fps').value))||12)+'fps';
 }
 function poseStepToggle(){
-  GF.poseStep=!GF.poseStep;
+  if(window.__procBlock&&window.__procBlock())return; GF.poseStep=!GF.poseStep;
   const fpsEl=$('fps');
   if(GF.poseStep){
     GF._posePrev={fps:fpsEl?fpsEl.value:12,on2:!!UP.on2};

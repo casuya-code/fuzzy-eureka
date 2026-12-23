@@ -239,7 +239,7 @@ function pathOverlay(c,fi){
   });c.restore();
 }
 function pathEdit(fn,msg){
-  const s=pathSel();if(!s)return flash('Select a vector stroke first');
+  if(window.__procBlock&&window.__procBlock())return; const s=pathSel();if(!s)return flash('Select a vector stroke first');
   vecPush();fn(s);save();sync();render();flash(msg);
 }
 function pathSelect(step){
@@ -276,7 +276,7 @@ $('pathDelNode').onclick=()=>pathEdit(s=>{
   const ns=s.p||[];if(PATH.node<0||ns.length<3)return;const idx=PATH.node;ns.splice(idx,1);if(Array.isArray(s.widths)&&s.widths.length===ns.length+1)s.widths.splice(idx,1);PATH.node=-1;
 },'Node deleted');
 $('pathDelStroke').onclick=()=>{
-  const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
+  if(window.__procBlock&&window.__procBlock())return; const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
   vecPush(); list.splice(PATH.sel,1); PATH.sel=Math.min(PATH.sel, list.length-1); PATH.node=-1; save(); sync(); render(); flash('Vector stroke deleted');
 };
 $('pathSimplify') && ($('pathSimplify').onclick=()=>pathEdit(s=>{
@@ -327,7 +327,7 @@ $('pathReverse') && ($('pathReverse').onclick=()=>pathEdit(s=>{
   PATH.node = (PATH.node>=0 && PATH.node<ns.length) ? (ns.length-1-PATH.node) : -1;
 },'Path reversed'));
 $('pathDup') && ($('pathDup').onclick=()=>{
-  const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
+  if(window.__procBlock&&window.__procBlock())return; const list=pathList(); if(!list.length || PATH.sel<0 || !list[PATH.sel]) return flash('Select a vector stroke first');
   vecPush();
   const copy=JSON.parse(JSON.stringify(list[PATH.sel]));
   if(Array.isArray(copy.p)) copy.p = copy.p.map(pt=>{ const n=pt.slice(); n[0]=(n[0]||0)+10; n[1]=(n[1]||0)+10; return n; });

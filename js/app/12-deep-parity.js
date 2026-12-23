@@ -43,7 +43,7 @@ function impactEnergy(fi){
 
 /* Editable nested timeline: each cycle keeps its own keyframes and playhead. */
 function nestedAdd(){
-  if(pre()||busy)return;const arr=[],src=[];
+  if(pre()||busy)return; if(window.__procBlock&&window.__procBlock())return; const arr=[],src=[];
   for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
   const s=(typeof symNorm==='function'?symNorm: (x=>x))({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1});
@@ -218,7 +218,7 @@ function cloneLMState(list){return list.map(m=>{
   return o;
 })}
 function openNested(){
-  const s=symbolEditSelected();if(!s)return flash('Select a symbol to edit');
+  if(window.__procBlock&&window.__procBlock())return; const s=symbolEditSelected();if(!s)return flash('Select a symbol to edit');
   if(NEST_BACK)return flash('Save symbol edit first');
   if(pre())return;
   if(!s.srcFrames||!s.srcFrames.length){
