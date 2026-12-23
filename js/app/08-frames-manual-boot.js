@@ -75,6 +75,8 @@ function _timeOfFrame(i, fromStart){
   let t=0; for(let k=r.a;k<i&&k<frames.length;k++) t+=Math.max(1,+(frames[k]?.h||1))/fps; return t;
 }
 function _absTimeOfFrame(i){ return _timeOfFrame(i,true); }
+/* change scene-script playback speed without jumping the clock mid-play */
+window.__setViralSpeed=function(v){ v=+v>0?+v:1; const now=performance.now(); if(typeof playing!=='undefined'&&playing){ const old=window.__viralPlaySpeed||1; const elapsed=Math.max(0,(now-_playStartPerf)/1000)*old; _playStartSec+=elapsed; _playStartPerf=now; window.__viralPrevT=null; } window.__viralPlaySpeed=v; };
 function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();window.__viralPrevT=null;$('pl').textContent='Play';$('pl').classList.add('on');sync()}
 function _stepRigPropForFrame(fi){
   const f=frames[fi]; if(!f) return;
@@ -87,7 +89,8 @@ function tick(ts){
   const r=_playRange();
   if(_playStartPerf==null) _playStartPerf=ts||performance.now();
   const now = (typeof ts==='number'?ts:performance.now());
-  let sec = _playStartSec + Math.max(0,(now-_playStartPerf)/1000) * (window.__viralPlaySpeed||1);
+  const _vsp=(SC[si]&&SC[si]._sceneScript)?(window.__viralPlaySpeed||1):1;
+  let sec = _playStartSec + Math.max(0,(now-_playStartPerf)/1000) * _vsp;
   let s=_frameAtPlayTime(sec);
   if(s.atEnd && sec >= (s.duration||0) - 0.0005){
     if(!$('lp').checked) { cur.f=r.b; sync(); return stop(); }
@@ -101,9 +104,11 @@ function tick(ts){
     s=_frameAtPlayTime(sec);
   }
   if(SC[si]&&SC[si]._sceneScript&&typeof _viralCueTick==='function'){
+    const anim=SC[si]._sceneScript,dur=anim.total/anim.fps;
+    const rangeOff=Math.min(dur,_absTimeOfFrame(r.a));
+    const curFilmT=Math.min(dur,rangeOff+sec);
     const prevT=window.__viralPrevT;
-    const curFilmT=Math.min(SC[si]._sceneScript.total/SC[si]._sceneScript.fps,sec);
-    if(prevT!=null&&curFilmT>=prevT&&curFilmT-prevT<0.6){try{_viralCueTick(SC[si]._sceneScript,prevT,curFilmT)}catch(e){}}
+    if(prevT!=null&&curFilmT>=prevT&&curFilmT-prevT<0.6){try{_viralCueTick(anim,prevT,curFilmT)}catch(e){}}
     window.__viralPrevT=curFilmT;
   }
   const fi = Math.max(0, Math.min(frames.length-1, s.index|0));
