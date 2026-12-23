@@ -62,16 +62,23 @@ let stretchedJoints=pose=>{
 function drawRig(c,pose,opts={}){
   const j=stretchedJoints(pose),sw=pose.width||6,sc=pose.scale||1;
   const bone=(a,b)=>{c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()};
-  const limb=(a,b,d)=>{ // smooth curved limb through joint b
-    c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(b.x,b.y,d.x,d.y);c.stroke();
+  const limb=(a,b,d)=>{ // rounded limb: one quadratic that passes exactly through the elbow/knee joint b
+    const qx=2*b.x-0.5*(a.x+d.x),qy=2*b.y-0.5*(a.y+d.y);
+    c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(qx,qy,d.x,d.y);c.stroke();
+  };
+  const smoothPath=(pts)=>{
+    c.beginPath();c.moveTo(pts[0].x,pts[0].y);
+    for(let i=0;i<pts.length-1;i++){
+      const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)],t=0.9;
+      c.bezierCurveTo(p1.x+(p2.x-p0.x)/6*t,p1.y+(p2.y-p0.y)/6*t,p2.x-(p3.x-p1.x)/6*t,p2.y-(p3.y-p1.y)/6*t,p2.x,p2.y);
+    }
+    c.stroke();
   };
   c.save();
   c.lineCap='round';c.lineJoin='round';c.strokeStyle=pose.stroke||'#16202b';c.lineWidth=sw;
   if(opts.glow||LM.glowTmp){c.shadowColor=opts.glowC||'#7df9ff';c.shadowBlur=opts.glow||8}
   // spine (quadratic Bézier with control point)
-  if(j.head&&j.neck&&j.spineCtrl&&j.hip){
-    c.beginPath();c.moveTo(j.head.x,j.head.y);c.quadraticCurveTo(j.neck.x,j.neck.y,j.spineCtrl.x,j.spineCtrl.y);c.quadraticCurveTo(j.spineCtrl.x,j.spineCtrl.y,j.hip.x,j.hip.y);c.stroke();
-  }
+  if(j.head&&j.neck&&j.spineCtrl&&j.hip){smoothPath([j.head,j.neck,j.spineCtrl,j.hip])}
   // spine control handle (draggable)
   c.shadowBlur=0;c.fillStyle=opts.handle||pose.handle?'#ff6b6b':'rgba(255,107,107,0.8)';
   if((opts.handle||pose.handle)&&j.spineCtrl){c.beginPath();c.arc(j.spineCtrl.x,j.spineCtrl.y,Math.max(4,sw*0.65),0,Math.PI*2);c.fill();c.strokeStyle='#ff6b6b';c.stroke()}
@@ -111,18 +118,23 @@ function drawRig(c,pose,opts={}){
     c.fillStyle=pose.stroke||'#16202b';
     c.strokeStyle=pose.stroke||'#16202b';
     c.lineCap='round';c.lineJoin='round';
-    c.beginPath();c.ellipse(cx,cy,palmR*1.12,palmR,ang,0,Math.PI*2);c.fill();
+    c.lineWidth=hs*0.58;
+    c.beginPath();c.moveTo(hand.x,hand.y);c.lineTo(cx,cy);c.stroke();
+    c.beginPath();c.ellipse(cx,cy,palmR*1.14,palmR,ang,0,Math.PI*2);c.fill();
     c.lineWidth=Math.max(1.5,sw*0.30);
     const flens=[0.72,0.95,0.90,0.72];
     for(let i=0;i<4;i++){
       const off=(i-1.5)*0.19,fa=ang+off;
       const fx=cx+Math.cos(fa)*palmR*0.85,fy=cy+Math.sin(fa)*palmR*0.85;
       const tx=fx+Math.cos(fa+off*0.15)*hs*flens[i],ty=fy+Math.sin(fa+off*0.15)*hs*flens[i];
-      c.beginPath();c.moveTo(fx,fy);c.lineTo(tx,ty);c.stroke();
+      const m1x=(fx+tx)/2-Math.sin(fa)*hs*0.07,m1y=(fy+ty)/2+Math.cos(fa)*hs*0.07;
+      c.beginPath();c.moveTo(fx,fy);c.quadraticCurveTo(m1x,m1y,tx,ty);c.stroke();
     }
     c.lineWidth=Math.max(1.5,sw*0.32);
     const ta=ang-0.95,bx=cx+Math.cos(ang)*palmR*0.35,by=cy+Math.sin(ang)*palmR*0.35;
-    c.beginPath();c.moveTo(bx,by);c.lineTo(bx+Math.cos(ta)*hs*0.62,by+Math.sin(ta)*hs*0.62);c.stroke();
+    const ttx=bx+Math.cos(ta)*hs*0.62,tty=by+Math.sin(ta)*hs*0.62;
+    const tmx=(bx+ttx)/2+Math.cos(ta+0.35)*hs*0.12,tmy=(by+tty)/2+Math.sin(ta+0.35)*hs*0.12;
+    c.beginPath();c.moveTo(bx,by);c.quadraticCurveTo(tmx,tmy,ttx,tty);c.stroke();
     c.restore();
   };
   drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);
