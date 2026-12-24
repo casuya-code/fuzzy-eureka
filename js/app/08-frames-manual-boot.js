@@ -309,6 +309,7 @@ const USER_MANUAL_SECTIONS=[
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
     ['Pose Presets + Save/Delete/Import','Store and reuse rig poses. "Import poses" loads a pose-library JSON (like Gemini pose presets), maps it to this app\'s rig joints, and adds buttons you can apply to a selected Rig layer. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost. Imported poses are scaled to match the app rig size. Older imported poses auto-rescale when you click them (or re-import).'],
+    ['Pose Capture (AI, MVP)','Capture Pose (AI) in the Rig panel opens a lazy-loaded on-device pose capture modal. Click Load AI only when needed (MediaPipe model downloads on first use), then use webcam or upload a video/image, preview the mapped rig pose, Apply frame, or Record sampled keyframes to the current rig/scene. Frames stay on-device (not sent to Groq/server). Prototype page: pose-lab.html. Validate on target Android/device before production use.'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
