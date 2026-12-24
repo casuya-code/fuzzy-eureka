@@ -1,5 +1,9 @@
 /* Full-canvas getImageData() forces a GPU readback and stalls paint on pointerdown.
    Canvas-to-canvas copies keep undo snapshots and hit tests on the fast path. */
+function setDirectorCoachFeedback(step,text){
+  if(typeof window.__directorSetFeedback==='function'){ window.__directorSetFeedback(step,text); return; }
+  try{ const st=document.getElementById('directorStatus'); if(st&&text) st.textContent=String(text); }catch(e){}
+}
 const snapCtx=x=>{const c=mk();c.getContext('2d').drawImage(x.canvas,0,0);return c};
 const restoreCtx=(x,s)=>{x.clearRect(0,0,W,H);x.drawImage(s,0,0)};
 const HIT=document.createElement('canvas');HIT.width=HIT.height=1;
@@ -117,9 +121,18 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
     }
   }
   if(tool=='move'||tool=='rot'||tool=='scl'){
-    const hit=layerHitAt(p);
-    if(hit>=0 && hit!==cur.l){ cur.l=hit; buildLY(); render(); flash('Selected: '+(LM[cur.l]?.n||('Layer '+(cur.l+1)))); }
-    else if(hit<0){ const rsel=rigLayerHitAt(p); if(rsel>=0&&rsel!==cur.l){ cur.l=rsel; buildLY(); render(); flash('Selected: '+(LM[rsel]?.n||('Rig '+(rsel+1)))); } }
+    const coachStepNow = (directorCoach&&directorCoach.currentStep)?directorCoach.currentStep:null;
+    const coachGuided = !!(coachStepNow && (directorTool||directorPose||directorMotion||coachStepNow.requiredTool));
+    if(!coachGuided){
+      const hit=layerHitAt(p);
+      if(hit>=0 && hit!==cur.l){ cur.l=hit; buildLY(); render(); flash('Selected: '+(LM[cur.l]?.n||('Layer '+(cur.l+1)))); }
+      else if(hit<0){ const rsel=rigLayerHitAt(p); if(rsel>=0&&rsel!==cur.l){ cur.l=rsel; buildLY(); render(); flash('Selected: '+(LM[rsel]?.n||('Rig '+(rsel+1)))); } }
+    }else if(coachStepNow && (coachStepNow.requiredTool==='addStickman'||coachStepNow.requiredTool==='selectMove') && !isRig(cur.l)){
+      // Keep guided rig steps stable: prefer the current/nearest rig instead of switching to background pixels.
+      const rsel = (typeof rigLayerHitAt==='function') ? rigLayerHitAt(p) : -1;
+      const pick = rsel>=0 ? rsel : LM.findIndex(m=>m&&m.type==='rig');
+      if(pick>=0 && pick!==cur.l){ cur.l=pick; buildLY(); render(); }
+    }
   }
   if(!LM[cur.l].v){flash('Layer is hidden');return}
   if(LM[cur.l].lock){flash('Layer is locked');return}
@@ -129,19 +142,37 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
   if(tool=='vec'&&window.__upgradeVecDown&&window.__upgradeVecDown(p))return;
   let coachResult=null;
   if(directorCoach&&directorCoach.currentStep){
-    coachResult=directorCoach.verifyUserAction({type:'canvas-click',x:p.x,y:p.y,tool:directorTool,pose:directorPose,motion:directorMotion,time:tOf(cur.f)});
-    if(coachResult.matched){
-      renderDirectorChecklist();flash(`Director step ${coachResult.step.step} complete`);
-      if(coachResult.step.requiredTool==='addStickman'&&isRig(cur.l)){
-        const pose=rigCopy(getEditPose()),old=rigPoseFor(cur.f,cur.l)||LM[cur.l].rig;
-        hist.push({f:cur.f,l:cur.l,rig:rigCopy(old)});if(hist.length>30)hist.shift();redo=[];
-        const dx=p.x-pose.j.hip.x,dy=p.y-pose.j.hip.y;
-        for(const key in pose.j){pose.j[key].x+=dx;pose.j[key].y+=dy}
-        setRigPose(cur.f,cur.l,pose);LM[cur.l].rig=rigCopy(pose);sync1();return;
+    const coachStep=directorCoach.currentStep;
+    if(coachStep.requiredTool==='addStickman'&&!isRig(cur.l)){
+      // If the user already clicked +Rig (tool marked) but layer selection drifted, recover the rig layer.
+      const rigIdx = LM.findIndex(m=>m&&m.type==='rig');
+      if(directorTool==='addStickman' && rigIdx>=0){ cur.l=rigIdx; buildLY(); }
+      else { setDirectorCoachFeedback(coachStep,'Not yet — click +Rig first to add the hero rig, then click the red target (Prep Step handles time, pose and motion).'); }
+    }
+    if(!(coachStep.requiredTool==='addStickman'&&!isRig(cur.l))){
+      coachResult=directorCoach.verifyUserAction({type:'canvas-click',x:p.x,y:p.y,tool:directorTool,pose:directorPose,motion:directorMotion,time:tOf(cur.f)});
+      if(coachResult.matched){
+        if(window.__directorResetSelection) window.__directorResetSelection();
+        if(window.__directorClearFeedback) window.__directorClearFeedback();
+        renderDirectorChecklist();flash(`Director step ${coachResult.step.step} complete`);
+        if(coachResult.step.requiredTool==='addStickman'&&isRig(cur.l)){
+          const poseNames={neutral:'Neutral',tuckedFlip:'Tucked Flip',flyingKick:'Flying Kick',landingCrouch:'Landing Crouch',hoverGuard:'Hover Guard'};
+          let poseBase=null;
+          const want=poseNames[coachResult.step.requiredPose]||'';
+          if(want && typeof makeNamedPose==='function'){
+            try{ const built=makeNamedPose(want); if(built&&built.d) poseBase=rigCopy(built.d); }catch(e){}
+          }
+          const pose=poseBase||rigCopy(getEditPose()), old=rigPoseFor(cur.f,cur.l)||LM[cur.l].rig;
+          hist.push({f:cur.f,l:cur.l,rig:rigCopy(old)});if(hist.length>30)hist.shift();redo=[];
+          const dx=p.x-pose.j.hip.x,dy=p.y-pose.j.hip.y;
+          for(const key in pose.j){pose.j[key].x+=dx;pose.j[key].y+=dy}
+          setRigPose(cur.f,cur.l,pose);LM[cur.l].rig=rigCopy(pose);sync1();return;
+        }
+        if(coachResult.step.requiredTool==='addWindow'||coachResult.step.requiredTool==='addImpact'){render(0);return}
+      }else{
+        const hint=(typeof window.__directorMismatchHint==='function')?window.__directorMismatchHint(coachStep,{tool:directorTool,pose:directorPose,motion:directorMotion,time:tOf(cur.f),x:p.x,y:p.y}):'';
+        setDirectorCoachFeedback(coachStep,hint||coachResult.reason);
       }
-      if(coachResult.step.requiredTool==='addWindow'||coachResult.step.requiredTool==='addImpact'){render(0);return}
-    }else if(directorTool||directorPose||directorMotion){
-      $('directorStatus').textContent=coachResult.reason;
     }
   }
   // Rig layer interaction

@@ -14,9 +14,10 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 - Captions, reference image, audio tracks (dialogue/music/SFX) + basic lip-sync helper
 - Export: WebM/MP4 (browser support dependent), PNG frame
 - Save/Open project JSON (`.flipbook.json`)
-- Built-in AI panel (local actions + optional Groq-backed `/api/chat`)
-- **Manual** button (top bar): master in-app user manual explaining every UI control/action; update it whenever UI/features change
-- AI Director Coach: generates a structured scene checklist and a non-exported canvas guide overlay; online plans use the visitor's Groq API key, with an optional built-in sample plan
+- Import external scene-script JSON and rig-spec JSON (static or animated) with **Open project** as read-only procedural previews rendered on demand; scene scripts get an Act/Restart/Speed/PRINT SPEED dock under the timeline and fixed FPS. Editing tools are blocked on procedural scenes; Copy scene, Save project (stores the spec as `sceneScript`), playback and export work.
+- Built-in AI panel with rich chat answers (markdown-style formatting), timestamps, Copy / Forward / Regenerate message actions (Forward to Director Coach / clipboard / Web Share), clipboard Paste, multiline composer, Stop while generating, Clear chat and saved chat history, project-aware answers (live snapshot + instant local Project status + Project review/QA), one-sentence scene recipes (popup/window smash, dramatic impact), local actions + optional Groq-backed `/api/chat` (client timeout aligned with the server fallback deadline)
+- **Manual** button (top bar): master in-app user manual explaining every UI control/action; update it whenever UI/features change (also mirror changes in `MASTER FLIPBOOK ANIMATION STUDIO.md`)
+- AI Director Coach: generates a structured scene checklist and a non-exported canvas guide overlay, with progress bar, scene score pill, suggestion cards, quick scene-idea starters, Ctrl/Cmd+Enter generate, step time/tool/pose/motion chips and click-to-jump, Prep Step (time + tool/preset setup), Previous / Skip / Restart, detailed mismatch feedback, reset selections per step, saved plan progress, and online plans using the visitor's Groq API key plus a sample plan and keyword-based local quick-plan fallback when offline
 
 ## Project structure
 
@@ -39,6 +40,15 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 |   |   +-- 06-pose-import-director.js
 |   |   +-- 07-stamps-fx-backdrops.js
 |   |   +-- 08-frames-manual-boot.js
+|   |   +-- 09-studio-controls.js
+|   |   +-- 10-scene-objects.js
+|   |   +-- 11-vector-strokes.js
+|   |   +-- 12-deep-parity.js
+|   |   +-- 13-vector-path-editor.js
+|   |   +-- 14-gap-fixes.js
+|   |   +-- 15-timeline-engine.js
+|   |   +-- 16-shape-engine.js
+|   |   +-- 17-audio-mix.js
 |   +-- app-core.js           # original monolith (kept as reference, not loaded)
 |   +-- ai-assistant.js       # AI panel, local actions, Groq chat client
 |   +-- ava-engine.js         # AvA motion paths / impact FX / rig engine module
@@ -122,6 +132,12 @@ No build step is required.
 - The assistant can execute **safe predefined actions** (presets, camera shake/flash, FPS, playback, motion paths, etc.).
 - It does **not** execute arbitrary JavaScript.
 - It cannot generate arbitrary drawings/images from text; it can create rig/motion actions and guide manual drawing.
+- Both the local assistant knowledge base (`js/ai-assistant.js`) and the online prompt (`api/chat.js`) document scene-script / rig-spec procedural previews, the scene-script dock, and the read-only edit guard. There is no AI action to import files; the assistant directs users to **Open project**.
+- Chat answers render rich text with timestamps, stop/regenerate controls, saved local history and Copy/Forward actions; Forward can send a message into the Director Coach idea box.
+- The local assistant answers "Project status" and "Review my project" instantly (QA report: snapshot, wins, issues, next steps) and supports compound recipes such as "smash a popup", "kick the desktop window" and "make it more dramatic" using only safe actions. Online requests use a 50s client timeout matching the server's 45s model-fallback deadline, with one retry only on network failures.
+- Director shows progress, scene score, detailed step cards and mismatch hints; Prep Step sets the step time, Move tool when needed, pose/motion check preset and motion dropdown while action-button steps still require clicking the highlighted +Rig / window / impact button, then the red target. Previous / Skip / Restart control progress and selections reset after each step. Plan progress persists in localStorage. If online planning fails, a labelled local quick plan is built from the idea keywords instead of replacing nothing.
+- Online AI requests include a compact live project snapshot so answers can reference the current canvas, FPS, frames, scenes, layers and tool.
+- When UI/features change, update the in-app manual (`USER_MANUAL_SECTIONS` + version in `js/app/08-frames-manual-boot.js`), `MASTER FLIPBOOK ANIMATION STUDIO.md`, the local assistant KB, and the API prompt together.
 
 ## Development notes
 - `index.html` and `Flipbook Studio.html` are kept in sync intentionally.

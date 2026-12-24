@@ -470,6 +470,25 @@ class AvADirectorCoach {
     return true;
   }
 
+  prevStep() {
+    if (this.currentStepIndex <= 0) return false;
+    this.currentStepIndex--;
+    const step = this.currentStep;
+    if (step) { step.completed = false; step.skipped = false; }
+    this.confirmationUntil = 0;
+    this.confirmationTarget = null;
+    return true;
+  }
+
+  restart() {
+    if (!this.steps.length) return false;
+    this.steps.forEach((step) => { step.completed = false; step.skipped = false; });
+    this.currentStepIndex = 0;
+    this.confirmationUntil = 0;
+    this.confirmationTarget = null;
+    return true;
+  }
+
   verifyUserAction({ type, x, y, tool, pose, motion, time } = {}) {
     const step = this.currentStep;
     if (!step || type !== 'canvas-click') return { matched: false, reason: 'No guided canvas click.' };

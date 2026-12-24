@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-22.39` (Flipbook Studio)
+Version basis: in-app manual `2026-12-24.4` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -52,7 +52,7 @@ Format note: this is written as a phone-friendly reading guide with chapters. Re
 - Chapter 22: Library / Symbols (Advanced Foundation)
 - Chapter 23: AI Assistant
 - Chapter 24: Director Coach
-- Chapter 25: Saving, Exporting, and File Formats
+- Chapter 25: Saving, Exporting, and File Formats (includes scene-script / rig-spec imports)
 - Chapter 26: Keyboard Shortcuts Quick Reference
 - Chapter 27: Recipes - How to Get Specific Results (Step by Step)
 - Chapter 28: Troubleshooting, Known Limits, and Important Notes
@@ -1382,13 +1382,37 @@ Foundation step only:
 
 ### 23.1 Open AI
 - Click **AI** button (top bar).
-- Panel includes quick chips, chat log, and input box.
+- The panel has a header (Clear chat `+`, Close), a scrollable chat log, quick prompt chips (including Project status), and a multiline composer with Paste and Send.
+- Enter sends; Shift+Enter inserts a new line. The composer grows up to 120px.
+- Paste appends clipboard text (Clipboard API where permitted; otherwise use Ctrl/Cmd+V).
+- While an answer is generating, the Send button becomes **Stop**; click it to cancel.
+- The chat is saved in this browser (`localStorage`) and restored when the panel reopens.
+- Clear chat starts a new conversation, erases saved history and restores the welcome message.
 
 ### 23.2 What AI can do
 - Explains features.
 - Tells you where to click.
 - Gives QA/review feedback.
 - Runs safe predefined actions (rig presets, camera shake/flash, FPS, playback, motion paths, etc.).
+- Explains scene-script / rig-spec procedural previews, their dock, and the read-only guard (but cannot import a file for you — use **Open project**).
+
+### 23.2a Message display, Copy, Forward and Regenerate
+- Answers render as formatted chat bubbles (headings, bold, bullet/numbered lists, inline code, code blocks, links) with a timestamp and show animated thinking dots while generating.
+- Hover or focus a message for **Copy** and **Forward**; the latest AI answer also has **Regenerate**.
+- **Copy** writes the raw message to the clipboard (with a fallback when the Clipboard API is unavailable).
+- **Forward** opens a menu: **Copy text**, **Send to Director Coach** (puts the message into the Director idea box and opens Director), and **Share...** when the browser supports Web Share.
+- **Regenerate** re-asks the same prompt and replaces that answer in place. If the request is stopped, the bubble says "Stopped generating."
+- A toast confirms copy, paste and clear actions.
+
+### 23.2b Project-aware answers and Project review
+- Each request sends a live project snapshot (canvas size, FPS, frame count and current frame, current scene, tool, layers, procedural-scene flag) so online AI can answer state questions; the server injects it into the system context.
+- Try the **Project status** chip or ask "What's in my current project?" for an instant local snapshot without needing online AI.
+- Ask "Review my project", click the **QA review** chip, or say "audit my project" for an instant local Project review: snapshot, what looks good, issues to fix (short timeline, FPS extremes, missing/unkeyed rig, hidden/locked layers, missing camera keys/impact FX, playback running, read-only procedural scene) and tailored next steps.
+
+### 23.2c Scene recipes (safe compound actions)
+- Say "smash a popup", "kick the desktop window", "punch a popup" or similar: the assistant adds the popup/window target at (640, 270), plays a 16-frame rig kick/punch preset, and adds camera shake + impact flash (+ debris burst when the active layer is an unlocked raster).
+- Say "make it more dramatic", "add drama" or "impact fx": adds camera shake + impact flash (+ debris burst on a raster layer).
+- Recipes use only safe predefined actions and are refused on read-only procedural preview scenes.
 
 ### 23.3 What AI cannot do
 - Cannot generate arbitrary drawings/images from text.
@@ -1421,22 +1445,25 @@ Director Coach helps plan a scene as a checklist/overlay.
 ### 24.2 Director workflow
 1. Write a scene idea (action/shot) in the text box.
 2. Click **Generate Director Plan**.
-3. Follow steps.
-4. Use **Skip Step** / **Hide Guide Overlay** as needed.
-5. **Load Sample Plan** gives an offline example.
+3. Follow steps; use **Prep Step** to jump to the step time, select the Move tool when required, preset the required pose/motion and motion-path dropdown, then click the highlighted action button (+Rig / Desktop window / Impact FX / Stamp prop) if the step has one and click the red target.
+4. Use **Previous**, **Skip Step**, **Restart** or **Hide Guide Overlay** as needed.
+5. **Load Sample Plan** gives an offline example. If online generation fails (offline, no key, invalid reply), a labelled local quick plan is built from the idea keywords so you can keep working; retry Generate when online.
 
 ### 24.3 Director input rule
 - Director expects a scene idea, not a question.
 - Question-like input is redirected to AI chat.
 
 ### 24.4 Director panel parts
-- Status line.
-- Scene idea text area.
-- Generate Director Plan / Load Sample Plan.
-- Notes.
-- Suggestions (can be added).
-- Step checklist with active/completed/skipped states.
-- Actions: Skip Step, Hide/Show Guide Overlay.
+- Branded header with plan status line and Close icon.
+- Scene idea text area with quick starter chips (Jump + popup smash, Toolbar bounce, Desktop dash) that fill the idea box; Ctrl/Cmd+Enter in the idea box generates the plan.
+- Action row: Generate Director Plan / Load Sample Plan.
+- Progress bar with completed-step count/percent.
+- Scene score pill (plus QA warnings when present).
+- Suggestions cards with Add buttons.
+- Step checklist cards: each shows the step title plus time/tool/pose/motion chips; click (or focus and press Enter) to jump the playhead to that step time. Active/completed/skipped states are highlighted.
+- Actions: Prep Step (jumps to the step time, selects Move for Move steps, presets required pose/motion and motion-path dropdown without mutating art; action-button steps still require clicking the highlighted +Rig / window / impact / stamp button), Previous, Skip Step, Restart (clears progress), Hide/Show Guide Overlay.
+- A mismatched click explains what is missing (tool button, pose, motion, playhead time, distance to target, or clicking +Rig first for hero steps). Selections reset after each step. Completed steps flash a green confirmation ring.
+- Plan + progress (current step, completed/skipped flags, sample/local labels) are saved in this browser (localStorage `flipbook.director.plan.v1`) and restored on reload.
 
 ---
 
@@ -1453,6 +1480,7 @@ Director Coach helps plan a scene as a checklist/overlay.
 
 ### 25.3 Open project
 - Loads a saved `.flipbook.json` project.
+- Also accepts external **scene-script JSON** and **rig-spec JSON** files (static or animated); those open as read-only procedural previews (see 25.12).
 - **How:** click **Open project** and select file.
 
 ### 25.4 Frame PNG
@@ -1493,6 +1521,32 @@ Director Coach helps plan a scene as a checklist/overlay.
 ### 25.11 Export timing and audio behavior
 - Video frames are sampled continuously at scene FPS (fractional timeline interpolation included), with total duration and audio timing preserved.
 - Audio support depends on browser/export path.
+- Procedural scene-script scenes render from their script on playback/export and mix their `audio_cues` through the FX bus (honors FX volume, mute and pan).
+
+### 25.12 Importing scene scripts and rig specs (procedural previews)
+These are JSON descriptions rendered on demand, not editable frame data. Open them with **Open project**.
+
+**Scene-script film spec**
+- Recognized keys (examples): `project_id` / `animation_id`, `total_steps` (or `total_frames` / `duration_seconds` / `duration_sec` / `duration`), `fps` / `frame_rate` / `step_sec`, `acts`, `captions`, `follower_keyframes`, `comments`, `flash_times_sec`, `playback_speeds`, `audio_cues`, `stage`/`canvas`, `style`.
+- Opens as one scene named after the project, a single **Scene Script** layer, and one frame per step.
+- Playback/export draw the procedural film: hero rig beats, HUD follower pill, acts/backgrounds, captions, comments, flash frames, camera shake, stairs/props and title cards. FPS is fixed by the script.
+- **Scene-script dock** (appears under the timeline only while a script scene is active):
+  - **Act buttons:** jump to each act's start frame.
+  - **Restart:** jumps to step 0.
+  - **Speed buttons:** default 0.5× / 1× / 2× / 4× (from `playback_speeds`); changing speed mid-playback keeps the clock continuous (no jump).
+  - **PRINT SPEED strip:** one thumbnail per second of film time with follower count; thumbnails draw lazily and refresh after fonts load. Click a thumbnail or use the mouse wheel over the strip to jump to that second.
+  - **Readout:** step/total, time/duration, current second, live follower count; active second and act auto-highlight and auto-scroll.
+- **Audio cues:** `audio_cues` entries accept `time_sec` / `time` / `sec` / `step`, or a `step_range` with `every_steps_before_55s` / `every_steps_after_55s`, plus `type` and `freq_hz`. Cues fire in playback and are included in exports through the FX bus.
+- **Save project** writes the original spec back as the scene's `sceneScript` (frames are not baked) so reopening restores the procedural preview and dock. **Copy scene** keeps the script live. Autosave pauses for procedural scenes so it does not overwrite a working project.
+
+**Rig-spec JSON**
+- Static rig spec (`canvas` + `joints` + `render_order`): opens as one static art frame in a single **Stickman** layer.
+- Animated rig spec (`canvas` + `local_walk_cycle_keyframes_24f` or `timeline_keyframes`, plus `fps`, optional `environment`, `walk_mechanics`, `canvas.camera`, props, `interpolation`): opens as a procedural scene with one frame per timeline frame at the spec FPS, rendered with layered environment, camera, birds, particles, props/phone/stand, outlines and bezier easing.
+
+**Read-only guard on procedural scenes**
+- Drawing/editing, frame/layer/camera/timeline/range operations, rig/pose edits, stamps, debris, shatter, smear, trail, backdrops, paste, rotation/spin, FPS changes/presets and similar mutations are blocked with a notice ("This is a procedural scene preview (read-only)...").
+- Playback/scrubbing, Copy scene, Save project, and Export clip/film/PNG/Spritesheet still work.
+- To change a procedural scene, edit its JSON and reopen it; click **New** or **New at size** to start a drawable project.
 
 ---
 
@@ -1693,9 +1747,9 @@ At impact/fast frame, use:
 ### 27.21 Use Director Coach for a scene plan
 1. Click **Director Coach**.
 2. Write a scene idea (not a question).
-3. Click **Generate Director Plan**.
-4. Follow checklist steps.
-5. Use Skip Step or Hide Guide Overlay as needed.
+3. Click **Generate Director Plan** (if offline a local quick plan loads).
+4. Use **Prep Step** for each step (it sets the step time, Move tool when needed, pose/motion check preset and dropdown), click the highlighted action button if required, then click the red target; or click a step to jump to its time.
+5. Use Previous / Skip Step / Restart or Hide Guide Overlay as needed. Progress is saved in the browser.
 
 ---
 
@@ -1753,9 +1807,10 @@ At impact/fast frame, use:
 - No arbitrary AI image generation.
 - Shape tween/physics are still basic.
 - Vector paths support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap), but not full parity.
+- Imported scene-script and rig-spec scenes are read-only procedural previews with one render layer; edit the JSON and reopen rather than editing frames in the studio.
 
 ### 28.11 Master reference note
-Whenever any UI/feature changes in the app, the in-app manual source (`USER_MANUAL_SECTIONS` in `js/app/08-frames-manual-boot.js`) should be updated and version bumped, and `index.html` and `Flipbook Studio.html` must stay synced.
+Whenever any UI/feature changes in the app, the in-app manual source (`USER_MANUAL_SECTIONS` in `js/app/08-frames-manual-boot.js`) should be updated and its `USER_MANUAL_VERSION` bumped, this `MASTER FLIPBOOK ANIMATION STUDIO.md` guide should be updated, the AI knowledge in `js/ai-assistant.js` (local KB) and `api/chat.js` (online prompt) should be refreshed, and `index.html` and `Flipbook Studio.html` must stay synced.
 
 ---
 
@@ -1795,7 +1850,7 @@ Whenever any UI/feature changes in the app, the in-app manual source (`USER_MANU
 This is a compact inventory checklist of everything the app includes.
 
 ### Project and file
-- New project, New at size, Open project, Save project (.flipbook.json), autosave.
+- New project, New at size, Open project, Save project (.flipbook.json), autosave; Open project also imports scene-script JSON and rig-spec JSON as read-only procedural previews.
 
 ### Scenes
 - Add scene, copy scene, rename scene, reorder scenes, delete scene, preview film, export film.
@@ -1850,6 +1905,9 @@ This is a compact inventory checklist of everything the app includes.
 
 ### AI/help
 - AI assistant panel, safe actions, Director Coach planning panel, in-app Manual.
+
+### Procedural previews
+- Scene-script films (acts, captions, follower HUD, audio cues, speed/PRINT SPEED dock), static and animated rig specs; read-only edit guard, fixed script FPS, script preserved by Copy scene and Save project.
 
 ### Export
 - Frame PNG, spritesheet, PNG seq ZIP, export clip, export film, SVG frame/seq, alpha for image exports.
