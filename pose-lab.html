@@ -1,0 +1,162 @@
+﻿<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pose Lab (Prototype)</title>
+<style>
+:root{--bg:#0b1017;--panel:#141b24;--panel2:#101720;--line:#2a3645;--ink:#edf3f8;--mu:#9aa8b8;--ac:#4da3ff;--ok:#3ecf8e;--bad:#ff7a7a}
+*{box-sizing:border-box} body{margin:0;font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:radial-gradient(1200px 500px at 20% -10%,#1a2940 0%,transparent 60%),var(--bg);color:var(--ink)}
+.wrap{max-width:1320px;margin:0 auto;padding:20px}
+.top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:16px}
+h1{margin:0;font-size:28px;letter-spacing:.01em}.sub{color:var(--mu);font-size:12px;margin-top:6px;max-width:760px}
+.badges{display:flex;gap:8px;flex-wrap:wrap}.badge{padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03);color:var(--mu);font:11px/1 ui-monospace,Consolas,monospace}
+.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent 120px),var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.card h2{margin:0 0 10px;font:600 12px/1 ui-monospace,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#060a10;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+video,canvas#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+canvas#p{width:100%;aspect-ratio:16/9;display:block;background:#060a10;border:1px solid var(--line);border-radius:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end}
+button,input,select{font:inherit}
+button{min-height:36px;padding:8px 12px;border-radius:10px;border:1px solid #3a4a5f;background:#1a2431;color:var(--ink);cursor:pointer}
+button:hover{border-color:#5a78a0} button.primary{background:linear-gradient(180deg,#2d7ef0,#2468c8);border-color:#4f95f3}
+button:disabled{opacity:.55;cursor:default}
+label{font-size:11px;color:var(--mu);display:flex;flex-direction:column;gap:5px}
+input[type="range"]{width:150px} input[type="file"]{max-width:260px;color:var(--mu)}
+.statgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.stat{padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.stat .k{font:11px/1 ui-monospace,Consolas,monospace;color:var(--mu);text-transform:uppercase;letter-spacing:.05em}.stat .v{margin-top:6px;font-size:15px;font-weight:600}
+#msg{margin-top:12px;padding:11px 12px;border-radius:10px;background:#101721;border:1px solid var(--line);white-space:pre-wrap;min-height:44px}
+#msg.ok{border-color:#2f6a46;background:rgba(40,120,70,.12);color:#d8ffe8} #msg.err{border-color:#7a3a3a;background:rgba(120,40,40,.14);color:#ffd6d6}
+pre{margin:10px 0 0;white-space:pre-wrap;word-break:break-word;background:#0b1017;padding:12px;border-radius:10px;border:1px solid var(--line);max-height:260px;overflow:auto;font:11px/1.5 ui-monospace,Consolas,monospace}
+@media(max-width:980px){.grid{grid-template-columns:1fr}.statgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.top{flex-direction:column}}
+</style></head><body><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Pose Lab</h1>
+      <div class="sub">Standalone prototype for AI pose capture. On-device only: camera/video frames and landmarks are not uploaded. The MediaPipe model loads only when you click <strong>Load AI</strong>.</div>
+    </div>
+    <div class="badges"><span class="badge">On-device</span><span class="badge">Lazy model load</span><span class="badge">33 pts -> 14-joint rig</span></div>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Source Input</h2>
+      <div class="stage"><video id="v" playsinline muted autoplay></video><canvas id="ov" width="960" height="540"></canvas></div>
+      <div class="row">
+        <button id="load" class="primary">Load AI</button>
+        <button id="cam">Start camera</button>
+        <button id="stop">Stop camera</button>
+        <label>Upload video/image<input id="file" type="file" accept="video/*,image/*"></label>
+      </div>
+      <div class="row">
+        <label>Mirror<input id="mirror" type="checkbox" checked></label>
+        <label>Confidence <span id="confVal">45%</span><input id="conf" type="range" min="10" max="95" value="45"></label>
+        <label>Smoothing <span id="smoothVal">55%</span><input id="smooth" type="range" min="0" max="95" value="55"></label>
+        <label>Auto-fit<input id="autofit" type="checkbox" checked></label>
+      </div>
+      <div class="statgrid">
+        <div class="stat"><div class="k">Model</div><div class="v" id="stModel">Not loaded</div></div>
+        <div class="stat"><div class="k">Source</div><div class="v" id="stSource">None</div></div>
+        <div class="stat"><div class="k">Pose</div><div class="v" id="stPose">No pose</div></div>
+        <div class="stat"><div class="k">Last detect</div><div class="v" id="stTime">-</div></div>
+      </div>
+      <div id="msg">Ready. Load AI, then start camera or upload a video/image.</div>
+      <div class="sub" id="envNote" style="margin-top:8px"></div>
+    </section>
+
+    <section class="card">
+      <h2>Rig Preview / JSON</h2>
+      <canvas id="p" width="960" height="540"></canvas>
+      <div class="row">
+        <button id="one" class="primary">Detect pose</button>
+        <button id="fit">Fit / Recenter</button>
+        <button id="reset">Reset smoothing</button>
+        <button id="copy">Copy JSON</button>
+        <button id="dl">Download JSON</button>
+      </div>
+      <pre id="json">{}</pre>
+    </section>
+  </div>
+</div>
+<script type="module">
+const v=document.getElementById('v'), p=document.getElementById('p'), c=p.getContext('2d'), ov=document.getElementById('ov'), ox=ov.getContext('2d');
+const msg=document.getElementById('msg'), jsonEl=document.getElementById('json');
+const stModel=document.getElementById('stModel'), stSource=document.getElementById('stSource'), stPose=document.getElementById('stPose'), stTime=document.getElementById('stTime');
+let landmarker=null, vision=null, imageLm=null, stream=null, imageEl=null, smoothed=null, lastGood=null;
+const W=960,H=540;
+const def={stroke:'#16202b',width:6,head:'solid',scale:1,stretch:1,pins:null,pole:{lEl:1,rEl:1,lKn:1,rKn:1},j:{head:{x:480,y:119.34},neck:{x:480,y:167.94},spineCtrl:{x:480,y:216.54},hip:{x:480,y:260.28},lSh:{x:445.98,y:167.94},rSh:{x:514.02,y:167.94},lEl:{x:407.1,y:226.26},rEl:{x:552.9,y:226.26},lHa:{x:387.66,y:274.86},rHa:{x:572.34,y:274.86},lKn:{x:455.7,y:333.18},rKn:{x:504.3,y:333.18},lFo:{x:445.98,y:401.22},rFo:{x:514.02,y:401.22}}};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const setMsg=(t,k='')=>{msg.textContent=t; msg.className=k;};
+function ui(){return {mirror:document.getElementById('mirror').checked, conf:(+document.getElementById('conf').value||45)/100, smooth:(+document.getElementById('smooth').value||55)/100, autofit:document.getElementById('autofit').checked};}
+function syncUi(){document.getElementById('confVal').textContent=Math.round(ui().conf*100)+'%'; document.getElementById('smoothVal').textContent=Math.round(ui().smooth*100)+'%'; const m=ui().mirror?'scaleX(-1)':'none'; v.style.transform=m; ov.style.transform=m;}
+['mirror','conf','smooth','autofit'].forEach(id=>document.getElementById(id).addEventListener('input',syncUi)); syncUi();
+function mid(a,b){return a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,v:Math.min(a.v||0,b.v||0)}:null}
+function lm(lms,i,mirror){const p=lms[i]; if(!p) return null; return {x:mirror?1-p.x:p.x,y:p.y,v:p.visibility??p.presence??1};}
+function fitPose(pose){ if(!pose||!pose.j) return pose; const p2=clone(pose), j=p2.j, keys=Object.keys(j); let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9; for(const k of keys){const pt=j[k]; if(!pt) continue; minX=Math.min(minX,pt.x); minY=Math.min(minY,pt.y); maxX=Math.max(maxX,pt.x); maxY=Math.max(maxY,pt.y);} const bw=Math.max(1,maxX-minX), bh=Math.max(1,maxY-minY), s=Math.max(.4,Math.min(2.5,(H*0.62)/bh)); const cx=(minX+maxX)/2, cy=(minY+maxY)/2; for(const k of keys){const pt=j[k]; pt.x=(pt.x-cx)*s + W*0.5; pt.y=(pt.y-cy)*s + H*0.52;} return p2; }
+function drawRig(pose,label=''){c.clearRect(0,0,W,H); c.fillStyle='#0b1017'; c.fillRect(0,0,W,H); c.strokeStyle='rgba(255,255,255,.08)'; c.strokeRect(1,1,W-2,H-2); if(!pose){c.fillStyle='#9aa7b5'; c.font='16px system-ui'; c.fillText('No pose detected yet.',20,34); return;} const j=pose.j; c.strokeStyle=pose.stroke||'#7df9ff'; c.lineWidth=pose.width||6; c.lineCap='round'; const bone=(a,b)=>{if(j[a]&&j[b]){c.beginPath();c.moveTo(j[a].x,j[a].y);c.lineTo(j[b].x,j[b].y);c.stroke();}}; bone('head','neck'); bone('neck','hip'); bone('neck','lSh'); bone('lSh','lEl'); bone('lEl','lHa'); bone('neck','rSh'); bone('rSh','rEl'); bone('rEl','rHa'); bone('hip','lKn'); bone('lKn','lFo'); bone('hip','rKn'); bone('rKn','rFo'); for(const k of Object.keys(j)){const pt=j[k]; c.fillStyle='#ffd35a'; c.beginPath(); c.arc(pt.x,pt.y,5,0,Math.PI*2); c.fill(); }
+  const hd=j.head, nk=j.neck; if(hd&&nk){ const r=Math.hypot(hd.x-nk.x,hd.y-nk.y)*0.55; c.strokeStyle=pose.stroke||'#7df9ff'; c.lineWidth=3; c.beginPath(); c.arc(hd.x,hd.y,Math.max(10,r),0,Math.PI*2); c.stroke(); }
+  if(label){ c.fillStyle='rgba(0,0,0,.45)'; c.fillRect(10,10,240,24); c.fillStyle='#eaf2fb'; c.font='12px ui-monospace,monospace'; c.fillText(label,16,26); }
+}
+function drawOverlay(lms){ ox.clearRect(0,0,W,H); if(imageEl){ const r=Math.min(W/imageEl.width,H/imageEl.height), dw=imageEl.width*r, dh=imageEl.height*r; ox.drawImage(imageEl,(W-dw)/2,(H-dh)/2,dw,dh); }
+  if(!lms) return; ox.save(); ox.strokeStyle='rgba(120,220,255,.9)'; ox.fillStyle='rgba(255,210,80,.95)'; ox.lineWidth=2;
+  const pairs=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[0,11],[0,12]];
+  const P=i=>{const p=lms[i]; if(!p) return null; return {x:p.x*W,y:p.y*H,v:p.visibility??1};};
+  for(const [a,b] of pairs){const A=P(a),B=P(b); if(!A||!B||A.v<0.2||B.v<0.2) continue; ox.beginPath(); ox.moveTo(A.x,A.y); ox.lineTo(B.x,B.y); ox.stroke();}
+  for(let i=0;i<lms.length;i++){const A=P(i); if(!A||A.v<0.2) continue; ox.beginPath(); ox.arc(A.x,A.y,3,0,Math.PI*2); ox.fill();}
+  ox.restore();
+}
+function poseLooksCollapsed(pose){ if(!pose||!pose.j) return true; const j=pose.j; const keys=['head','neck','hip','lSh','rSh','lEl','rEl','lKn','rKn','lFo','rFo']; let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9,n=0; for(const k of keys){const p=j[k]; if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)) continue; n++; minX=Math.min(minX,p.x); minY=Math.min(minY,p.y); maxX=Math.max(maxX,p.x); maxY=Math.max(maxY,p.y);} if(n<6) return true; return (maxY-minY)<60 || (maxX-minX)<20; }
+function mapPose(lms){ const u=ui(), conf=u.conf; const pose=clone(def), J=pose.j; const nose=lm(lms,0,u.mirror), lSh=lm(lms,11,u.mirror), rSh=lm(lms,12,u.mirror), lEl=lm(lms,13,u.mirror), rEl=lm(lms,14,u.mirror), lWr=lm(lms,15,u.mirror), rWr=lm(lms,16,u.mirror), lHip=lm(lms,23,u.mirror), rHip=lm(lms,24,u.mirror), lKn=lm(lms,25,u.mirror), rKn=lm(lms,26,u.mirror), lAn=lm(lms,27,u.mirror), rAn=lm(lms,28,u.mirror), lEar=lm(lms,7,u.mirror), rEar=lm(lms,8,u.mirror), lHeel=lm(lms,29,u.mirror), rHeel=lm(lms,30,u.mirror), lFoot=lm(lms,31,u.mirror), rFoot=lm(lms,32,u.mirror);
+  const neck=mid(lSh,rSh), hip=mid(lHip,rHip), head=nose&&nose.v>conf*0.6?nose:mid(lEar,rEar)||nose; if(!neck||!hip) return null;
+  const lAnk=lAn||mid(lHeel,lFoot), rAnk=rAn||mid(rHeel,rFoot);
+  const src={head,neck,hip,spineCtrl:neck&&hip?{x:neck.x*0.45+hip.x*0.55,y:neck.y*0.45+hip.y*0.55,v:Math.min(neck.v,hip.v)}:null,lSh,rSh,lEl,rEl,lHa:lWr,rHa:rWr,lKn,rKn,lFo:lAnk,rFo:rAnk};
+  const refHip=J.hip, refNeck=J.neck; const sTorso=Math.hypot(neck.x-hip.x,neck.y-hip.y); if(!Number.isFinite(sTorso) || sTorso < 0.02) return lastGood || null; const rTorso=Math.max(1,Math.hypot(refNeck.x-refHip.x,refNeck.y-refHip.y)); const scale=Math.max(.35,Math.min(3.5,rTorso/sTorso)); const tx=refHip.x-hip.x*scale, ty=refHip.y-hip.y*scale;
+  let good=0;
+  for(const k of Object.keys(src)){ const sp=src[k]; if(!sp|| (sp.v||0)<conf){ if(smoothed&&smoothed.j[k]) J[k]=clone(smoothed.j[k]); continue; } let x=sp.x*scale+tx, y=sp.y*scale+ty; if(smoothed&&smoothed.j[k]){ x=smoothed.j[k].x+(x-smoothed.j[k].x)*(1-u.smooth); y=smoothed.j[k].y+(y-smoothed.j[k].y)*(1-u.smooth);} J[k]={x,y}; good++; }
+  if(good < 4 && !smoothed) return null;
+  let out=pose; if(u.autofit) out=fitPose(out);
+  if(poseLooksCollapsed(out)) return null;
+  smoothed=clone(out); lastGood=clone(out); return out;
+}
+async function ensure(){ if(landmarker) return landmarker; stModel.textContent='Loading...'; setMsg('Loading AI model... (CDN, then local fallback)');
+  const sources=[
+    {base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', wasm:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm', model:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},
+    {base:'./js/vendor/mediapipe', wasm:'./js/vendor/mediapipe/wasm', model:'./js/vendor/mediapipe/pose_landmarker_lite.task', local:true}
+  ];
+  let fileset=null, model=null, wasmBase=null, lastErr=null;
+  for(const src of sources){
+    try{
+      vision = src.local ? await import('./js/vendor/mediapipe/vision_bundle.mjs') : await import(src.base + '/vision_bundle.mjs');
+      fileset = await vision.FilesetResolver.forVisionTasks(src.wasm);
+      model = src.model; wasmBase = src.wasm;
+      if(vision && fileset) break;
+    }catch(e){ lastErr=e; vision=null; fileset=null; model=null; wasmBase=null; }
+  }
+  if(!vision||!fileset) throw (lastErr||new Error('Could not load MediaPipe. Check internet or use local vendor files.'));
+  window.__mp = {vision, fileset, model, wasmBase};
+  const opts={baseOptions:{modelAssetPath:model,delegate:'GPU'},runningMode:'VIDEO',numPoses:1};
+  try{ landmarker=await vision.PoseLandmarker.createFromOptions(fileset,opts);}catch(e){ opts.baseOptions.delegate='CPU'; landmarker=await vision.PoseLandmarker.createFromOptions(fileset,opts);}
+  stModel.textContent='Ready'; setMsg('AI ready. Start camera or upload a source, then Detect pose.','ok'); return landmarker; }
+async function ensureImage(){ if(imageLm) return imageLm; await ensure();
+  const mp = window.__mp || {};
+  const fileset = mp.fileset || await vision.FilesetResolver.forVisionTasks(mp.wasmBase || './js/vendor/mediapipe/wasm');
+  const modelPath = mp.model || './js/vendor/mediapipe/pose_landmarker_lite.task';
+  const opts={baseOptions:{modelAssetPath:modelPath,delegate:'GPU'},runningMode:'IMAGE',numPoses:1};
+  try{ imageLm=await vision.PoseLandmarker.createFromOptions(fileset,opts);}catch(e){ opts.baseOptions.delegate='CPU'; imageLm=await vision.PoseLandmarker.createFromOptions(fileset,opts);} return imageLm; }
+function updatePoseOut(pose, label){ drawRig(pose,label); jsonEl.textContent=JSON.stringify(pose||{},null,2); stPose.textContent=pose?'Detected':'No pose'; stTime.textContent=new Date().toLocaleTimeString(); }
+async function detectVideo(){ await ensure(); if(v.readyState<2) throw new Error('Video not ready'); const r=landmarker.detectForVideo(v, performance.now()); const lms=r.landmarks&&r.landmarks[0]; drawOverlay(lms); if(!lms){ updatePoseOut(lastGood,'No person (holding last)'); setMsg('No person/pose landmarks detected. Use a clearer full-body frame and try again.', 'err'); return null; } const pose=mapPose(lms); if(!pose){ updatePoseOut(lastGood,'Pose unreliable (holding last)'); setMsg('Landmarks detected ('+lms.length+') but pose mapping was unreliable/collapsed. Reset smoothing, lower confidence to 30-35%, or use a clearer full-body front image.', 'err'); return null; } updatePoseOut(pose,'Pose detected'); setMsg('Pose detected.','ok'); return pose; }
+async function detectImage(){ await ensureImage(); const r=imageLm.detect(imageEl); const lms=r.landmarks&&r.landmarks[0]; drawOverlay(lms); if(!lms){ updatePoseOut(lastGood,'No person detected'); setMsg('No person/pose landmarks detected in this image. Try a clearer full-body photo (head to feet visible).', 'err'); return null; } const pose=mapPose(lms); if(!pose){ updatePoseOut(lastGood,'Pose unreliable (holding last)'); setMsg('Landmarks detected ('+lms.length+') but pose mapping was unreliable/collapsed. Reset smoothing, lower confidence to 30-35%, or try a clearer full-body front image.', 'err'); return null; } updatePoseOut(pose,'Pose detected'); setMsg('Pose detected.','ok'); return pose; }
+document.getElementById('load').onclick=()=>ensure().catch(e=>{stModel.textContent='Load failed'; setMsg('Load failed: '+e.message,'err');});
+document.getElementById('cam').onclick=async()=>{ try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960},height:{ideal:540}},audio:false}); v.srcObject=stream; await v.play(); imageEl=null; ox.clearRect(0,0,W,H); stSource.textContent='Camera'; setMsg('Camera started.','ok'); }catch(e){ setMsg('Camera failed: '+e.message,'err'); } };
+document.getElementById('stop').onclick=()=>{ if(stream){stream.getTracks().forEach(t=>t.stop()); stream=null;} v.srcObject=null; stSource.textContent='None'; setMsg('Camera stopped.'); };
+document.getElementById('file').onchange=async(e)=>{ const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return; const url=URL.createObjectURL(f); if(/^image\//.test(f.type)){ imageEl=new Image(); imageEl.onload=()=>{ v.removeAttribute('src'); v.load(); drawOverlay(null); stSource.textContent='Image'; setMsg('Image loaded. Click Detect pose.','ok'); }; imageEl.src=url; } else { imageEl=null; v.srcObject=null; v.src=url; await v.play().catch(()=>{}); v.pause(); stSource.textContent='Video'; setMsg('Video loaded. Click Detect pose.','ok'); } };
+document.getElementById('one').onclick=()=>{ (imageEl?detectImage():detectVideo()).catch(e=>setMsg('Detect failed: '+e.message,'err')); };
+document.getElementById('fit').onclick=()=>{ if(!lastGood){setMsg('No pose to fit yet.','err'); return;} lastGood=fitPose(lastGood); smoothed=clone(lastGood); updatePoseOut(lastGood,'Fitted/recentered'); setMsg('Pose fitted to stage.','ok'); };
+document.getElementById('reset').onclick=()=>{ smoothed=null; setMsg('Smoothing reset. Next detection will snap fresh.','ok'); };
+document.getElementById('copy').onclick=async()=>{ try{ await navigator.clipboard.writeText(jsonEl.textContent||''); setMsg('Pose JSON copied.','ok'); }catch(e){ setMsg('Copy failed.','err'); } };
+document.getElementById('dl').onclick=()=>{ const blob=new Blob([jsonEl.textContent||'{}'],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='pose-lab.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); setMsg('Downloaded pose JSON.','ok'); };
+const envNote=document.getElementById('envNote');
+if(location.protocol==='file:') envNote.innerHTML='<span style="color:#ffd48a">Opened as file://. If AI load fails, run a local server (e.g. <code>python -m http.server 8080</code>) and open via http://localhost:8080/pose-lab.html.</span>';
+else envNote.textContent='Tip: if CDN is blocked, local vendor fallback is used when js/vendor/mediapipe files are present.';
+drawRig(null);
+window.__poseLab={get state(){return {landmarker,vision,imageLm,stream,imageEl,smoothed,lastGood};}, setImage(img){imageEl=img; v.removeAttribute('src'); v.load(); drawOverlay(null); stSource.textContent='Image'; setMsg('Image loaded. Click Detect pose.','ok');}, detectImage, detectVideo, ensure, drawOverlay, updatePoseOut, mapPose, ui};
+</script></body></html>

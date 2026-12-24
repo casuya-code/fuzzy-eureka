@@ -58,7 +58,7 @@
 <div class="rigRow"><label style="flex:1">Stroke<input type="color" id="rgc" value="#16202b"></label><label>Width<input type="number" id="rgw" value="6" min="1" max="40"></label></div>
 <div class="rigRow"><label style="flex:1">Head<select id="rgh"><option value="solid">Solid</option><option value="ring">Hollow ring</option></select></label><label>Scale %<input type="number" id="rgs" value="100" min="20" max="300"></label></div>
 <div style="display:flex;gap:4px;flex-wrap:wrap"><label>Pivot X<input type="number" id="apx" min="0" max="1" step="0.1" value="0.5"></label><label>Pivot Y<input type="number" id="apy" min="0" max="1" step="0.1" value="0.5"></label></div>
-<div style="display:flex;gap:4px;flex-wrap:wrap"><button id="rgk">Keyframe pose</button><button id="rgDelKey" title="Remove the explicit pose key on this frame (fall back to previous/default pose)">Clear pose key</button><button id="rgR">Reset pose</button><button id="rgi">Int. Rig Poses</button></div><div id="rigPoseStatus" style="color:var(--mu);font-size:11px;margin-top:2px"></div>
+<div style="display:flex;gap:4px;flex-wrap:wrap"><button id="rgk">Keyframe pose</button><button id="rgDelKey" title="Remove the explicit pose key on this frame (fall back to previous/default pose)">Clear pose key</button><button id="rgR">Reset pose</button><button id="rgi">Int. Rig Poses</button></div><div style="display:flex;gap:4px;flex-wrap:wrap"><button id="poseCapBtn" type="button" title="Lazy-load AI pose capture (camera or video). Runs on-device only when you click.">Capture Pose (AI)</button><span id="poseCapStatus" style="color:var(--mu);font-size:11px;align-self:center">On-device, loads on click</span></div><div id="rigPoseStatus" style="color:var(--mu);font-size:11px;margin-top:2px"></div>
 <div style="display:flex;gap:4px;flex-wrap:wrap"><button id="rgFlip">Flip pose</button><button id="rgPole" title="Flip elbow/knee bend direction (or Alt+Click a hand/foot/elbow/knee)">Flip Bend</button><button id="rgDup">Duplicate rig</button></div>
 <div style="display:flex;gap:4px;flex-wrap:wrap"><button id="rigSq">Squash</button><button id="rigSt">Stretch</button><button id="rigScR">Reset stretch</button><span style="color:var(--mu);font-size:12px">Double-click a joint to pin/unpin.</span></div>
 <div style="display:flex;gap:4px;flex-wrap:wrap"><button id="armStretchMore">Arm stretch +</button><button id="armStretchLess">Arm stretch -</button><button id="armStretchReset">Arm reset</button><button id="legStretchMore">Leg stretch +</button><button id="legStretchLess">Leg stretch -</button><button id="legStretchReset">Leg reset</button></div>
@@ -177,7 +177,7 @@
 <script defer src="./js/app/05-rig-poses.js?v=studiofix22"></script>
 <script defer src="./js/app/06-pose-import-director.js?v=studiofix29"></script>
 <script defer src="./js/app/07-stamps-fx-backdrops.js?v=studiofix21"></script>
-<script defer src="./js/app/08-frames-manual-boot.js?v=studiofix23"></script>
+<script defer src="./js/app/08-frames-manual-boot.js?v=studiofix24"></script>
 <script defer src="./js/app/09-studio-controls.js?v=studiofix21"></script>
 <script defer src="./js/app/10-scene-objects.js?v=studiofix21"></script>
 <script defer src="./js/app/11-vector-strokes.js?v=studiofix21"></script>
@@ -187,6 +187,73 @@
 <script defer src="./js/app/15-timeline-engine.js?v=timeline1"></script>
 <script defer src="./js/app/16-shape-engine.js?v=shapes1"></script>
 <script defer src="./js/app/17-audio-mix.js?v=audio1"></script>
+<script defer src="./js/app/18-pose-capture.js?v=posecap12"></script>
+
+<div id="poseCapModal" class="posecap-modal" aria-hidden="true">
+  <div class="posecap-sheet" role="dialog" aria-modal="true" aria-labelledby="poseCapTitle">
+    <div class="posecap-head">
+      <div>
+        <div id="poseCapTitle" class="posecap-title">AI Pose Capture</div>
+        <div class="posecap-sub">On-device only. Camera/video frames never leave your device. AI model loads only when you click Load AI.</div>
+      </div>
+      <button id="poseCapClose" type="button" class="posecap-close" aria-label="Close pose capture">Close</button>
+    </div>
+    <div class="posecap-grid">
+      <div class="posecap-pane">
+        <div class="posecap-pane-title">Camera / Video</div>
+        <div class="posecap-video-wrap">
+          <video id="poseCapVideo" playsinline muted autoplay></video>
+          <canvas id="poseCapOverlay" width="480" height="270"></canvas>
+          <div id="poseCapCountdown" class="posecap-countdown" aria-live="polite"></div>
+        </div>
+        <div class="posecap-row">
+          <button id="poseCapLoad" type="button">Load AI</button>
+          <button id="poseCapCam" type="button">Start camera</button>
+          <button id="poseCapStopCam" type="button">Stop camera</button>
+          <button id="poseCapUploadBtn" type="button">Upload video/image</button>
+          <input id="poseCapFile" type="file" accept="video/*,image/*" hidden>
+        </div>
+        <div class="posecap-row">
+          <label>Source<select id="poseCapSource"><option value="camera">Webcam</option><option value="video">Uploaded video</option><option value="image">Uploaded image</option></select></label>
+          <label>FPS<select id="poseCapFps"><option value="10" selected>10 fps</option><option value="12">12 fps</option><option value="8">8 fps</option><option value="6">6 fps</option></select></label>
+          <label>Max seconds<input id="poseCapMax" type="number" min="1" max="20" value="10" style="width:64px"></label>
+        </div>
+        <div class="posecap-row">
+          <label>Smoothing<input id="poseCapSmooth" type="range" min="0" max="95" value="55"></label>
+          <label>Confidence<input id="poseCapConf" type="range" min="10" max="95" value="45"></label>
+          <label style="flex-direction:row;align-items:center;gap:4px"><input id="poseCapMirror" type="checkbox" checked>Mirror</label>
+        </div>
+      </div>
+      <div class="posecap-pane">
+        <div class="posecap-pane-title">Rig Preview / Record</div>
+        <canvas id="poseCapPreview" width="480" height="270"></canvas>
+        <div class="posecap-row">
+          <button id="poseCapPreviewFrame" type="button">Preview pose</button>
+          <button id="poseCapRecord" type="button">Record</button>
+          <button id="poseCapStop" type="button">Stop</button>
+          <button id="poseCapApply" type="button">Apply frame</button>
+          <button id="poseCapApplyNext" type="button">Apply + Next</button>
+        </div>
+        <div class="posecap-row">
+          <button id="poseCapFit" type="button">Fit / Recenter</button>
+          <button id="poseCapCopyJson" type="button">Copy pose JSON</button>
+          <button id="poseCapDlJson" type="button">Download JSON</button>
+        </div>
+        <div class="posecap-row">
+          <label>Insert<select id="poseCapInsert"><option value="current" selected>At current frame</option><option value="end">At end of scene</option></select></label>
+          <label style="flex-direction:row;align-items:center;gap:4px"><input id="poseCapAutoKey" type="checkbox" checked>Key every sample</label>
+          <label style="flex-direction:row;align-items:center;gap:4px"><input id="poseCapFitAfter" type="checkbox" checked>Auto-fit to stage</label>
+        </div>
+        <div class="posecap-progress-wrap" aria-label="Capture progress">
+          <div class="posecap-progress-meta"><span id="poseCapProgressText">Idle</span><span id="poseCapProgressCount">0 / 0</span></div>
+          <div class="posecap-progress"><div id="poseCapProgressBar" class="posecap-progress-bar"></div></div>
+        </div>
+        <div id="poseCapMsg" class="posecap-msg" aria-live="polite">Ready. Click Load AI, then start camera or upload a video/image.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 (function(){
   let p, busy=false;
@@ -195,7 +262,7 @@
     if(p) return p;
     p = new Promise(resolve=>{
       const s=document.createElement('script');
-      s.src='./js/ai-assistant.js?v=studiofix28';
+      s.src='./js/ai-assistant.js?v=studiofix29';
       s.onload=()=>{window.__aiAssistantReady=true;resolve(true)};
       s.onerror=()=>{p=null;resolve(false)};
       document.head.appendChild(s);
