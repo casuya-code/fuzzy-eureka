@@ -43,7 +43,7 @@ function impactEnergy(fi){
 
 /* Editable nested timeline: each cycle keeps its own keyframes and playhead. */
 function nestedAdd(){
-  if(pre()||busy)return; if(window.__procBlock&&window.__procBlock())return; const arr=[],src=[];
+  if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return; const arr=[],src=[];
   for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
   const s=(typeof symNorm==='function'?symNorm: (x=>x))({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1});
@@ -73,6 +73,7 @@ function drawNested(c,fi){
 function nestedSelected(){const s=UP.syms.find(q=>q.sel&&q.nested)||UP.syms.find(q=>q.nested);if(s)UP.syms.forEach(q=>q.sel=q===s);return s}
 function symbolEditSelected(){const s=UP.syms.find(q=>q.sel)||UP.syms.find(q=>q.nested)||UP.syms[0]; if(s) UP.syms.forEach(q=>q.sel=q===s); return s || null;}
 function nestedKey(){
+  if(window.__procBlock&&window.__procBlock())return;
   const s=nestedSelected();if(!s)return flash('Add a nested cycle first');
   s.keys=s.keys||[];const f=Math.max(0,Math.min(Math.max(0,s.dur-1),+($('nestFrame').value)||0));
   const _sv=(id,def)=>{const el=$(id);const raw=el?+el.value:NaN;return Number.isFinite(raw)?raw:def};
@@ -81,6 +82,7 @@ function nestedKey(){
   s.keys.sort((a,b)=>a.f-b.f);s.at=f;s.paused=true;save();sync();flash('Nested key set at '+f);
 }
 function nestedGo(d){
+  if(window.__procBlock&&window.__procBlock())return;
   const s=nestedSelected();if(!s)return;const dur=Math.max(1,+s.dur||s.frames.length||1);
   s.at=Math.max(0,Math.min(dur-1,(s.at||0)+d));s.paused=true;sync();render();
 }
@@ -125,7 +127,7 @@ function velDir(m,fi,fr){
   return {ang:Math.atan2(v.dy,v.dx)*180/Math.PI,len:Math.min(30,Math.max(2,m.vblur*Math.min(3,speed/10)))};
 }
 function liveShatter(){
-  if(pre()||busy)return;if(window.__procBlock&&window.__procBlock())return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
+  if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
   const src=mk(),q=layerCanvas(li,cur.f);if(q)src.getContext('2d').drawImage(q,0,0);
   const parts=[],cx=W/2,cy=H/2;
   for(let k=0;k<8;k++){
@@ -150,6 +152,7 @@ function drawLive(c,fi){
   });
 }
 function autoPickup(){
+  if(window.__procBlock&&window.__procBlock())return;
   if(pre()||busy||!isRig(cur.l))return flash('Select a Rig layer to pick up a prop');
   const p=getEditPose();
   for(const socket of ['rHa','lHa','rFo','lFo']){
@@ -199,11 +202,11 @@ $('nestAdd').onclick=nestedAdd;
 $('nestKey').onclick=nestedKey;
 $('nestPrev').onclick=()=>nestedGo(-1);
 $('nestNext').onclick=()=>nestedGo(1);
-$('nestSym').onchange=e=>{UP.syms.forEach((s,i)=>s.sel=i===+e.target.value);sync();render()};
-$('nestFrame').onchange=e=>{const s=nestedSelected();if(s){s.at=Math.max(0,+e.target.value||0);s.paused=true;render()}};
-$('nestLen').onchange=e=>{const s=nestedSelected();if(s){s.dur=Math.max(1,+e.target.value||1);save();sync()}};
-$('nestLoop').onchange=e=>{const s=nestedSelected();if(s){s.loop=e.target.checked;save()}};
-$('nestPlay').onclick=()=>{const s=nestedSelected();if(!s)return;s.paused=!s.paused;save();sync();render();flash(s.paused?'Nested timeline paused':'Nested timeline playing')};
+$('nestSym').onchange=e=>{if(window.__procBlock&&window.__procBlock()){nestedSync();return}UP.syms.forEach((s,i)=>s.sel=i===+e.target.value);sync();render()};
+$('nestFrame').onchange=e=>{if(window.__procBlock&&window.__procBlock()){const s=nestedSelected();if(s)e.target.value=String(s.at||0);return}const s=nestedSelected();if(s){s.at=Math.max(0,+e.target.value||0);s.paused=true;render()}};
+$('nestLen').onchange=e=>{if(window.__procBlock&&window.__procBlock()){const s=nestedSelected();if(s)e.target.value=String(s.dur||(s.frames&&s.frames.length)||1);return}const s=nestedSelected();if(s){s.dur=Math.max(1,+e.target.value||1);save();sync()}};
+$('nestLoop').onchange=e=>{if(window.__procBlock&&window.__procBlock()){const s=nestedSelected();if(s)e.target.checked=s.loop!==false;return}const s=nestedSelected();if(s){s.loop=e.target.checked;save()}};
+$('nestPlay').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=nestedSelected();if(!s)return;s.paused=!s.paused;save();sync();render();flash(s.paused?'Nested timeline paused':'Nested timeline playing')};
 
 let NEST_BACK=null;
 window.__nestEditing=()=>!!NEST_BACK;
@@ -233,6 +236,7 @@ function openNested(){
   sync();flash('Editing symbol: '+(s.n||'Symbol')+' (Save symbol when done)');
 }
 async function saveNested(){
+  if(window.__procBlock&&window.__procBlock())return;
   const s=symbolEditSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No symbol edit open');
   if(busy)return; if(playing)stop();
   s.srcFrames=frames.map(clone);s.srcLM=cloneLMState(LM);s.frames=[];
@@ -247,14 +251,14 @@ async function saveNested(){
 }
 $('nestOpen').onclick=openNested;
 $('nestSave').onclick=saveNested;
-$('sockAnyBtn').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer');const sock=$('sockAny').value||'rHa';attachProp(sock)};
+$('sockAnyBtn').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(!isRig(cur.l))return flash('Select a Rig layer');const sock=$('sockAny').value||'rHa';attachProp(sock)};
 $('autoPick').onclick=autoPickup;
-$('lightOn').onchange=e=>{DEEP.light.on=e.target.checked;save();render()};
-$('lightX').oninput=e=>{DEEP.light.x=+e.target.value||0;save();render()};
-$('lightY').oninput=e=>{DEEP.light.y=+e.target.value||0;save();render()};
-$('velBlurOn').onchange=e=>{if(!LM[cur.l])return;LM[cur.l].velblur=e.target.checked;save();render()};
+$('lightOn').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!DEEP.light.on;return}DEEP.light.on=e.target.checked;save();render()};
+$('lightX').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(Math.round(DEEP.light.x));return}DEEP.light.x=+e.target.value||0;save();render()};
+$('lightY').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(Math.round(DEEP.light.y));return}DEEP.light.y=+e.target.value||0;save();render()};
+$('velBlurOn').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!(LM[cur.l]&&LM[cur.l].velblur);return}if(!LM[cur.l])return;LM[cur.l].velblur=e.target.checked;save();render()};
 $('liveShatter').onclick=liveShatter;
-$('liveClear').onclick=()=>{DEEP.live=[];sync();render();flash('Live shatter cleared')};
+$('liveClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;DEEP.live=[];sync();render();flash('Live shatter cleared')};
 
 window.__upgradeDeepSceneData=deepSceneData;
 window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.nestEdit=null;NEST_BACK=null};

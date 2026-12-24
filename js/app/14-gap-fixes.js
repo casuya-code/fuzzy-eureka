@@ -44,12 +44,14 @@ stretchedJoints=function(pose){
 };
 stretchRig=function(v,label){
   if(!isRig(cur.l))return flash('Select a Rig layer first');
+  if(window.__procBlock&&window.__procBlock())return;
   const p=getEditPose();p.stretch=v;p.squashX=v<1?1.22:(v>1?0.9:1);commitRigPose(p);flash(label);
 };
-function limbStretch(kind,v){if(!isRig(cur.l))return flash('Select a Rig layer first');const p=getEditPose();if(kind==='arm')p.armStretch=v;else p.legStretch=v;commitRigPose(p);flash((kind==='arm'?'Arm':'Leg')+' stretch '+v)}
+function limbStretch(kind,v){if(!isRig(cur.l))return flash('Select a Rig layer first');if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();if(kind==='arm')p.armStretch=v;else p.legStretch=v;commitRigPose(p);flash((kind==='arm'?'Arm':'Leg')+' stretch '+v)}
 
 /* 5.2 one-click impact combo */
 function impactCombo(){
+  if(window.__procBlock&&window.__procBlock())return;
   if(pre()||busy)return;
   // flash
   if(!SC[si].flashes)SC[si].flashes=[];SC[si].flashes.push({f:cur.f,c:(LM[cur.l]&&LM[cur.l].glowC)||'#ffffff'});FLASHES=SC[si].flashes;
@@ -67,15 +69,15 @@ function impactCombo(){
 
 /* 2.2 smear brush: drag to smear pixels along stroke direction. */
 let smearDrw=null;
-function smearDown(p){if(tool!=='smear')return false;if(pre()||isRig(cur.l))return true;pushH();smearDrw={last:p};return true}
-function smearMove(p){if(!smearDrw||tool!=='smear')return false;const x=lc(),dx=p.x-smearDrw.last.x,dy=p.y-smearDrw.last.y,d=Math.hypot(dx,dy)||1;
+function smearDown(p){if(tool!=='smear')return false;if(window.__procBlock&&window.__procBlock()){smearDrw=null;return true}if(pre()||isRig(cur.l))return true;pushH();smearDrw={last:p};return true}
+function smearMove(p){if(!smearDrw||tool!=='smear')return false;if(window.__procBlock&&window.__procBlock()){smearDrw=null;return true}const x=lc(),dx=p.x-smearDrw.last.x,dy=p.y-smearDrw.last.y,d=Math.hypot(dx,dy)||1;
   const steps=Math.max(1,Math.ceil(d/4));for(let i=0;i<steps;i++){const t=i/steps;const sx=smearDrw.last.x+dx*t,sy=smearDrw.last.y+dy*t;x.globalAlpha=.18;x.drawImage(x.canvas,sx-dx*.35,sy-dy*.35,Math.max(2,size*2),Math.max(2,size*2),sx-size,sy-size,Math.max(2,size*2),Math.max(2,size*2))}
   smearDrw.last=p;x.globalAlpha=1;sync1();return true}
-function smearUp(){if(tool!=='smear'||!smearDrw)return false;smearDrw=null;save();sync();return true}
+function smearUp(){if(tool!=='smear'||!smearDrw)return false;if(window.__procBlock&&window.__procBlock()){smearDrw=null;return true}smearDrw=null;save();sync();return true}
 
 /* 4.1 pressure-shaped vector stroke width */
 const _vecUp=vecUp;
-vecUp=function(){if(!drw||!drw.vecPath)return _vecUp();if(drw.pts.length>1){const list=vlist(cur.f,cur.l,true);const avg=drw.pts.reduce((s,p)=>s+(p[2]||.6),0)/drw.pts.length;list.push({p:drw.pts,c:color,w:Math.max(1,(+size||6)*(0.45+avg*0.9)),vp:drw.pts.map(p=>+(p[2]||.6).toFixed(3))});}drw=null;save();sync();return true};
+vecUp=function(){if(drw&&drw.vecPath){if(window.__procBlock&&window.__procBlock()){drw=null;return true}if(drw.pts.length>1){const list=vlist(cur.f,cur.l,true);const avg=drw.pts.reduce((s,p)=>s+(p[2]||.6),0)/drw.pts.length;list.push({p:drw.pts,c:color,w:Math.max(1,(+size||6)*(0.45+avg*0.9)),vp:drw.pts.map(p=>+(p[2]||.6).toFixed(3))});}drw=null;save();sync();return true}return _vecUp();};
 // Re-publish: window.__upgradeVecUp was bound to the original function in
 // 11-vector-strokes.js, so without this the pressure-vector patch never runs.
 window.__upgradeVecUp=vecUp;
@@ -83,7 +85,7 @@ window.__upgradeVecUp=vecUp;
 /* 3.3 live shatter fracture along detected window edge bounds */
 const _liveShatter=liveShatter;
 liveShatter=function(){
-  if(pre()||busy)return; if(window.__procBlock&&window.__procBlock())return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
+  if(window.__procBlock&&window.__procBlock())return; if(pre()||busy)return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
   const src=mk(),q=layerCanvas(li,cur.f);if(q)src.getContext('2d').drawImage(q,0,0);
   let minX=W,minY=H,maxX=0,maxY=0,found=0;
   try{const d=src.getContext('2d').getImageData(0,0,W,H).data;const step=4;for(let y=0;y<H;y+=step)for(let x=0;x<W;x+=step){const i=(y*W+x)*4,a=d[i+3];if(a>40){found++;if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y}}}catch(e){}

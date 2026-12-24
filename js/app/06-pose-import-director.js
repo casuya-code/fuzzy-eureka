@@ -137,9 +137,10 @@ function renderDirectorChecklist(){
   updateCoachHighlights();
 }
 function ensureDirectorPosePresets(){
-  for(const name of ['Neutral','Tucked Flip','Flying Kick','Landing Crouch','Hover Guard']){
-    if(!POSES.some(pose=>pose.n===name))POSES.push({n:name,d:null});
-  }
+  const missing=['Neutral','Tucked Flip','Flying Kick','Landing Crouch','Hover Guard'].filter(name=>!POSES.some(pose=>pose.n===name));
+  if(!missing.length)return;
+  if(window.__procBlock&&window.__procBlock())return;
+  for(const name of missing)POSES.push({n:name,d:null});
 }
 function renderDirectorNotes(plan){
   const notes=$('directorNotes'); const sug=$('directorSuggestions');

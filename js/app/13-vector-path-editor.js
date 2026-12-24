@@ -61,7 +61,9 @@ function pathRender(target,m,fr,i,ox,oy){
   target.restore();return drew;
 }
 function pathDown(p){
-  if(tool!=='vec'||playing)return false;const list=pathList();
+  if(tool!=='vec'||playing)return false;
+  if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}
+  const list=pathList();
   // Gradient handles for selected shape
   const ss = list[PATH.sel];
   if(ss && ss.fill){
@@ -137,7 +139,9 @@ function pathDown(p){
   return false;
 }
 function pathMove(r){
-  if(!PATH.drag)return false;const s=pathList()[PATH.drag.s]; if(!s) return true;
+  if(!PATH.drag)return false;
+  if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}
+  const s=pathList()[PATH.drag.s]; if(!s) return true;
   if(PATH.drag.kind==='shape'){
     const o=PATH.drag; const dx=r.x-o.ox, dy=r.y-o.oy;
     s.p=(o.pts||[]).map(pt=>{ const n=pt.slice(); n[0]=(n[0]||0)+dx; n[1]=(n[1]||0)+dy; return n; });
@@ -192,7 +196,7 @@ function pathMove(r){
   else {n[5]=r.x-n[0];n[6]=r.y-n[1]}
   render();return true;
 }
-function pathUp(){if(!PATH.drag)return false;PATH.drag=null;save();sync();return true}
+function pathUp(){if(!PATH.drag)return false;if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}PATH.drag=null;save();sync();return true}
 function pathOverlay(c,fi){
   if(tool!=='vec'||playing)return;const list=vlist(fi,cur.l);const s=list[PATH.sel];if(!s)return;
   c.save();c.lineWidth=1.5;c.strokeStyle='#7df9ff';c.fillStyle='#fff';

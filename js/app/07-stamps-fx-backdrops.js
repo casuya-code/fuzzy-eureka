@@ -42,7 +42,7 @@ function drawFlash(c,fi=cur.f,flashes=(SC[si]&&SC[si].flashes)||FLASHES){
 }
 function roundRect(ctx,x,y,w,h,r){r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
 function addWindowAt(x=W*0.55,y=H*0.38,w=320,h=200,title='Window'){
-  if(pre())return;if(window.__procBlock&&window.__procBlock())return;  const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
+  if(window.__procBlock&&window.__procBlock())return;if(pre())return;  const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
   commit(); const s=lay().getContext('2d'); const K=Math.min(W,H)/540;
   const ww=Math.max(120,w*K), hh=Math.max(90,h*K), rx=x-ww/2, ry=y-hh/2, r=10*K;
   s.save();
@@ -56,7 +56,7 @@ function addWindowAt(x=W*0.55,y=H*0.38,w=320,h=200,title='Window'){
   s.restore(); save(); render();
 }
 function addPopupAt(x=W*0.52,y=H*0.42,w=280,h=140,title='Error',message='Something went wrong.'){
-  if(pre())return;if(window.__procBlock&&window.__procBlock())return;  const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
+  if(window.__procBlock&&window.__procBlock())return;if(pre())return;  const L=LM[cur.l]; if(!L||L.lock||L.s) return flash('Pick an unlocked drawing layer');
   commit(); const s=lay().getContext('2d'); const K=Math.min(W,H)/540;
   const ww=Math.max(180,w*K), hh=Math.max(110,h*K), rx=x-ww/2, ry=y-hh/2, r=10*K;
   s.save();
@@ -74,7 +74,7 @@ function addPopupAt(x=W*0.52,y=H*0.42,w=280,h=140,title='Error',message='Somethi
 }
 $('addWin').onclick=()=>addWindowAt();
 $('addPopup').onclick=()=>addPopupAt();
-$('shake').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBlock())return; const base=camAt(cur.f)||{x:W/2,y:H/2,z:1};const mag=Math.max(8,Math.round(Math.min(W,H)*0.012));
+$('shake').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return; const base=camAt(cur.f)||{x:W/2,y:H/2,z:1};const mag=Math.max(8,Math.round(Math.min(W,H)*0.012));
   const seq=[{dx:-mag,dy:0},{dx:mag,dy:0},{dx:0,dy:0}];
   for(let i=0;i<seq.length;i++){const fi=cur.f+i; while(frames.length<=fi)frames.push(newFrame());
     const k={f:fi,x:base.x+seq[i].dx,y:base.y+seq[i].dy,z:base.z}; CAM=CAM.filter(q=>q.f!=fi); CAM.push(k);
@@ -82,13 +82,13 @@ $('shake').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBloc
   CAM.sort((a,b)=>a.f-b.f); buildTL();
   try{ if(window.AvAEngine && !window._avaFx) window._avaFx=new window.AvAEngine.AvAImpactFX(); if(window._avaFx){ window._avaFx.triggerImpact(W/2,H*0.72,16,'#0f172a'); } }catch(e){}
   render();save();flash('Impact shake added (3 frames)');};
-$('flashBtn').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBlock())return; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:(LM[cur.l]&&LM[cur.l].glowC)||'#ffffff'}); FLASHES=SC[si].flashes; save(); flash('Impact flash added at frame '+(cur.f+1)); render();};
+$('flashBtn').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:(LM[cur.l]&&LM[cur.l].glowC)||'#ffffff'}); FLASHES=SC[si].flashes; save(); flash('Impact flash added at frame '+(cur.f+1)); render();};
 
 /* Debris burst */
 let debrisAngle=0; let debrisSpread=Math.PI/2; // direction and spread in radians (UI shows degrees)
 $('dda').oninput=e=>{const v=parseFloat(e.target.value); debrisAngle=(Number.isFinite(v)?v:0)*Math.PI/180};
 $('dds').oninput=e=>{const v=parseFloat(e.target.value); debrisSpread=(Number.isFinite(v)?v:90)*Math.PI/180};
-$('debris').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBlock())return; const L=cur.l; if(isRig(L))return flash('Select a raster layer for debris');
+$('debris').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return; const L=cur.l; if(isRig(L))return flash('Select a raster layer for debris');
   const styleSel=$('debrisStyle'); const style=styleSel?styleSel.value:'shards';
   const n=12+Math.floor(Math.random()*4);
   const cxp=W/2, cyp=H/2; const base=clone(frames[cur.f]); const punchAng=debrisAngle||0; const spread=debrisSpread||Math.PI/4;
@@ -143,7 +143,7 @@ $('debris').onclick=()=>{if(pre())return;if(window.__procBlock&&window.__procBlo
   hist=[];sync();flash((style==='sparks'?'Spark':style==='mixed'?'Mixed':'Debris')+' burst added ('+totalFrames+' frames)');};
 
 /* Backdrop generators */
-function drawOnBg(draw){if(pre())return;if(window.__procBlock&&window.__procBlock())return;  // draw on a new raster layer at bottom
+function drawOnBg(draw){if(window.__procBlock&&window.__procBlock())return;if(pre())return;  // draw on a new raster layer at bottom
   let bgL = LM.findIndex(m=>m.n.toLowerCase().includes('bg')&&!m.type);
   if(bgL<0){LM.unshift({n:'BG',v:1,o:1}); frames.forEach(f=>{f.c.unshift(mk()); if(f.rig){const nr={};for(const k in f.rig){nr[(+k)+1]=f.rig[k]} f.rig=nr}}); bgL=0; cur.l++;}
   const f=frames[cur.f]; const ctx=f.c[bgL].getContext('2d'); ctx.save(); draw(ctx); ctx.restore(); sync(); save();}
@@ -226,12 +226,13 @@ function addUIStamps(){const g=$('uiprops'); if(!g) return; g.innerHTML=''; UI_S
   img.style.width='44px'; img.style.height='44px'; img.style.objectFit='contain'; img.style.display='block'; img.style.margin='0 auto 2px';
   const lab=document.createElement('span'); lab.textContent=s.n; lab.style.display='block'; lab.style.fontSize='10px'; lab.style.lineHeight='1.1'; lab.style.color='var(--tx)';
   b.append(img,lab);
-  b.onclick=async()=>{let idx=PROPS.findIndex(p=>p.n===s.n&&p.builtin); if(idx<0){const im=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); PROPS.push({n:s.n,c:im,builtin:1}); idx=PROPS.length-1;} PSEL=idx; propUI(); setTool('stamp'); render(); save();};
+  b.onclick=async()=>{if(window.__procBlock&&window.__procBlock())return;let idx=PROPS.findIndex(p=>p.n===s.n&&p.builtin); if(idx<0){const im=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); PROPS.push({n:s.n,c:im,builtin:1}); idx=PROPS.length-1;} PSEL=idx; propUI(); setTool('stamp'); render(); save();};
   g.appendChild(b);
 });}
 addUIStamps();
 
 $('tplAva').onclick=async()=>{
+  if(window.__procBlock&&window.__procBlock())return;
   const b=$('tplAva'); if(b.dataset.a!='1'){b.dataset.a='1'; b.textContent='Replace project? Click again'; setTimeout(()=>{b.dataset.a=''; b.textContent='Desktop fight (AvA)';},3000); return;}
   b.dataset.a=''; b.textContent='Desktop fight (AvA)';
   if(busy) return; if(playing) stop();
@@ -270,7 +271,7 @@ $('tplAva').onclick=async()=>{
 
 /* Action polish */
 $('smear').onclick=()=>{
-  if(pre())return; if(window.__procBlock&&window.__procBlock())return;  if(cur.f>=frames.length-1){flash('Make a next frame first');return}
+  if(window.__procBlock&&window.__procBlock())return;if(pre())return;  if(cur.f>=frames.length-1){flash('Make a next frame first');return}
   const f=frames[cur.f], nx=frames[cur.f+1];
   const m=clone(f);
   // blend next frame at 50% on top of all layers
@@ -279,7 +280,7 @@ $('smear').onclick=()=>{
 };
 
 $('smearArc').onclick=()=>{
-  if(pre())return; if(window.__procBlock&&window.__procBlock())return; 
+  if(window.__procBlock&&window.__procBlock())return;if(pre())return;
   if(cur.f<=0){flash('Need a previous frame to compare motion');return}
   if(!isRig(cur.l)){flash('Select a Rig layer first');return}
   const prev=rigPoseFor(cur.f-1,cur.l), now=rigPoseFor(cur.f,cur.l);
@@ -381,7 +382,7 @@ $('smearArc').onclick=()=>{
   flash('Smear arc added: '+names);
 };
 $('trail').onclick=()=>{
-  if(pre())return; if(window.__procBlock&&window.__procBlock())return;  const base=clone(frames[cur.f]);
+  if(window.__procBlock&&window.__procBlock())return;if(pre())return;  const base=clone(frames[cur.f]);
   // create 2 ghost frames with decreasing alpha baked
   const arr=[0.55,0.3].map(a=>{const g=clone(base); g.c.forEach(c=>{const x=c.getContext('2d'); x.globalAlpha=1; x.globalCompositeOperation='destination-in'; x.fillStyle=`rgba(0,0,0,${a})`; x.fillRect(0,0,W,H); x.globalCompositeOperation='source-over'}); if(base.rig)g.rig=JSON.parse(JSON.stringify(base.rig)); return g});
   frames.splice(cur.f+1,0,...arr); hist=[]; go(cur.f+1); flash('Motion trail added (2 frames)');
