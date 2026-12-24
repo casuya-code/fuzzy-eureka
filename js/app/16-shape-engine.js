@@ -1112,6 +1112,7 @@
 
   /* ------------------------- Stroke width profile tool ------------------------- */
   let _vecWidthDrag = false;
+  let _copiedWidths = null;
   function vecWidthProfilePreset(n, kind) {
     const out = new Array(n);
     for (let i = 0; i < n; i++) {
@@ -1140,16 +1141,18 @@
     }
     const n = s && Array.isArray(s.p) ? s.p.length : 0;
     let node = (P && P.node >= 0 && P.node < n) ? P.node : 0;
-    if (!sel.dataset.n || +sel.dataset.n !== n) {
-      let opts = '';
-      for (let i = 0; i < n; i++) opts += '<option value="' + i + '">' + (i + 1) + '</option>';
-      sel.innerHTML = opts || '<option value="0">-</option>';
-      sel.dataset.n = String(n);
+    let opts = '';
+    for (let i = 0; i < n; i++) {
+      const wi = n && s ? SH.widthAtNode(s, i) : 1;
+      opts += '<option value="' + i + '">' + (i + 1) + ' (' + wi.toFixed(2) + 'x)</option>';
     }
+    if (!n) opts = '<option value="0">-</option>';
+    const sig = String(n) + '|' + opts;
+    if (sel.dataset.sig !== sig) { sel.innerHTML = opts; sel.dataset.sig = sig; sel.dataset.n = String(n); }
     sel.value = String(node);
     const w = n && s ? SH.widthAtNode(s, node) : 1;
     mul.value = String(Math.round(w * 20) / 20);
-    if (val) val.textContent = w.toFixed(2);
+    if (val) val.textContent = w.toFixed(2) + 'x';
     if (typeof syncShapeHintUI === 'function') syncShapeHintUI();
     syncVecStopsUI();
   }
@@ -1214,6 +1217,166 @@
     syncVecWidthUI();
     flashMsg('Stroke widths reset' + (ss.length > 1 ? ' (' + ss.length + ' shapes)' : ''));
     return true;
+  }
+  function reverseSelectedWidths() {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    let n = 0;
+    for (let k = 0; k < ss.length; k++) {
+      const s = ss[k]; const pts = shapePoints(s); if (!pts || pts.length < 2) continue;
+      if (!Array.isArray(s.widths) || s.widths.length !== pts.length) s.widths = pts.map(() => 1);
+      s.widths.reverse(); n++;
+    }
+    _vecWidthDrag = false;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    syncVecWidthUI();
+    flashMsg(n ? ('Stroke widths reversed' + (n > 1 ? ' (' + n + ' shapes)' : '')) : 'No vector shape to reverse');
+    return !!n;
+  }
+  function smoothSelectedWidths() {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    let n = 0;
+    for (let k = 0; k < ss.length; k++) {
+      const s = ss[k]; const pts = shapePoints(s); if (!pts || pts.length < 2) continue;
+      if (!Array.isArray(s.widths) || s.widths.length !== pts.length) s.widths = pts.map(() => 1);
+      const src = s.widths.slice();
+      for (let i = 0; i < src.length; i++) {
+        const a = src[Math.max(0, i - 1)], b = src[i], c = src[Math.min(src.length - 1, i + 1)];
+        s.widths[i] = Math.round(((a + b * 2 + c) / 4) * 100) / 100;
+      }
+      n++;
+    }
+    _vecWidthDrag = false;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    syncVecWidthUI();
+    flashMsg(n ? ('Stroke widths smoothed' + (n > 1 ? ' (' + n + ' shapes)' : '')) : 'No vector shape to smooth');
+    return !!n;
+  }
+  async function copySelectedShapePath() {
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    const d = ss.map(s => shapeToSVGPath(s)).filter(Boolean).join(' ');
+    if (!d) { flashMsg('Selected shape has no path'); return false; }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(d);
+      else { const ta=document.createElement('textarea'); ta.value=d; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+      flashMsg('SVG path copied' + (ss.length>1? ( shapes):'')); 
+    } catch (e) { console.error(e); flashMsg('Could not copy path'); return false; }
+    return true;
+  }
+  function simplifySelectedShape() {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    let n = 0, removed = 0;
+    for (let k = 0; k < ss.length; k++) {
+      const s = ss[k]; const pts = shapePoints(s); if (!pts || pts.length < 4) continue;
+      const eps = Math.max(0.5, Math.min(8, (+s.w || 2) * 0.6));
+      const simp = simplifyShapePointsRDP(pts, eps);
+      if (simp.length >= 3 && simp.length < pts.length) {
+        if (Array.isArray(s.widths) && s.widths.length === pts.length) {
+          const ws = [];
+          for (let i = 0; i < simp.length; i++) {
+            const t = simp.length === 1 ? 0 : i / (simp.length - 1);
+            const src = t * (s.widths.length - 1);
+            const i0 = Math.floor(src), i1 = Math.min(s.widths.length - 1, i0 + 1), f = src - i0;
+            ws.push((+(s.widths[i0] || 1)) * (1 - f) + (+(s.widths[i1] || 1)) * f);
+          }
+          s.widths = ws;
+        }
+        removed += (pts.length - simp.length);
+        s.p = simp;
+        n++;
+      }
+    }
+    _vecWidthDrag = false;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    syncVecWidthUI();
+    flashMsg(n ? ('Simplified ' + n + ' shape(s), removed ' + removed + ' point(s)') : 'No points to simplify');
+    return !!n;
+  }
+  function copySelectedWidths() {
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    const s = ss[0]; const pts = shapePoints(s); if (!pts || pts.length < 1) { flashMsg('No vector shape points'); return false; }
+    _copiedWidths = (Array.isArray(s.widths) && s.widths.length === pts.length) ? s.widths.slice() : pts.map(() => 1);
+    flashMsg('Stroke widths copied');
+    return true;
+  }
+  function pasteSelectedWidths() {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
+    if (!_copiedWidths || !_copiedWidths.length) { flashMsg('Copy stroke widths first'); return false; }
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    let n = 0;
+    for (let k = 0; k < ss.length; k++) {
+      const s = ss[k]; const pts = shapePoints(s); if (!pts || pts.length < 1) continue;
+      if (_copiedWidths.length === pts.length) s.widths = _copiedWidths.slice();
+      else {
+        // resample copied widths to target node count
+        const src = _copiedWidths; const out = [];
+        for (let i = 0; i < pts.length; i++) {
+          const t = pts.length === 1 ? 0 : i / (pts.length - 1);
+          const p = t * (src.length - 1);
+          const i0 = Math.floor(p), i1 = Math.min(src.length - 1, i0 + 1), f = p - i0;
+          out.push(Math.round((((+src[i0] || 1) * (1 - f)) + ((+src[i1] || 1) * f)) * 100) / 100);
+        }
+        s.widths = out;
+      }
+      n++;
+    }
+    _vecWidthDrag = false;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    syncVecWidthUI();
+    flashMsg(n ? ('Stroke widths pasted' + (n > 1 ? ' (' + n + ' shapes)' : '')) : 'No vector shape to paste widths');
+    return !!n;
+  }
+  function setAllWidthsFromSelectedNode() {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    const sel = $('vsWidthNode');
+    const node = sel ? Math.max(0, Math.floor(+sel.value || 0)) : 0;
+    if (typeof vecPush === 'function') vecPush();
+    let n = 0;
+    for (let k = 0; k < ss.length; k++) {
+      const s = ss[k]; const pts = shapePoints(s); if (!pts || pts.length < 1) continue;
+      const w = SH.widthAtNode(s, Math.min(node, pts.length - 1));
+      s.widths = pts.map(() => Math.round(w * 100) / 100);
+      n++;
+    }
+    _vecWidthDrag = false;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    syncVecWidthUI();
+    flashMsg(n ? 'All node widths set to selected node value' : 'No vector shape');
+    return !!n;
   }
   window.__syncVecWidthUI = syncVecWidthUI;
 
@@ -1371,6 +1534,315 @@
   }
   window.__syncVecStopsUI = syncVecStopsUI;
 
+  /* ------------------------- Text to vector outline trace (bitmap trace) ------------------------- */
+  function simplifyRDP(points, eps) {
+    if (points.length <= 2) return points.slice();
+    let maxD = 0, idx = 0;
+    const a = points[0], b = points[points.length - 1];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy || 1;
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = points[i];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+      const px = a[0] + dx * t, py = a[1] + dy * t;
+      const d = Math.hypot(p[0] - px, p[1] - py);
+      if (d > maxD) { maxD = d; idx = i; }
+    }
+    if (maxD > eps) {
+      const left = simplifyRDP(points.slice(0, idx + 1), eps);
+      const right = simplifyRDP(points.slice(idx), eps);
+      return left.slice(0, -1).concat(right);
+    }
+    return [a, b];
+  }
+  function simplifyShapePointsRDP(points, eps) {
+    if (!Array.isArray(points) || points.length <= 3) return Array.isArray(points) ? points.slice() : [];
+    const flat = points.map(p => [p[0], p[1], p]);
+    function rec(arr) {
+      if (arr.length <= 2) return arr.slice();
+      let maxD = 0, idx = 0;
+      const a = arr[0], b = arr[arr.length - 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy || 1;
+      for (let i = 1; i < arr.length - 1; i++) {
+        const p = arr[i];
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+        const px = a[0] + dx * t, py = a[1] + dy * t;
+        const d = Math.hypot(p[0] - px, p[1] - py);
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > eps) {
+        const left = rec(arr.slice(0, idx + 1));
+        const right = rec(arr.slice(idx));
+        return left.slice(0, -1).concat(right);
+      }
+      return [a, b];
+    }
+    const out = rec(flat).map(x => Array.isArray(x[2]) ? x[2].slice() : x[2]);
+    return out.length >= 3 ? out : points.slice();
+  }
+  function traceContour(mask, w, h, sx, sy, visited) {
+    const dirs = [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+    const at = (x,y)=> (x>=0&&y>=0&&x<w&&y<h) ? mask[y*w+x] : 0;
+    let x=sx, y=sy, dir=6;
+    const pts=[]; let guard=0; const maxGuard=w*h*4;
+    const startX=sx, startY=sy;
+    do {
+      pts.push([x,y]);
+      visited[y*w+x]=1;
+      let found=false;
+      let startDir = (dir + 5) % 8;
+      for(let k=0;k<8;k++){
+        const nd=(startDir+k)%8;
+        const nx=x+dirs[nd][0], ny=y+dirs[nd][1];
+        if(at(nx,ny)){
+          dir = nd;
+          x=nx; y=ny; found=true; break;
+        }
+      }
+      if(!found) break;
+      guard++;
+      if(guard>maxGuard) break;
+    } while(!(x===startX && y===startY) || pts.length<2);
+    return pts;
+  }
+  function smoothTracePoints(pts) {
+    if (pts.length < 3) return pts.map(p => [p[0], p[1], 0.6, 0, 0, 0, 0, 'corner']);
+    const n = pts.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+      const dx = p2[0] - p0[0], dy = p2[1] - p0[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const t = Math.min(12, len * 0.18);
+      const ux = dx / len, uy = dy / len;
+      out.push([p1[0], p1[1], 0.6, -ux * t, -uy * t, ux * t, uy * t, 'smooth']);
+    }
+    return out;
+  }
+  function pointInPoly(pt, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      const hit = ((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (((yj - yi) || 1e-9)) + xi);
+      if (hit) inside = !inside;
+    }
+    return inside;
+  }
+  function traceMaskToShapes(mask, w, h, opts) {
+    opts = opts || {};
+    const step = Math.max(1, Math.round(opts.step || 1));
+    const eps = Math.max(0.4, +opts.simplify || 1.4);
+    const minArea = Math.max(4, +opts.minArea || 12);
+    const visited = new Uint8Array(w * h);
+    const shapes = [];
+    const contours = [];
+    for (let y = 1; y < h - 1; y += step) {
+      for (let x0 = 1; x0 < w - 1; x0 += step) {
+        const i = y * w + x0;
+        if (!mask[i] || visited[i]) continue;
+        if (mask[i - 1] && mask[i + 1] && mask[i - w] && mask[i + w]) continue;
+        const contour = traceContour(mask, w, h, x0, y, visited);
+        if (contour.length < 8) continue;
+        let signed = 0; for (let k = 0; k < contour.length; k++) { const a = contour[k], b = contour[(k + 1) % contour.length]; signed += a[0] * b[1] - b[0] * a[1]; }
+        const area = Math.abs(signed) / 2;
+        if (area < minArea) continue;
+        const simp = simplifyRDP(contour, eps);
+        if (simp.length < 3) continue;
+        contours.push({ pts: simp, area: area, signed: signed });
+      }
+    }
+    // determine holes: a contour whose centroid is inside another larger contour is treated as hole
+    contours.sort((a,b)=>b.area-a.area);
+    for (let i = 0; i < contours.length; i++) {
+      const c = contours[i];
+      let depth = 0;
+      const cxp = c.pts.reduce((s,p)=>s+p[0],0)/c.pts.length;
+      const cyp = c.pts.reduce((s,p)=>s+p[1],0)/c.pts.length;
+      for (let j = 0; j < i; j++) { if (pointInPoly([cxp,cyp], contours[j].pts)) depth++; }
+      const isHole = depth % 2 === 1;
+      const fill = isHole ? (opts.bg || '#ffffff') : (opts.fill || opts.color || '#16202b');
+      const stroke = opts.color || '#16202b';
+      const pts = smoothTracePoints(c.pts).map(p => [p[0] + (opts.ox || 0), p[1] + (opts.oy || 0), p[2], p[3], p[4], p[5], p[6], p[7]]);
+      shapes.push({ p: pts, c: stroke, w: Math.max(1, +(opts.strokeW || 1)), closed: true, fill: fill });
+    }
+    return shapes;
+  }
+  function traceTextToVectorShapes() {
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
+    const fr = frames[cur.f]; if (!fr || !Array.isArray(fr.txt)) { flashMsg('No text object selected'); return false; }
+    const t = fr.txt.find(x => x && x.id === window.__selTextId);
+    if (!t) { flashMsg('Select a text object first'); return false; }
+    if (typeof pre === 'function' && pre()) return false;
+    if (typeof isRig === 'function' && isRig(cur.l)) { flashMsg('Select a raster/vector layer'); return false; }
+    const Wc = (typeof W !== 'undefined' && +W) ? +W : 960;
+    const Hc = (typeof H !== 'undefined' && +H) ? +H : 540;
+    const c = document.createElement('canvas'); c.width = Wc; c.height = Hc;
+    const x = c.getContext('2d');
+    const fs = Math.max(8, Math.min(300, +t.size || 48));
+    const lh = (+t.lineHeight || 1.2) * fs;
+    x.clearRect(0,0,Wc,Hc);
+    x.fillStyle = '#fff'; x.strokeStyle = '#fff';
+    x.lineWidth = Math.max(1, fs * (t.outline ? 0.08 : 0.05));
+    x.font = fs + 'px ' + (t.font || 'Impact, Arial Black, sans-serif');
+    x.textBaseline = 'top'; x.textAlign = t.align || 'left';
+    const lines = String(t.text || '').split(/\n/);
+    lines.forEach((ln, li) => { const yy = (+t.y || 0) + li * lh; if (t.outline) x.strokeText(ln, +t.x || 0, yy); x.fillText(ln, +t.x || 0, yy); });
+    const img = x.getImageData(0,0,Wc,Hc).data;
+    const mask = new Uint8Array(Wc*Hc);
+    for (let i=0, p=0; i<mask.length; i++, p+=4) { if (img[p+3] > 40) mask[i]=1; }
+    const bgCol = (typeof bg !== 'undefined' && bg) ? bg : '#ffffff';
+    const shapes = traceMaskToShapes(mask, Wc, Hc, {step:1, simplify:1.6, minArea:18, color:t.color||'#16202b', fill:t.color||'#16202b', bg:bgCol, strokeW:1});
+    if (!shapes.length) { flashMsg('Could not trace text outlines (try larger/bolder text)'); return false; }
+    if (!fr.v) fr.v = {};
+    if (!Array.isArray(fr.v[cur.l])) fr.v[cur.l] = [];
+    if (typeof vecPush === 'function') vecPush();
+    shapes.forEach(s => fr.v[cur.l].push(s));
+    const idx = fr.txt.findIndex(o => o && o.id === t.id);
+    if (idx >= 0) fr.txt.splice(idx, 1);
+    window.__selTextId = null;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    flashMsg('Text traced to ' + shapes.length + ' vector shape(s) (bitmap outline trace)');
+    return true;
+  }
+  window.__traceTextToVectorShapes = traceTextToVectorShapes;
+
+  /* ------------------------- True font glyph outline conversion (opentype.js) ------------------------- */
+  let _glyphFont = null;
+  let _glyphFontName = '';
+  function ensureOpenType() {
+    if (window.opentype) return Promise.resolve(window.opentype);
+    if (window.__opentypeLoading) return window.__opentypeLoading;
+    window.__opentypeLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = './js/vendor-opentype.js';
+      s.onload = () => resolve(window.opentype);
+      s.onerror = () => reject(new Error('Could not load vendor-opentype.js'));
+      document.head.appendChild(s);
+    });
+    return window.__opentypeLoading;
+  }
+  async function loadGlyphFontFromFile(file) {
+    await ensureOpenType();
+    const buf = await file.arrayBuffer();
+    _glyphFont = window.opentype.parse(buf);
+    _glyphFontName = file.name || 'font';
+    return _glyphFont;
+  }
+  function glyphPathToShapes(pathObj, opts) {
+    opts = opts || {};
+    const shapes = [];
+    let cur = null;
+    const ox = +opts.ox || 0, oy = +opts.oy || 0;
+    function newShape() { cur = { p: [], c: opts.color || '#16202b', w: Math.max(1, +(opts.strokeW || 1)), closed: false, fill: opts.fill || opts.color || '#16202b' }; shapes.push(cur); return cur; }
+    function pt(x, y, inHx, inHy, outHx, outHy, kind) { return [x + ox, y + oy, 0.6, inHx || 0, inHy || 0, outHx || 0, outHy || 0, kind || ((inHx || inHy || outHx || outHy) ? 'smooth' : 'corner')]; }
+    function ensure() { return cur || newShape(); }
+    const cmds = (pathObj && pathObj.commands) || [];
+    for (let i = 0; i < cmds.length; i++) {
+      const c = cmds[i];
+      if (c.type === 'M') {
+        if (cur && cur.p.length) { /* previous open */ }
+        newShape();
+        cur.p.push(pt(c.x, c.y, 0, 0, 0, 0, 'corner'));
+      } else if (c.type === 'L') {
+        ensure();
+        cur.p.push(pt(c.x, c.y, 0, 0, 0, 0, 'corner'));
+      } else if (c.type === 'C') {
+        ensure();
+        const prev = cur.p[cur.p.length - 1];
+        if (prev) { prev[5] = (c.x1 - (prev[0] - ox)); prev[6] = (c.y1 - (prev[1] - oy)); }
+        cur.p.push(pt(c.x, c.y, (c.x2 - c.x), (c.y2 - c.y), 0, 0, 'smooth'));
+      } else if (c.type === 'Q') {
+        ensure();
+        const prev = cur.p[cur.p.length - 1];
+        // convert quadratic to cubic control offsets
+        const p0 = prev ? [prev[0]-ox, prev[1]-oy] : [c.x, c.y];
+        const cp1x = p0[0] + 2/3 * (c.x1 - p0[0]);
+        const cp1y = p0[1] + 2/3 * (c.y1 - p0[1]);
+        const cp2x = c.x + 2/3 * (c.x1 - c.x);
+        const cp2y = c.y + 2/3 * (c.y1 - c.y);
+        if (prev) { prev[5] = cp1x - p0[0]; prev[6] = cp1y - p0[1]; }
+        cur.p.push(pt(c.x, c.y, cp2x - c.x, cp2y - c.y, 0, 0, 'smooth'));
+      } else if (c.type === 'Z') {
+        if (cur && cur.p.length > 1) {
+          // remove duplicate closing point if same as start
+          const a = cur.p[0], b = cur.p[cur.p.length - 1];
+          if (Math.hypot(a[0]-b[0], a[1]-b[1]) < 0.5) cur.p.pop();
+          cur.closed = true;
+        }
+        cur = null;
+      }
+    }
+    // drop empty shapes
+    return shapes.filter(s => s.p && s.p.length > 1);
+  }
+  async function textToGlyphOutlines() {
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
+    const fr = frames[cur.f]; if (!fr || !Array.isArray(fr.txt)) { flashMsg('No text object selected'); return false; }
+    const t = fr.txt.find(x => x && x.id === window.__selTextId);
+    if (!t) { flashMsg('Select a text object first'); return false; }
+    if (typeof pre === 'function' && pre()) return false;
+    if (typeof isRig === 'function' && isRig(cur.l)) { flashMsg('Select a raster/vector layer'); return false; }
+    if (!_glyphFont) { flashMsg('Load a font file (.ttf/.otf/.woff) first (Glyph outlines button)'); const inp = document.getElementById('fontFile'); if (inp) inp.click(); return false; }
+    try {
+      const fs = Math.max(8, Math.min(300, +t.size || 48));
+      const lh = (+t.lineHeight || 1.2) * fs;
+      const lines = String(t.text || '').split(/\n/);
+      const allShapes = [];
+      const bgCol = (typeof bg !== 'undefined' && bg) ? bg : '#ffffff';
+      for (let li = 0; li < lines.length; li++) {
+        const line = lines[li];
+        let x = +t.x || 0;
+        const y = (+t.y || 0) + li * lh + fs; // opentype uses baseline y
+        if (t.align === 'center' || t.align === 'right') {
+          const w = _glyphFont.getAdvanceWidth(line, fs);
+          if (t.align === 'center') x -= w / 2; else x -= w;
+        }
+        const pathObj = _glyphFont.getPath(line, x, y, fs);
+        const strokeCol = t.outline ? (t.stroke || '#000') : (t.color || '#16202b');
+        const strokeW = t.outline ? Math.max(1, fs * 0.06) : 1;
+        const shapes = glyphPathToShapes(pathObj, { color: strokeCol, fill: t.color || '#16202b', strokeW: strokeW });
+        // hole detection: inner contours (odd nesting depth) become background-filled cutouts
+        const metas = shapes.map(s => {
+          const pts = (s.p || []).map(p => [p[0], p[1]]);
+          let area = 0; for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
+          const cxp = pts.reduce((sum, p) => sum + p[0], 0) / Math.max(1, pts.length);
+          const cyp = pts.reduce((sum, p) => sum + p[1], 0) / Math.max(1, pts.length);
+          return { s, pts, area: Math.abs(area) / 2, cx: cxp, cy: cyp };
+        }).sort((a, b) => b.area - a.area);
+        for (let i = 0; i < metas.length; i++) {
+          let depth = 0;
+          for (let j = 0; j < i; j++) { if (pointInPoly([metas[i].cx, metas[i].cy], metas[j].pts)) depth++; }
+          if (depth % 2 === 1) { metas[i].s.fill = bgCol; metas[i].s.c = bgCol; metas[i].s._hole = true; }
+        }
+        allShapes.push(...metas.map(m => m.s));
+      }
+      if (!allShapes.length) { flashMsg('No glyph outlines produced (check font/text)'); return false; }
+      if (!fr.v) fr.v = {};
+      if (!Array.isArray(fr.v[cur.l])) fr.v[cur.l] = [];
+      if (typeof vecPush === 'function') vecPush();
+      allShapes.forEach(s => fr.v[cur.l].push(s));
+      const idx = fr.txt.findIndex(o => o && o.id === t.id);
+      if (idx >= 0) fr.txt.splice(idx, 1);
+      window.__selTextId = null;
+      if (typeof markThumb === 'function') markThumb(cur.f);
+      if (typeof save === 'function') save();
+      if (typeof sync === 'function') sync();
+      if (typeof render === 'function') render();
+      flashMsg('Text converted to ' + allShapes.length + ' glyph outline shape(s) using ' + (_glyphFontName || 'font'));
+      return true;
+    } catch (e) {
+      console.error(e);
+      flashMsg('Glyph outline conversion failed: ' + (e && e.message ? e.message : e));
+      return false;
+    }
+  }
+  window.__textToGlyphOutlines = textToGlyphOutlines;
+  window.__loadGlyphFontFromFile = loadGlyphFontFromFile;
+  window.__glyphFontName = () => _glyphFontName;
   /* ------------------------------ SVG export ------------------------------ */
   function exportFrameSVG(fi, opts) {
     opts = opts || {};
@@ -1435,6 +1907,23 @@
       if (layerA < 1) ex.push('opacity="' + SH.fmt(layerA) + '"');
       if (m.blend && m.blend !== 'source-over') ex.push('style="mix-blend-mode:' + SH.escapeXml(m.blend === 'lighter' ? 'plus-lighter' : m.blend) + '"');
       layers.push('<g data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '"' + (ex.length ? ' ' + ex.join(' ') : '') + '>' + inner + '</g>');
+    }
+    // Text objects (editable text objects rendered as SVG text)
+    if (Array.isArray(fr.txt) && fr.txt.length) {
+      const tparts = [];
+      for (let ti = 0; ti < fr.txt.length; ti++) {
+        const t = fr.txt[ti]; if (!t || t.hidden) continue;
+        const lines = String(t.text || '').split(/\n/);
+        const fs = Math.max(8, Math.min(300, +t.size || 48));
+        const lh = (+t.lineHeight || 1.2) * fs;
+        const anchor = t.align === 'center' ? 'middle' : (t.align === 'right' ? 'end' : 'start');
+        const tx = (+t.x || 0), ty = (+t.y || 0);
+        const spans = lines.map((ln, i) => '<tspan x="' + SH.fmt(tx) + '" y="' + SH.fmt(ty + fs + i * lh) + '">' + SH.escapeXml(ln) + '</tspan>').join('');
+        const stroke = t.outline ? ' stroke="' + SH.escapeXml(t.stroke || '#000') + '" stroke-width="' + SH.fmt(Math.max(1, fs * 0.08)) + '" paint-order="stroke fill"' : '';
+        const op = (t.opacity == null ? 1 : +t.opacity);
+        tparts.push('<text font-family="' + SH.escapeXml(t.font || 'Impact, Arial Black, sans-serif') + '" font-size="' + SH.fmt(fs) + '" fill="' + SH.escapeXml(t.color || '#16202b') + '" text-anchor="' + anchor + '"' + (op < 1 ? ' opacity="' + SH.fmt(op) + '"' : '') + stroke + '>' + spans + '</text>');
+      }
+      if (tparts.length) layers.push('<g id="text-objects">' + tparts.join('') + '</g>');
     }
     const camActive = cam && (Math.abs((+cam.z || 1) - 1) > 1e-6 || Math.abs((+cam.x || 0) - Wc / 2) > 1e-6 || Math.abs((+cam.y || 0) - Hc / 2) > 1e-6 || Math.abs(+cam.a || 0) > 1e-6);
     const camT = camActive ? ' transform="translate(' + SH.fmt(Wc / 2) + ' ' + SH.fmt(Hc / 2) + ') rotate(' + SH.fmt(cam.a || 0) + ') scale(' + SH.fmt(cam.z || 1) + ') translate(' + SH.fmt(-cam.x) + ' ' + SH.fmt(-cam.y) + ')"' : '';
@@ -1782,13 +2271,14 @@
       '<div id="vecShapeSelBox" style="margin-top:4px"><span style="color:var(--mu);font-size:11px">Shapes (Shift-click adds/removes):</span></div>' +
       '<div class="rigRow"><label style="flex:1">Fill type<select id="vsFillType"><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option><option value="none">None</option></select></label></div>' +
       '<div class="rigRow"><label>Color A<input type="color" id="vsColorA" value="#3e9fe8"></label><label>Color B<input type="color" id="vsColorB" value="#6e56cf"></label><label>Angle<input type="number" id="vsAngle" value="0" min="-360" max="360" style="width:56px"></label></div>' +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap"><button id="vsFillApply">Apply fill</button><button id="vsFillClear">Clear fill</button><button id="vsSvgFrame">SVG frame</button><button id="vsSvgSeq">SVG seq</button><button id="vsSvgImport">Import SVG</button></div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap"><button id="vsFillApply">Apply fill</button><button id="vsFillClear">Clear fill</button><button id="vsSvgFrame">SVG frame</button><button id="vsSvgSeq">SVG seq</button><button id="vsSvgImport">Import SVG</button><button id="vsCopyPath" title="Copy selected vector shape as SVG path d">Copy path</button></div>' +
       '<div id="vsStopsBox" style="margin-top:4px"><div style="color:var(--mu);font-size:11px">Gradient stops (edits apply to selected gradient fills)</div><div id="vsStopsList"></div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px"><button id="vsStopAdd">Add stop</button><button id="vsStopReset">Reset to 2 stops</button><span id="vsStopsInfo" style="color:var(--mu);font-size:11px"></span></div></div>' +
       '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsCenter">Center shape</button><button id="vsFlipH">Flip H</button><button id="vsFlipV">Flip V</button><button id="vsSwap">Swap colors</button><button id="vsPick">Pick from shape</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Cap<select id="vsCap" style="width:72px"><option value="round">Round</option><option value="butt">Butt</option><option value="square">Square</option></select></label><label>Join<select id="vsJoin" style="width:72px"><option value="round">Round</option><option value="miter">Miter</option><option value="bevel">Bevel</option></select></label></div>' +
       '<div class="rigRow"><label>Taper start<input type="number" id="vsTaperStart" value="1" min="0.05" max="2" step="0.05" style="width:58px"></label><label>Taper end<input type="number" id="vsTaperEnd" value="1" min="0.05" max="2" step="0.05" style="width:58px"></label><button id="vsStrokeApply">Apply stroke</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Width profile<select id="vsWidthProfile" style="width:96px"><option value="uniform">Uniform</option><option value="startThin">Start thin</option><option value="endThin">End thin</option><option value="bothThin">Both thin</option><option value="pressure">Pressure</option></select></label><button id="vsWidthApply">Apply profile</button></div>' +
-      '<div class="rigRow"><label>Node<select id="vsWidthNode" style="width:54px"></select></label><label>Width<input type="range" id="vsWidthMul" min="0.05" max="3" step="0.05" value="1" style="width:106px"><span id="vsWidthVal" style="display:inline-block;min-width:30px">1.00</span></label><button id="vsWidthReset">Reset widths</button></div>' +
+      '<div class="rigRow"><label>Node<select id="vsWidthNode" style="width:54px"></select></label><label>Width<input type="range" id="vsWidthMul" min="0.05" max="3" step="0.05" value="1" style="width:106px"><span id="vsWidthVal" style="display:inline-block;min-width:30px">1.00</span></label><button id="vsWidthReset">Reset widths</button><button id="vsWidthRev">Reverse</button><button id="vsWidthSmooth">Smooth</button></div>' +
+      '<div class="rigRow"><button id="vsWidthCopy">Copy widths</button><button id="vsWidthPaste">Paste widths</button><button id="vsWidthAll">All = node</button><button id="vsSimplify" title="Simplify selected vector path points (keeps shape, removes small jitters)">Simplify</button></div>' +
       '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsShapeTween">Shape tween range</button><span style="color:var(--mu);font-size:11px">same-topology vector shapes</span></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Shape ease<select id="vsShapeEase" style="width:88px"><option value="linear">Linear</option><option value="easeIn">Ease in</option><option value="easeOut">Ease out</option><option value="easeInOut">Ease in-out</option></select></label><label>Hint<select id="vsHintFrom" style="width:52px"></select>→<select id="vsHintTo" style="width:52px"></select></label><button id="vsHintAdd">Add hint</button><button id="vsHintClear">Clear hints</button></div>' +
       '<div id="vsHintInfo" style="color:var(--mu);font-size:11px">Hints: none — on the From frame select the start shape, pair nodes, Add hint, then Shape tween range.</div>';
@@ -1801,6 +2291,7 @@
     bind('vsSvgFrame', exportSVGFrameShow);
     bind('vsSvgSeq', exportSVGSequence);
     bind('vsSvgImport', importSVGDialog);
+    bind('vsCopyPath', copySelectedShapePath);
     bind('vsCenter', centerSelectedShape);
     bind('vsFlipH', function(){ flipSelectedShape('x'); });
     bind('vsFlipV', function(){ flipSelectedShape('y'); });
@@ -1817,6 +2308,12 @@
     if ($('rt')) $('rt').addEventListener('change', syncShapeHintUI);
     bind('vsWidthApply', applyWidthProfileToSelected);
     bind('vsWidthReset', resetSelectedWidths);
+    bind('vsWidthRev', reverseSelectedWidths);
+    bind('vsWidthSmooth', smoothSelectedWidths);
+    bind('vsWidthCopy', copySelectedWidths);
+    bind('vsWidthPaste', pasteSelectedWidths);
+    bind('vsWidthAll', setAllWidthsFromSelectedNode);
+    bind('vsSimplify', simplifySelectedShape);
     if ($('vsWidthNode')) {
       $('vsWidthNode').onchange = function () {
         const node = Math.max(0, Math.floor(+$('vsWidthNode').value || 0));

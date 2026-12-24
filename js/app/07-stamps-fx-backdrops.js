@@ -269,6 +269,62 @@ $('tplAva').onclick=async()=>{
   fillSC(); sync(); flash('Desktop fight template ready (24 FPS, 2 rigs). Pose frame 1, then frame 6, then Tween.');
 };
 
+tplPopup && (tplPopup.onclick=async()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const b=tplPopup; if(b.dataset.a!='1'){b.dataset.a='1'; b.textContent='Replace project? Click again'; setTimeout(()=>{b.dataset.a=''; b.textContent='Popup smash';},3000); return;}
+  b.dataset.a=''; b.textContent='Popup smash';
+  if(busy) return; if(playing) stop();
+  setSize(960,540);
+  const bgL={n:'Desktop BG',v:1,o:1};
+  const popupL={n:'Popup',v:1,o:1};
+  const r1=defRig(1); r1.stroke='#16202b'; r1.width=6; r1.head='solid';
+  for(const k in r1.j){ r1.j[k].x -= 220; }
+  const rig1={n:'Stickman',v:1,o:1,type:'rig',rig:r1,glow:0,glowC:'#7df9ff'};
+  LM=[bgL,popupL,rig1];
+  const f0={c:LM.map(mk),h:1,rig:{2:rigCopy(r1)}};
+  // desktop bg
+  const bg=f0.c[0].getContext('2d'); bg.save(); bg.fillStyle='#4f86c6'; bg.fillRect(0,0,W,H);
+  bg.fillStyle='#d6dbe1'; bg.fillRect(0,H-42,W,42); bg.fillStyle='#3aa655'; bg.fillRect(6,H-36,90,30); bg.fillStyle='#fff'; bg.font='bold 16px sans-serif'; bg.fillText('Start',24,H-15); bg.restore();
+  // popup
+  const pg=f0.c[1].getContext('2d'); const pw=360, ph=220, px=Math.floor((W-pw)/2), py=Math.floor((H-ph)/2)-20;
+  pg.save(); pg.fillStyle='#f3f4f6'; pg.fillRect(px,py,pw,ph); pg.strokeStyle='#7a8694'; pg.lineWidth=2; pg.strokeRect(px,py,pw,ph);
+  pg.fillStyle='#2457a6'; pg.fillRect(px,py,pw,34); pg.fillStyle='#fff'; pg.font='bold 18px sans-serif'; pg.fillText('Warning',px+12,py+23);
+  pg.fillStyle='#222'; pg.font='16px sans-serif'; pg.fillText('A wild popup appeared!',px+24,py+90);
+  pg.fillStyle='#e5e7eb'; pg.fillRect(px+pw-120,py+ph-46,90,28); pg.strokeStyle='#666'; pg.strokeRect(px+pw-120,py+ph-46,90,28); pg.fillStyle='#111'; pg.font='14px sans-serif'; pg.fillText('OK',px+pw-88,py+ph-27);
+  pg.restore();
+  LM[0].s=true; LM[0].sc=cloneC(f0.c[0]);
+  frames=[f0];
+  for(let i=0;i<7;i++){ frames.push(clone(f0)); }
+  cur={f:0,l:2}; hist=[]; redo=[]; bg='#ffffff'; bgc.value=bg; fps.value=24; CAM=[]; REF=null; CAPS=[]; MS=[null,null,null,null]; FX=[]; FLASHES=[]; window._flashes=[];
+  SC=[{n:'Popup smash',LM,frames,bg:'#ffffff',fps:24,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],cameraTimeline:[],layerTimeline:{},caps:[],fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
+  await addUIStamps(); await (async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
+  fillSC(); sync(); flash('Popup smash template ready (24 FPS). Pose the stickman, then smash the popup.');
+});
+
+tplDialogue && (tplDialogue.onclick=async()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const b=tplDialogue; if(b.dataset.a!='1'){b.dataset.a='1'; b.textContent='Replace project? Click again'; setTimeout(()=>{b.dataset.a=''; b.textContent='Dialogue scene';},3000); return;}
+  b.dataset.a=''; b.textContent='Dialogue scene';
+  if(busy) return; if(playing) stop();
+  setSize(960,540);
+  const bgL={n:'BG',v:1,o:1};
+  const r1=defRig(1); r1.stroke='#16202b'; r1.width=6; r1.head='solid'; for(const k in r1.j){ r1.j[k].x -= 180; }
+  const r2=defRig(1); r2.stroke='#2b6cb0'; r2.width=6; r2.head='solid'; for(const k in r2.j){ r2.j[k].x += 180; }
+  // face r2 left
+  const cx2=r2.j.hip.x; [['lSh','rSh'],['lEl','rEl'],['lHa','rHa'],['lKn','rKn'],['lFo','rFo']].forEach(([l,r])=>{const lx=r2.j[l].x,ly=r2.j[l].y; r2.j[l].x=r2.j[r].x; r2.j[l].y=r2.j[r].y; r2.j[r].x=lx; r2.j[r].y=ly;});
+  ['head','neck','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'].forEach(k=>{r2.j[k].x=cx2-(r2.j[k].x-cx2);});
+  const rig1={n:'Speaker A',v:1,o:1,type:'rig',rig:r1,glow:0,glowC:'#7df9ff'};
+  const rig2={n:'Speaker B',v:1,o:1,type:'rig',rig:r2,glow:0,glowC:'#7df9ff'};
+  LM=[bgL,rig1,rig2];
+  const f0={c:LM.map(mk),h:1,rig:{1:rigCopy(r1),2:rigCopy(r2)}};
+  const bg=f0.c[0].getContext('2d'); bg.save(); bg.fillStyle='#f7f7f5'; bg.fillRect(0,0,W,H); bg.fillStyle='#dfe7ef'; bg.fillRect(0,H-140,W,140); bg.restore();
+  LM[0].s=true; LM[0].sc=cloneC(f0.c[0]);
+  frames=[f0]; for(let i=0;i<11;i++){ frames.push(clone(f0)); }
+  cur={f:0,l:1}; hist=[]; redo=[]; bg='#f7f7f5'; bgc.value=bg; fps.value=12; CAM=[]; REF=null; CAPS=[{t:'Hello!', f:0, n:24, l:'left', s:'ghost', a:'fadeIn', af:6}]; MS=[null,null,null,null]; FX=[]; FLASHES=[]; window._flashes=[];
+  SC=[{n:'Dialogue scene',LM,frames,bg:'#f7f7f5',fps:12,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],cameraTimeline:[],layerTimeline:{},caps:CAPS,fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
+  fillSC(); sync(); flash('Dialogue template ready (12 FPS). Add poses and captions.');
+});
+
 /* Action polish */
 $('smear').onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return;if(pre())return;  if(cur.f>=frames.length-1){flash('Make a next frame first');return}

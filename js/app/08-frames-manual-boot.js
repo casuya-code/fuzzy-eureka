@@ -18,7 +18,7 @@ $('h1').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[
 $('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=()=>{const s=SC[si];const a=s&&s._sceneScript;if(a){if(+$('fps').value!==a.fps){$('fps').value=a.fps;flash('FPS is fixed by the scene script ('+a.fps+' fps)')}return}if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(s)$('fps').value=s.fps||+$('fps').value||12;if(window.__procSceneWarn)window.__procSceneWarn();return}buildTL()};
 $('bgc').oninput=e=>{if(window.__procBlock&&window.__procBlock()){const s=SC[si];if(s)$('bgc').value=s.bg||bg;return}bg=e.target.value;sync()};
 /* layers */
-$('la').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
+$('la').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Layer '+(LM.length+1),v:1,o:1,blend:'source-over',blur:0,chroma:0,sat:100,hue:0,bri:100,con:100,depth:1});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync()};
 
 $('ldup').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}
   if(pre()) return;
@@ -50,7 +50,7 @@ $('ldup').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()
 };
 $('lr').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const nRig=LM.filter(m=>m.type==='rig').length;const r=defRig(1);const dx=nRig===0?0:(nRig%2===1?1:-1)*Math.ceil(nRig/2)*Math.min(W,H)*0.18;for(const k in r.j)r.j[k].x+=dx;const L={n:'Rig '+(nRig+1),v:1,o:1,type:'rig',rig:r,glow:0,glowC:'#7df9ff'};if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,L);frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(!f.rig)f.rig={};const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr;f.rig[cur.l+1]=rigCopy(r)});cur.l++;hist=[];sync();setTool('move');window.dismissEmptyHint&&window.dismissEmptyHint();flash('Rig layer added ('+(nRig+1)+' total). Drag joints; use Move/Rotate/Scale for whole rig.')};
 
-$('lf').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Folder '+(LM.filter(m=>m.type==='folder').length+1),v:1,o:1,type:'folder',open:true,blend:'source-over',blur:0,chroma:0});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync();flash('Folder layer added')};
+$('lf').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);LM.splice(cur.l+1,0,{n:'Folder '+(LM.filter(m=>m.type==='folder').length+1),v:1,o:1,type:'folder',open:true,blend:'source-over',blur:0,chroma:0,sat:100,hue:0,bri:100,con:100,depth:1});frames.forEach(f=>{f.c.splice(cur.l+1,0,mk());if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});cur.l++;hist=[];sync();flash('Folder layer added')};
 $('ld').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}if(pre()||LM.length<2)return;const wasRig=isRig(cur.l),name=LM[cur.l]?.n||('Layer '+(cur.l+1)),L=cur.l;LM.splice(L,1);if(window.__timelineLayerRemap)window.__timelineLayerRemap(L,-1);if(window.__upgradeRemap)window.__upgradeRemap(L,-1);frames.forEach(f=>{f.c.splice(L,1);if(f.rig){const nr={};for(const k in f.rig){const ki=+k;if(ki===L)continue;nr[ki>L?ki-1:ki]=f.rig[k]}f.rig=nr}});const nt={};for(const k in TK){const ki=+k;if(ki===L)continue;nt[ki>L?ki-1:ki]=TK[k]}TK=nt;cur.l=Math.max(0,Math.min(L,LM.length-1));hist=[];sync();flash((wasRig?'Rig':'Layer')+' deleted: '+name)};
 const swapL=d=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return;const a=cur.l,b=a+d;if(b<0||b>=LM.length)return;markAllThumbs();[LM[a],LM[b]]=[LM[b],LM[a]];if(window.__timelineLayerSwap)window.__timelineLayerSwap(a,b);if(window.__upgradeSwap)window.__upgradeSwap(a,b);frames.forEach(f=>{[f.c[a],f.c[b]]=[f.c[b],f.c[a]];if(f.rig){const ra=f.rig[a],rb=f.rig[b];if(ra===undefined)delete f.rig[b];else f.rig[b]=ra; if(rb===undefined)delete f.rig[a];else f.rig[a]=rb}});cur.l=b;hist=[];sync()};
 $('lu').onclick=()=>swapL(1);$('lo').onclick=()=>swapL(-1);
@@ -131,7 +131,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-24.4';
+const USER_MANUAL_VERSION='2026-12-24.63';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -155,7 +155,7 @@ const USER_MANUAL_SECTIONS=[
   ]},
   {t:'Workspace layout (where things are)',items:[
     ['Top bar','Project/file actions, scene controls, export buttons, canvas size, theme, panel toggle, manual, and AI. On small screens it scrolls horizontally.'],
-    ['Left tool panel','Drawing/transform tools and tool settings (color, brush size, smoothing, beam length).'],
+    ['Left tool panel','Drawing/transform tools and tool settings (color, brush size, smoothing, pressure, taper, preset, beam length).'],
     ['Center stage (canvas)','Main drawing area. Mouse/touch/stylus supported. Wheel zooms; Fit resets view.'],
     ['Right side panel','Layers, onion skin/reference/captions/camera/rig/VFX/props/audio/lip-sync/tween controls. On mobile it can be hidden with Panel button and sections can collapse.'],
     ['Bottom timeline','Playback controls, FPS/range, frame actions, audio import buttons, and frame thumbnails.'],
@@ -168,6 +168,7 @@ const USER_MANUAL_SECTIONS=[
     ['Frame PNG','Exports the current frame as a PNG image. If Alpha is checked, background is transparent.'],
     ['Spritesheet','Exports the selected frame range (From/To) into one PNG spritesheet grid. If Alpha is checked, background is transparent.'],
     ['PNG Seq','Exports the selected frame range (From/To) as individual PNG files inside a ZIP. If Alpha is checked, frames are transparent.'],
+    ['Export HTML (playback runtime)','Exports a standalone HTML playback file for the selected range (flattened rendered frames with simple play/pause/scrub). Not a full interactive/actions runtime.'],
     ['Alpha checkbox','Affects Frame PNG, Spritesheet, and PNG Seq only. ON = transparent background (no paper fill). OFF = normal paper/background color.'],
     ['Scene dropdown','Selects the active scene. Switching scenes saves current scene state in memory.'],
     ['+ Scene','Creates a new blank scene (default Color/Lines layers, one frame).'],
@@ -190,23 +191,24 @@ const USER_MANUAL_SECTIONS=[
     ['AI','Opens/closes AI Assistant panel.']
   ]},
   {t:'Left tools panel (drawing and transform tools)',items:[
-    ['Brush (B)','Freehand drawing on the active raster layer. Uses current Color, Size, and Smoothing.'],
+    ['Brush (B)','Freehand drawing on the active raster layer. Uses current Color, Size, and Smoothing. A brush-size cursor preview is shown for Brush/Eraser/Spray/Line/Rect/Circle/Curve.'],
     ['Eraser (E)','Erases pixels on raster layers. Eraser mode is controlled in side panel (Normal / Fills only rough / Lines only rough).'],
     ['Fill (G)','Flood-fills a clicked area on the active raster layer with current Color. Fill tol (0-255) controls how similar neighboring colors must be to fill (higher = more tolerant). Gap close (0-12 px) expands the fill into small gaps/edges to help close imperfect linework (default 2). On a vector layer, if you click inside a closed vector shape it fills that editable vector shape (solid/gradient can be set in "Vector shapes & SVG") instead of raster flood-fill.'],
     ['Line (L)','Click-drag to draw a straight line.'],
     ['Box (R)','Click-drag to draw a rectangle outline.'],
     ['Ellipse (O)','Click-drag to draw an ellipse outline.'],
-    ['Text (X)','Click canvas to place text. Set text content/font/size first in side panel (Eraser/Text/Shape FX section).'],
+    ['Text (X)','Places editable text objects (not burned pixels). Set text/font/size/outline/align/line-height/opacity/fill/stroke in side panel, click canvas to place. Click an existing text object with Text tool to select it; drag a selected text object to move it, or use arrow keys (Shift = 10px) to nudge it; edit fields then press Apply text (or Enter in the Text field). Delete/Duplicate/Front/Back manage the selected object. Rasterize text bakes the selected text object into the active raster layer (removes the editable object). Text to vectors traces the text bitmap into editable vector outline shapes (bitmap contour trace). Glyph outlines converts text to true font glyph outline vector shapes using a loaded font file (.ttf/.otf/.woff) via OpenType.js (load a font file first; button shows loaded font name; inner-hole contours use a simple background-fill heuristic; outline/stroke settings are carried over). Text SVG exports the selected text as an SVG vector text element. Text center X/Y aligns the selected text object to the canvas center. With Text tool active, Delete key removes the selected text object. Text objects save/load with the project and render in preview/export.'],
     ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform.'],
     ['Rotate (T)','Drag on the canvas to rotate the active layer around the pivot (clockwise or anticlockwise). For exact rotation, use the Rotate°, CW and CCW controls in the top tool-options bar. X-Spin° / Y-Spin° there do a full 360-degree plane spin (2D projection). Works on raster and rig layers. Reset transform removes it.'],
     ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
-    ['Tool options bar (top, under the header)','Colour, Brush size, Smooth, Beam length, colour swatches, plus Rotate° with CW / CCW buttons and X-Spin° / Y-Spin° with Apply spin. These apply to the active layer on the current frame (raster or rig).'],
+    ['Tool options bar (top, under the header)','Colour, Brush size, Smooth, Pressure/Taper/Preset, Beam length, colour swatches (+Color saves current color, Clear removes saved swatches), plus Rotate° with CW / CCW buttons and X-Spin° / Y-Spin° with Apply spin. These apply to the active layer on the current frame (raster or rig).'],
     ['Lasso (A)','Draw a freeform selection around an object. When you release, the selected pixels are CUT from the active layer and moved onto a new layer (then tool switches to Move). Use this to separate one object so you can animate it independently. Also used for Shape Tween source selection (Set Shape A).'],
     ['Stamp (P)','Stamps selected prop/UI stamp onto active layer. Click to place, or drag to place while moving. Uses prop size/rotate/flip/silhouette settings.'],
     ['Beam (Y)','Draws a glowing beam line between two points. Beam length slider affects beam behavior/length setting.'],
     ['Colour','Sets current drawing/stamp silhouette color. Swatches below give quick preset colors.'],
     ['Size slider','Sets brush/stroke size (also shown as number).'],
     ['Smoothing slider','Smooths brush strokes (higher = smoother/slower response).'],
+    ['Pressure / Taper / Preset','Brush toolbar Pressure controls pen-pressure response (Off/Size/Opacity/Size+Opacity). Taper applies a simple taper-in at stroke start. Preset applies a small brush setup (Ink/Pencil/Marker/Soft); choosing a preset updates size/smoothing/pressure/taper (color stays unchanged). Mouse uses a stable pressure value; pen/tablet uses PointerEvent pressure when available.'],
     ['Beam length','Controls beam tool length setting.']
   ]},
   {t:'Timeline and playback controls',items:[
@@ -221,7 +223,7 @@ const USER_MANUAL_SECTIONS=[
     ['12 FPS / 24 FPS','Quick FPS presets.'],
     ['Auto-key','When on, Move/Rotate/Scale drags and the toolbar Spin buttons create or update a transform keyframe on the active raster layer at the current frame instead of only changing that frame. Transform and camera edits are undoable with Ctrl/Cmd+Z.'],
     ['Layer timeline row','Controls the active layer timeline. Set key adds/updates a full transform key at the current frame; Delete key removes it. From/To, Type (Motion / Classic / Shape), Ease and Add span create an interpolation span and automatically add endpoint keys if missing. Ease includes Custom cubic (P1/P2 bezier control points). Remove span deletes explicit span(s) covering the current frame. Auto spans lets adjacent keys interpolate automatically; Hold only keeps keys static with no interpolation; Clear track removes all timeline keys and spans on the active layer. Rig layers use pose keyframes instead.'],
-    ['Motion editor','Click Motion editor in the timeline row to open/close a graph panel for the active layer. Pick a Property (X, Y, Rotation in degrees, Scale X, Scale Y, Opacity 0-1). The graph plots sampled timeline values with key diamonds, frame ticks, a playhead, and value labels. Click a key diamond (or a frame position) to jump/select a key; drag a key diamond up/down to edit its value in one undo step (converted to radians for Rotation, clamped 0-1 for Opacity). The Key dropdown lists keys with their values, and \u25c0 Key / Key \u25b6 jump between keys. Value shows the current frame value: edit it and press Enter or click Add key / Update key to create or update a full transform key with that property and the selected ease. Ease (including Custom cubic P1/P2) edits the key at the current frame and any explicit outgoing span starting at that key; if the frame has no key yet, the chosen ease is stored when Add key creates one. Motion editor edits use timeline undo snapshots (Ctrl/Cmd+Z). Rig layers use pose keyframes and show a graph hint instead of editable keys; nested edit mode disables scene timeline editing.'],
+    ['Motion editor','Click Motion editor in the timeline row to open/close a graph panel for the active layer. Pick a Property (X, Y, Rotation in degrees, Scale X, Scale Y, Opacity 0-1). The graph plots sampled timeline values with key diamonds, frame ticks, a playhead, and value labels. Click a key diamond (or a frame position) to jump/select a key; drag a key diamond up/down to edit its value in one undo step (converted to radians for Rotation, clamped 0-1 for Opacity). The Key dropdown lists keys with their values, and \u25c0 Key / Key \u25b6 jump between keys. Value shows the current frame value: edit it and press Enter or click Add key / Update key to create or update a full transform key with that property and the selected ease. Delete key removes the key at the current frame; Reset value sets the property default and applies a key. Ease (including Custom cubic P1/P2 bezier control points) edits the key at the current frame and any explicit outgoing span starting at that key; the small ease graph shows the current curve; drag P1/P2 handles to edit it visually (dragging a preset switches to Custom cubic). Copy/Paste ease copies the current easing setting. If the frame has no key yet, the chosen ease is stored when Add key creates one. Motion editor edits use timeline undo snapshots (Ctrl/Cmd+Z). Rig layers use pose keyframes and show a graph hint instead of editable keys; nested edit mode disables scene timeline editing.'],
     ['Frame marker strip','On each frame thumbnail: colored span bar (blue Motion, purple Classic, green Shape), orange diamond for an active-layer key, red dot for a camera key, small blue square for legacy Layer Transform Keyframes, and green dot for an explicit rig pose key when a rig layer is active.'],
     ['Loop checkbox','When enabled, playback loops back to range start.'],
     ['New frame','Inserts a blank frame after current frame. Layer timeline keys/spans, camera keys and legacy layer keys at later frames shift forward so animation stays attached to its frames.'],
@@ -237,7 +239,7 @@ const USER_MANUAL_SECTIONS=[
     ['Reverse range','Reverses frame order inside the From/To range and remaps timeline/camera/FX/flash markers in that range.'],
     ['Duplicate range','Duplicates the From/To frame range and appends the copies to the end of the scene.'],
     ['Insert / Remove range','Insert range adds blank frames after To, matching the From/To frame count, and shifts layer timeline keys/spans, camera keys, legacy layer keys, FX clips, flashes, captions and frame range selection forward. Remove range deletes the From/To frames (keeps at least one frame), drops keys/clips on those frames and shifts later ones back; captions are trimmed/dropped if they no longer cover a frame.'],
-    ['Copy / Paste range','Copy range stores the From/To frames; Paste range inserts independent copies after the current frame (requires same layer count). Timeline keyframes/spans, camera keys, legacy layer keys and scene FX/flash/caption markers shift to stay attached to their frames.'],
+    ['Copy / Paste range','Copy range stores the From/To frames; Paste range inserts independent copies after the current frame (requires same layer count). Timeline keyframes/spans, camera keys, legacy layer keys and scene FX/flash/caption markers shift to stay attached to their frames. Clear range clears the From/To selection.'],
     ['Multi-frame selection','Click a frame then Shift+click another frame to select the contiguous range; the From/To fields update and selected thumbnails are outlined. Typing From/To also highlights the selected range.'],
     ['Tag range','Applies the current Label field (if non-empty) and Tag color to every frame in the From/To range.'],
     ['Hold + / Hold -','Changes how long current frame is held (frame exposure). Shown as xN on thumbnail.'],
@@ -245,7 +247,7 @@ const USER_MANUAL_SECTIONS=[
     ['Frame thumbnails','Click to select frame; Shift+click another frame to select a From/To range (outlined). Shows hold count, camera-key marker, FX marker, label (when set), and the layer timeline marker strip when keys/spans are present.']
   ]},
   {t:'Right panel: layers, onion skin, reference, captions',items:[
-    ['Layers list','Each row selects a layer. Circle button toggles visibility. The text field is the layer name (click it and type to rename). H/R button toggles hold/static for raster layers (R is shown for rig layers). Lock (🔓/🔒) prevents edits; Solo (S) isolates layer(s); Guide (G) marks guide (hidden in export); Mask (M) marks a mask-source layer (not drawn directly, used as mask). Slider controls opacity.'],
+    ['Layers list','Each row selects a layer. Circle button toggles visibility. The text field is the layer name (click it and type to rename). H/R button toggles hold/static for raster layers (R is shown for rig layers). Lock (🔓/🔒) prevents edits; Solo (S) isolates layer(s); Guide (G) marks guide (hidden in export); Mask (M) marks a mask-source layer (not drawn directly, used as mask). Slider controls opacity. Layer tooltips show folder/mask relationships; Set Mask auto-marks the source as MASK.'],
     ['Add','Adds a new raster layer above current layer.'],
     ['+ Rig','Adds a rig (stickman) layer above current layer and switches to Move tool for posing.'],
     ['+ Folder','Adds a folder layer (organizational/group marker). Folder layers do not render pixels. Assign layers to a folder with the Folder select (Set/Clear); children indent in the layer stack by nesting depth, collapse with the folder\'s ▸/▾ button (hides descendants from the list), and inherit visibility/lock from ancestor folders. Folders can be nested inside folders (cycles are blocked).'],
@@ -256,12 +258,13 @@ const USER_MANUAL_SECTIONS=[
     ['Copy to range','Copies active layer content/settings across a frame range (useful for repeated elements).'],
     ['Show all / Hide all','Shows all layers, or hides others while keeping the active layer visible.'],
     ['Reset transform','Clears move/rotate/scale transform for active layer on current frame.'],
+    ['Flip H / Flip V','Flips the active raster/hold layer horizontally or vertically on the current frame (undoable). For rig layers use Flip pose.'],
     ['Layer opacity','Adjust active layer opacity (0-100%). Applied in stage preview and export rendering.'],
     ['Layer blur / chroma','Adjust active layer blur and chromatic aberration amount (model/render already supported; now exposed in UI).'],
     ['Blend','Sets blend mode for active layer (Normal, Multiply, Screen, Add/Glow, Overlay, Darken, Lighten).'],
-    ['Onion frames','How many previous/next frames to show as onion ghosts (0-3).'],
+    ['Onion prev / Next','Set how many previous onion ghosts to show and whether Next uses the same count or a separate count (0-3).'],
     ['Onion mode','Choose All layers or Active layer only for onion-skin ghosts.'],
-    ['Onion %','Controls onion-skin opacity.'],
+    ['Onion % / Tint / Keyframes only','Onion % controls ghost opacity. Tint colors previous/next ghosts. Keyframes only shows only rig/timeline-key frames (useful for pose timing).'],
     ['Grid / Snap grid / Snap center / Snap nodes / Grid px','Show a grid overlay on the stage and optionally snap pointer/tool coordinates. Snap grid snaps to the grid size. Snap center pulls to canvas center/edges when close (works with grid snap, or on its own). Snap nodes snaps to nearby vector shape node points and shape bounds corners/center (current layer first, then other visible layers) — useful for aligning paths/shapes. Grid px sets grid spacing.'],
     ['Guides','Shows center crosshair and safe-area guide rectangles on the stage.'],
     ['Wireframe','Toggles wireframe preview for vector shapes (outlines only, no fills) while editing.'],
@@ -280,7 +283,7 @@ const USER_MANUAL_SECTIONS=[
     ['Symbol transform fields (X/Y/Scale/Angle/Rate/Offset/Opacity)','Apply writes these values to the selected symbol instance layer or library symbol. Zero is respected as a real value for X/Y/Offset and Opacity (0% opacity hides the symbol); Scale and Rate are clamped to a minimum of 0.05.'],
     ['Select symbol instance on stage','With Move/Rotate/Scale tool, clicking a symbol instance on canvas can select its layer (hit-tested).'],
     ['Play/Duplicate/Remove','Play/pause, duplicate, or remove the selected library symbol.'],
-    ['Edit symbol / nested timeline','Use Capture nested for a keyframed nested cycle. Use Edit symbol / Save symbol to open any library symbol (including graphic symbols with source data) in an isolated edit context and save changes back to the symbol definition. Saving regenerates the symbol frames so placed symbol-instance layers (same symbol id) update live. Retarget instance switches the selected symbol-instance layer to the currently selected library symbol (keeps instance transform). Pick from layer selects the library symbol used by the current symbol-instance layer. Find instance cycles selection to the next layer instance that uses the selected library symbol. Remove symbol is blocked while a symbol edit is open or when instance layers still use that symbol (retarget/remove instances first). Placing/retargeting for instance use disables legacy overlay double-draw for that symbol. Use Set key / Frame/Length/Play/Loop for nested cycle animation. Full movie-clip/override parity is still on the roadmap.'],
+    ['Edit symbol / nested timeline','Use Capture nested for a keyframed nested cycle. Edit symbol opens a library symbol (or the selected symbol-instance layer\'s symbol) in an isolated edit context; the breadcrumb shows which symbol is being edited. Save symbol applies edits back to the symbol definition and regenerates symbol frames so placed symbol-instance layers (same symbol id) update live. Exit symbol edit cancels without saving. While editing, scene switching/save is blocked. Retarget instance switches the selected symbol-instance layer to the currently selected library symbol (keeps instance transform). Pick from layer selects the library symbol used by the current symbol-instance layer. Find instance cycles selection to the next layer instance that uses the selected library symbol. Remove symbol is blocked while a symbol edit is open or when instance layers still use that symbol. Placing/retargeting for instance use disables legacy overlay double-draw for that symbol. Use Set key / Frame/Length/Play/Loop for nested cycle animation. Full movie-clip/override parity is still on the roadmap.'],
     ['Symbol source data (foundation)','Captured/updated symbols now store source frames/layers metadata (for future edit-in-place) in addition to rendered frame cache. Instance layers reference symbols by ID.'],
     ['Limits (current)','Foundation step: raster-frame symbols/cycles with IDs, source metadata, instance layers, and basic edit-in-place symbol save-back exist. Not yet full Animate-style Movie Clip/Graphic/Button authoring, live multi-instance stage preview semantics, or full nested timeline parity.']
   ]},
@@ -314,20 +317,21 @@ const USER_MANUAL_SECTIONS=[
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
     ['Backdrop / UI Stamps','Quick background/window/grid helpers and built-in UI stamp selection.'],
-    ['Starter template: Desktop fight (AvA)','Creates a ready-made desktop fight starter scene (replaces current project). Good for quick AvA-style tests.'],
+    ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Good for quick animation tests.'],
     ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.'],
     ['Pose step 12/24 + Track mode','Toggles a pose-step workflow: switches to 24 FPS render and turns global on-twos off so rig pose keys can be placed on 12 FPS (twos), marks even timeline frames, and shows the current mode in the Track readout. Toggling off restores the previous FPS and global on-twos setting and clears the marks.']
   ]},
   {t:'Right panel: eraser/text/shape FX, props, audio, lip-sync',items:[
     ['Eraser mode','Normal / Fills only (rough) / Lines only (rough). Note: this is a rough mode selector; true vector fill/line erase is limited.'],
     ['Text input + Font + Size + Outline + Text tool','Set content/style, choose Text tool, click canvas to place text. Outline adds a black stroke for readability.'],
-    ['Motion blur / Chroma','Per-layer visual effects (blur and chromatic offset) for active layer.'],
+    ['Layer FX (Blur / Chroma / Sat / Hue / Bright / Contrast / Invert)','Per-layer visual effects for active layer: blur, chromatic offset, saturation (0-200%), hue rotate (-180 to 180), brightness (0-200%), contrast (0-200%), and Invert toggle. Reset FX restores defaults; Copy/Paste FX transfers FX/depth settings between layers; FX preset applies quick looks (Grayscale/Sepia/Warm/Cool/Faded/High contrast). Saved/loaded with the project.'],
+    ['Layer Depth (camera parallax)','Per-layer Depth (0-200%, default 100%) controls simple camera parallax during camera playback/export/preview: lower than 100% moves less (farther background), higher moves more (closer foreground). Editor view stays un-cammed; depth is saved/loaded with the project.'],
     ['Shape tween (basic)','Workflow: draw a shape -> select with Lasso -> Set Shape A -> modify/draw target shape on same layer -> Shape Tween (generate frames). Best for simple shapes.'],
     ['Props Import/Remove/Stamp tool','Import images as props (PNG/JPG/SVG), select in grid, stamp onto canvas. Remove deletes selected prop.'],
     ['Prop Size / Rotate / Flip / Silhouette','Controls how the next stamp is placed. Silhouette fills prop with current color.'],
     ['Effect clips list','Shows frame-placed sound effects. Use + Effect here / - Effect in timeline.'],
     ['Lip-sync shapes (Shut/Small/Mid/Wide)','On a mouth layer/frame, capture mouth shapes; then Apply to range using dialogue audio and sensitivity. Clear shapes resets saved mouth shapes.'],
-    ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead.'],
+    ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead. Click to scrub; the waveform shows current time/frame. Alt+click sets From frame, Shift+click sets To frame (range highlight updates). Drag near the From/To range edge on the waveform to move that range endpoint. Use Set In / Set Out to set range endpoints at the current frame, or Clear range. The From/To frame range is highlighted on the waveform when set. Dialogue fade in/out markers are shown as dashed lines when set. Caption ranges, flash frame ticks, and camera keyframe ticks are shown as read-only markers.'],
     ['Per-track audio mixer (Solo / Fade / Trim)','Audio Waveform panel has a mixer row for each track (D = Dialogue, M = Music, FX). Solo plays only soloed tracks (when any Solo is on, non-soloed tracks are silent; a Mute checkbox on a track still silences it). Fade in/out (seconds) ramps that track clip up from silence at its start and down at its end. Trim in/out (seconds) cuts that much audio from the start/end of the track file (delays still shift the trimmed clip in the scene). Values are saved per scene, copied with Duplicate scene, and applied in live playback and fast export. Fade/Trim apply to each track audio file; FX timeline clips follow FX Solo/Mute/volume and scene-wide Fade in/out.'],
     ['Mute / pan / scene fade','Mute checkboxes mute Dialogue/Music/FX. Pan sliders set stereo pan per track. Scene-wide Fade in/out (s) applies to the whole mix in playback and fast export; per-track fade/trim lives in the mixer rows above.']
   ]},
@@ -335,13 +339,13 @@ const USER_MANUAL_SECTIONS=[
     ['Vector shape fills','Vector paths can now carry solid, linear-gradient, or radial-gradient fills. Select a vector stroke (Vector tool, or Prev/Next stroke), choose Fill type + Color A/B + Angle in "Vector shapes & SVG", then press Apply fill. Clear fill removes the fill. Gradient stops editor: below the fill controls each stop lists offset %, color, and opacity %; edit values live, use Add stop (inserts midpoint in widest gap with interpolated color/opacity), remove a stop (×; at least 2 stops required), or Reset to 2 stops from Color A/B. Edits apply to all selected gradient shapes and are saved, undoable, rendered, and exported to SVG with stop-opacity.'],
     ['Fill tool on vector shapes','When the Fill tool (G) is used on a vector layer and the click lands inside a closed vector shape, it fills that vector shape (editable, saved in project JSON) instead of raster flood-fill. If no vector shape is hit, normal raster fill is used.'],
     ['Vector transforms','Vector layers now follow the same layer transform / timeline interpolation matrix as raster layers, so Move/Rotate/Scale and motion spans affect vector strokes consistently.'],
-    ['SVG frame export','"SVG frame" exports the current frame as an SVG file. Vector paths/fills/gradients remain real SVG paths; raster/rig layers and overlays are embedded as images. Camera transform is preserved.'],
+    ['SVG frame export','"SVG frame" exports the current frame as an SVG file. Vector paths/fills/gradients remain real SVG paths; editable text objects are exported as SVG <text> elements; raster/rig layers and overlays are embedded as images. Camera transform is preserved. "Copy path" copies the selected vector shape(s) as SVG path data.'],
     ['SVG sequence export','"SVG seq" exports the selected From/To range as an SVG ZIP sequence (one SVG per frame), preserving vector paths.'],
     ['SVG import (expanded)','"Import SVG" imports supported SVG shapes (path/rect/circle/ellipse/line/polygon/polyline; basic M/L/H/V/C/S/Q/T/Z/A path commands, arcs approximated) as editable vector shapes. Basic transforms (translate/scale/rotate/matrix/skew, including parent group transforms) are applied. Presentation attributes and style="..." declarations are read (fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity, fill/stroke-opacity), inherited from parent groups, and display:none/hidden shapes are skipped. Linear/radial gradient fills (including href inheritance, gradientUnits, gradientTransform, stop-color/stop-opacity and percentage offsets) are converted to editable vector gradient fills. Not yet imported: text, filters, clip/mask paths, patterns, <use> instances, nested viewBox scaling, or gradient strokes (falls back to fallback color).'],
     ['Center / Flip shape','Use "Center shape", "Flip H", or "Flip V" to transform the selected vector path. With multiple vector paths selected they all center/flip.'],
     ['Vector multi-select basics','Shift-click vector shapes on the canvas (or click the shape buttons in the "Vector shapes & SVG" panel) to select several vector paths. Basic ops (Apply fill, Clear fill, Apply stroke, Center shape, Flip H/V, Pick from shape) then apply to all selected shapes. Without Shift, clicking a shape selects only that shape.'],
     ['Stroke style (basic)','Set Cap/Join and Taper start/end for the selected vector stroke, then press Apply stroke. Taper is a linear start/end width envelope for open paths.'],
-    ['Stroke width profile / width tool (basic)','In the "Vector shapes & SVG" panel, choose a Width profile (Uniform, Start thin, End thin, Both thin, Pressure) and press Apply profile to set per-node stroke widths on all selected shapes. To tweak one node, select a node on the canvas with the Vector tool (or use the Node list), then drag the Width slider (0.05–3×) to change that node\'s stroke width live; Reset widths clears the profile. Widths combine with Taper and interpolate along curves. Shape tween interpolates widths when both key shapes have the profile; SVG export approximates variable widths with segmented sub-strokes (not a native SVG variable-width stroke).'],
+    ['Stroke width profile / width tool (basic)','In the "Vector shapes & SVG" panel, choose a Width profile (Uniform, Start thin, End thin, Both thin, Pressure) and press Apply profile to set per-node stroke widths on all selected shapes. To tweak one node, select a node on the canvas with the Vector tool (or use the Node list), then drag the blue width handle on the selected node (or use the Width slider, 0.05–3×) to change that node\'s stroke width live; selected nodes show a width ring/label on canvas. Reverse flips the width profile; Smooth softens width transitions; Copy/Paste widths transfers profiles (resampled when node counts differ); All = node sets every node to the selected node width; Reset widths clears it. Simplify removes small jitter points from the selected path (keeps the overall shape). Widths combine with Taper and interpolate along curves. Shape tween interpolates widths when both key shapes have the profile; SVG export approximates variable widths with segmented sub-strokes (not a native SVG variable-width stroke).'],
     ['Move whole vector shape (basic)','In Vector tool, drag inside a selected shape\'s bounds (not on a node/handle) to move the whole shape. A bounding box overlay shows the selected shape. Moving a shape also moves its linear/radial gradient fill.'],
     ['Scale / rotate vector shape (basic)','Drag a corner handle on the selected vector shape bounding box to scale from the opposite corner. Drag the top rotate handle to rotate around shape center. Gradient fills transform with the shape.'],
     ['Shape tween range (basic + hints)','Interpolates vector shapes across the From/To range on the active layer (same number of shapes and same point counts/topology). Interpolates points, width, stroke/fill alpha, widths profiles, and solid colors. Shape ease picks Linear, Ease in, Ease out, or Ease in-out for the timing curve. Shape hints (v2): go to the From frame, select the start shape with the Vector tool, choose a start node and an end node in the Hint dropdowns, then Add hint to pin that pairing (e.g. node 1 → node 4 when the end shape point order is rotated/reversed); hints can be added one by one and Clear hints removes them. Unhinted nodes pair in remaining order. Hints are stored on the start shape and are ignored if point counts differ.'],
@@ -383,8 +387,9 @@ const USER_MANUAL_SECTIONS=[
   ]},
   {t:'Saving, exporting, and file behavior',items:[
     ['Autosave','The app autosaves in browser storage (local) when possible. This is convenience, not a replacement for file saves.'],
-    ['Save project (.flipbook.json)','Best for full editable backup/sharing. Includes project structure (scenes, frames, layers, rigs, camera, props, etc.) and stores imported scene-script specs as sceneScript so procedural scenes survive save/open.'],
-    ['Open project','Loads a saved .flipbook.json project. Also accepts external scene-script JSON and rig-spec JSON (see the procedural-scenes section).'],
+    ['Save project (.flipbook.json)','Best for full editable backup/sharing. Includes project structure (scenes, frames, layers, rigs, camera, props, etc.) and stores imported scene-script specs as sceneScript so procedural scenes survive save/open. The download name uses the current scene name (for example My-Scene.flipbook.json).'],
+    ['Open project','Loads a saved .flipbook.json project. Also accepts external scene-script JSON and rig-spec JSON (see the procedural-scenes section). You can also drag and drop a .json project/pose-library file onto the app window to open/import it.'],
+    ['Drag & drop / paste images','Drop an image file (PNG/JPG/WebP/GIF/SVG) onto the app to import it as a prop/stamp. You can also paste an image from the clipboard (when not typing in a text field) to import it as a prop/stamp.'],
     ['Frame PNG','Single frame image export. Good for thumbnails or quick sharing.'],
     ['Spritesheet','One image containing a frame range in a grid. Good for game engines/pipelines.'],
     ['PNG Seq (ZIP)','One PNG per frame in a ZIP. Good for external video editors/compositors.'],
@@ -394,7 +399,10 @@ const USER_MANUAL_SECTIONS=[
   {t:'Keyboard shortcuts and tips',items:[
     ['Space','Play/Stop.'],
     ['Left / Right Arrow','Previous / Next frame.'],
+    ['Home / End','Jump to first / last frame.'],
     ['N','New frame.'],
+    ['D','Duplicate current frame.'],
+    ['I','Toggle onion skin.'],
     ['B / E / G / L / R / O / X / M / T / S / A / P / Y','Select tool (Brush/Eraser/Fill/Line/Box/Ellipse/Text/Move/Rotate/Scale/Lasso/Stamp/Beam).'],
     ['[ and ]','Decrease/increase brush size.'],
     ['Ctrl/Cmd+Z','Undo.'],
@@ -563,6 +571,47 @@ $('exseq').onclick=async()=>{
   $('info').textContent=`PNG sequence exported (${count} frames).`;
   } finally { busy=false; $('exseq').disabled=false; sync(); }
 };
+const exhtmlBtn=document.getElementById('exhtml');
+if(exhtmlBtn) exhtmlBtn.onclick=async()=>{
+  if(busy) return; if(playing)stop(); commit(); busy=true; exhtmlBtn.disabled=true;
+  try{
+    const a=LO(), b=HI(); const count=Math.max(1,b-a+1);
+    const fps=+(SC[si]?.fps||+$('fps').value||12);
+    const alpha=$('expAlpha')&&$('expAlpha').checked;
+    const tmp=mk(), tx=tmp.getContext('2d');
+    const imgs=[]; const holds=[];
+    $('info').textContent='Exporting HTML playback...';
+    for(let i=0;i<count;i++){
+      const fi=a+i; const fr=frames[fi]; if(!fr) continue;
+      tx.setTransform(1,0,0,1,0,0); tx.clearRect(0,0,W,H);
+      camDraw(tx,fr,alpha?'transparent':bg,camAt(fi),CAPS,fi,SC[si].flashes||FLASHES);
+      imgs.push(tmp.toDataURL(alpha?'image/png':'image/jpeg', alpha?undefined:0.88));
+      holds.push(Math.max(1, +fr.h||1));
+      if(i%5===0){ $('info').textContent=`Exporting HTML playback ${i+1}/${count}...`; await new Promise(r=>setTimeout(r,0)); }
+    }
+    const title = (SC[si]?.n || 'Flipbook export').replace(/[<>&"]/g,'');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} - Playback</title>
+<style>body{margin:0;background:#111;color:#eee;font:14px system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}.wrap{max-width:min(96vw,1100px);width:100%;padding:16px}canvas{width:100%;height:auto;background:#000;border-radius:8px;display:block}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}button{padding:8px 12px}input[type=range]{flex:1}.muted{color:#aaa;font-size:12px}</style></head>
+<body><div class="wrap"><canvas id="c" width="${W}" height="${H}"></canvas>
+<div class="row"><button id="p">Play</button><label>Frame <input id="s" type="range" min="0" max="${Math.max(0,imgs.length-1)}" value="0"></label><span id="i" class="muted"></span></div>
+<div class="muted">Standalone playback export (flattened frames). FPS ${fps}. Frames ${imgs.length}.</div></div>
+<script>
+const imgs=${JSON.stringify(imgs)}; const holds=${JSON.stringify(holds)}; const fps=${fps};
+const c=document.getElementById('c'), x=c.getContext('2d'), p=document.getElementById('p'), s=document.getElementById('s'), info=document.getElementById('i');
+let i=0, play=false, holdLeft=holds[0]||1, last=0, acc=0;
+const im=imgs.map(src=>{const m=new Image(); m.src=src; return m;});
+function draw(){const m=im[i]; x.clearRect(0,0,c.width,c.height); if(m&&m.complete) x.drawImage(m,0,0,c.width,c.height); s.value=String(i); info.textContent=(i+1)+'/'+imgs.length+' (hold '+(holds[i]||1)+')';}
+function step(ts){ if(!play){ last=ts; requestAnimationFrame(step); return; } if(!last) last=ts; acc += (ts-last)/1000; last=ts; const dt=1/Math.max(1,fps); while(acc>=dt){ acc-=dt; holdLeft--; if(holdLeft<=0){ i=(i+1)%imgs.length; holdLeft=holds[i]||1; } } draw(); requestAnimationFrame(step); }
+p.onclick=()=>{ play=!play; p.textContent=play?'Pause':'Play'; };
+s.oninput=()=>{ i=Math.max(0,Math.min(imgs.length-1,+s.value||0)); holdLeft=holds[i]||1; draw(); };
+Promise.all(im.map(m=>m.complete?Promise.resolve():new Promise(r=>{m.onload=m.onerror=r;}))).then(()=>{ draw(); requestAnimationFrame(step); });
+<\/script></body></html>`;
+    const blob=new Blob([html],{type:'text/html'});
+    const im=document.createElement('div'); im.textContent='HTML playback export ready.';
+    show(im,`Standalone HTML playback exported (${count} flattened frames).`,{b:blob,n:'playback-'+(si+1)+'.html'});
+    $('info').textContent=`HTML playback exported (${count} frames).`;
+  } finally { busy=false; exhtmlBtn.disabled=false; sync(); }
+};
 $('exp').onclick=()=>{const c=mk(),x=c.getContext('2d'); const alpha=$('expAlpha')&&$('expAlpha').checked; camDraw(x,frames[cur.f],alpha?'transparent':bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES); const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,(alpha?'Transparent ':'')+'Frame PNG exported. Use Save file, or right-click/long-press the image.',{b,n:'frame-'+(cur.f+1)+(alpha?'-alpha':'')+'.png'}))};
 $('exs').onclick=async()=>{
   if(busy) return; if(playing)stop(); commit(); busy=true; $('exs').disabled=true;
@@ -655,13 +704,62 @@ if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();e.shiftKey?redoF():undo();
 if((e.ctrlKey||e.metaKey)&&k=='y'){e.preventDefault();redoF();return}
 if((e.ctrlKey||e.metaKey)&&k=='c'){$('fc').click();return}if((e.ctrlKey||e.metaKey)&&k=='v'){$('fp').click();return}
 const t=TOOLS.find(t=>t[2].toLowerCase()==k);if(t&&!e.ctrlKey&&!e.metaKey){setTool(t[0]);return}
-if(k==='delete'){e.preventDefault();$('ld').click();return}
-if(k==' '){e.preventDefault();$('pl').click()}else if(k=='arrowleft')go(cur.f-1);else if(k=='arrowright')go(cur.f+1);else if(k=='n')$('fa').click();else if(k=='0')$('fit').click();else if(k=='['){size=Math.max(1,size-2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}else if(k==']'){size=Math.min(200,size+2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}});
+if(k==='delete'){e.preventDefault();if(tool==='text' && window.__selTextId && frames[cur.f] && Array.isArray(frames[cur.f].txt)){const i=frames[cur.f].txt.findIndex(x=>x&&x.id===window.__selTextId); if(i>=0){ frames[cur.f].txt.splice(i,1); window.__selTextId=null; render(); thumb(cur.f); save(); if(typeof flash==='function') flash('Text object deleted'); return; }} $('ld').click();return}
+if(k==' '){e.preventDefault();$('pl').click()}else if((k=='arrowleft'||k=='arrowright'||k=='arrowup'||k=='arrowdown') && tool==='text' && window.__selTextId && frames[cur.f] && Array.isArray(frames[cur.f].txt)){
+  const t=frames[cur.f].txt.find(x=>x&&x.id===window.__selTextId);
+  if(t){ e.preventDefault(); const step=e.shiftKey?10:1; if(k=='arrowleft') t.x=(+t.x||0)-step; if(k=='arrowright') t.x=(+t.x||0)+step; if(k=='arrowup') t.y=(+t.y||0)-step; if(k=='arrowdown') t.y=(+t.y||0)+step; render(); thumb(cur.f); save(); return; }
+}
+else if(k=='arrowleft')go(cur.f-1);else if(k=='arrowright')go(cur.f+1);else if(k=='n')$('fa').click();else if(k=='d'&&!e.ctrlKey&&!e.metaKey){$('fd').click()}else if(k=='i'&&!e.ctrlKey&&!e.metaKey){const ot=$('onT'); if(ot){ ot.checked=!ot.checked; ot.dispatchEvent(new Event('change')); }}else if(k=='home'){e.preventDefault();go(0)}else if(k=='end'){e.preventDefault();go(frames.length-1)}else if(k=='0')$('fit').click();else if(k=='['){size=Math.max(1,size-2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}else if(k==']'){size=Math.min(200,size+2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}});
+window.addEventListener('paste',async e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const items=[...(e.clipboardData&&e.clipboardData.items||[])]; const imgs=items.filter(it=>it.kind==='file'&&/^image\//.test(it.type)).map(it=>it.getAsFile()).filter(Boolean); if(!imgs.length) return; e.preventDefault(); if(typeof _importPropFiles==='function'){ const n=await _importPropFiles(imgs); if(n) $('info').textContent='Pasted image imported as prop/stamp'; }});
+
 function fitWrap(){const st=$('stage'),cs=getComputedStyle(st),aw=Math.max(50,st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)),ah=Math.max(50,st.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom));let w=aw,h=aw*H/W;if(h>ah){h=ah;w=ah*W/H}const wr=$('wrap');wr.style.aspectRatio=W+'/'+H;wr.style.width=Math.max(50,Math.floor(w))+'px';wr.style.height=Math.max(50,Math.floor(h))+'px'}
 function setSize(w,h){if(typeof resetHitWarm==='function')resetHitWarm();W=w;H=h;cv.width=w;cv.height=h;T.width=w;T.height=h;pivot={x:w/2,y:h/2};const K=Math.min(w,h)/540;size=Math.max(1,Math.round(6*K));const _sz=$('sz'),_szv=$('szv'); if(_sz) _sz.value=size; if(_szv) _szv.textContent=size;const v=w+'x'+h,o=$('cs');if(o&&!([...o.options].some(q=>q.value==v))){const q=document.createElement('option');q.value=v;q.textContent=w+' x '+h;o.append(q)}if(o)o.value=v;const csi=$('csi'); if(csi) csi.textContent='Canvas '+w+'x'+h;fitWrap()}
 new ResizeObserver(fitWrap).observe($('stage'));addEventListener('resize',fitWrap);
-{const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];sel=null;$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__resetAudioMixUI)window.__resetAudioMixUI();if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()}}
+{const b=$('csb');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Clears project. Click again';setTimeout(()=>{b.dataset.a='';b.textContent='New at size'},3500);return}b.dataset.a='';b.textContent='New at size';if(busy)return;if(playing)stop();clearTimeout(st);if(typeof _saveTok!=='undefined')_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();const[w,h]=$('cs').value.split('x').map(Number);setSize(w,h);LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0,sat:100,hue:0,bri:100,con:100,depth:1},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0,sat:100,hue:0,bri:100,con:100,depth:1}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];sel=null;$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__resetAudioMixUI)window.__resetAudioMixUI();if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()}}
 setSize(W,H);
+
+function flipActiveLayer(axis){
+  if(window.__procBlock&&window.__procBlock())return;
+  if(pre())return;
+  if(isRig(cur.l)){ if(typeof flash==='function') flash('Use Flip pose for rig layers'); return; }
+  const m=LM[cur.l]; if(!m||m.lock){ if(typeof flash==='function') flash('Layer is locked'); return; }
+  let _g=m.group,_c=0;while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){if(LM[_g].lock){ if(typeof flash==='function') flash('Folder is locked'); return;} _g=LM[_g].group}
+  const target=(m.s&&m.sc)?m.sc:(frames[cur.f]&&frames[cur.f].c[cur.l]);
+  if(!target||!target.getContext) return;
+  const x=target.getContext('2d');
+  const snap=(typeof snapCtx==='function')?snapCtx(x):null;
+  if(snap) hist.push({f:cur.f,l:cur.l,d:snap}); else hist.push({f:cur.f,l:cur.l,d:null});
+  redo=[];
+  const t=mk(); t.getContext('2d').drawImage(target,0,0);
+  x.save(); x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,W,H);
+  if(axis==='h'){ x.translate(W,0); x.scale(-1,1); } else { x.translate(0,H); x.scale(1,-1); }
+  x.drawImage(t,0,0); x.restore();
+  sync(); if(typeof flash==='function') flash(axis==='h'?'Flipped layer horizontally':'Flipped layer vertically');
+}
+flipH && (flipH.onclick=()=>flipActiveLayer('h'));
+flipV && (flipV.onclick=()=>flipActiveLayer('v'));
+lfxReset && (lfxReset.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m.blur=0;m.chroma=0;m.sat=100;m.hue=0;m.bri=100;m.con=100;m.inv=false; ['layBlur','layChroma','laySat','layHue','layBri','layCon'].forEach(id=>{const el=document.getElementById(id); if(!el) return; if(id==='laySat'||id==='layBri'||id==='layCon') el.value='100'; else el.value='0';}); ['layBlurV','layChromaV','layHueV'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent='0';}); ['laySatV','layBriV','layConV'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent='100%';}); const linv=document.getElementById('layInv'); if(linv) linv.checked=false; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save(); if(typeof flash==='function') flash('Layer FX reset'); });
+let __copiedLayerFX=null;
+lfxCopy && (lfxCopy.onclick=()=>{ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; __copiedLayerFX={blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv}; if(typeof flash==='function') flash('Layer FX/depth copied'); });
+lfxPaste && (lfxPaste.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m||!__copiedLayerFX) return flash('Copy layer FX first'); Object.assign(m,__copiedLayerFX); const set=(id,val)=>{const el=document.getElementById(id); if(el) el.value=String(val);}; set('layBlur',m.blur); set('layChroma',m.chroma); set('laySat',m.sat); set('layHue',m.hue); set('layBri',m.bri); set('layCon',m.con); set('layDepth', Math.round((m.depth==null?1:m.depth)*100)); const setV=(id,val,suf='')=>{const el=document.getElementById(id); if(el) el.textContent=String(val)+suf;}; setV('layBlurV',m.blur); setV('layChromaV',m.chroma); setV('layHueV',m.hue); setV('laySatV',m.sat,'%'); setV('layBriV',m.bri,'%'); setV('layConV',m.con,'%'); setV('layDepthV', Math.round((m.depth==null?1:m.depth)*100),'%'); const linv=document.getElementById('layInv'); if(linv) linv.checked=!!m.inv; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save(); if(typeof flash==='function') flash('Layer FX/depth pasted'); });
+const lfxPreset=document.getElementById('lfxPreset');
+if(lfxPreset) lfxPreset.onchange=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return;
+  const p=lfxPreset.value; if(!p) return;
+  const presets={normal:{blur:0,chroma:0,sat:100,hue:0,bri:100,con:100,inv:false},gray:{blur:0,chroma:0,sat:0,hue:0,bri:100,con:105,inv:false},sepia:{blur:0,chroma:0,sat:45,hue:25,bri:105,con:95,inv:false},warm:{blur:0,chroma:0,sat:120,hue:10,bri:105,con:105,inv:false},cool:{blur:0,chroma:0,sat:110,hue:-15,bri:100,con:105,inv:false},fade:{blur:0,chroma:0,sat:70,hue:0,bri:108,con:85,inv:false},pop:{blur:0,chroma:0,sat:135,hue:0,bri:102,con:125,inv:false}};
+  const fx=presets[p]; if(!fx) return;
+  Object.assign(m,fx);
+  const set=(id,val)=>{const el=document.getElementById(id); if(el) el.value=String(val);};
+  set('layBlur',m.blur); set('layChroma',m.chroma); set('laySat',m.sat); set('layHue',m.hue); set('layBri',m.bri); set('layCon',m.con);
+  const setV=(id,val,suf='')=>{const el=document.getElementById(id); if(el) el.textContent=String(val)+suf;};
+  setV('layBlurV',m.blur); setV('layChromaV',m.chroma); setV('layHueV',m.hue); setV('laySatV',m.sat,'%'); setV('layBriV',m.bri,'%'); setV('layConV',m.con,'%');
+  const linv=document.getElementById('layInv'); if(linv) linv.checked=!!m.inv;
+  if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save();
+  lfxPreset.value='';
+  if(typeof flash==='function') flash('Layer FX preset applied: '+p);
+};
+
 window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
 
 /* Mobile UI enhancements */
@@ -739,6 +837,27 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
   const bindNum=(id, vid, key, max=20)=>{ const e=document.getElementById(id), v=document.getElementById(vid); if(!e || e.dataset.bound==='1') return; e.dataset.bound='1'; const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(m&&v) v.textContent=String(Math.round(m[key]||0)); if(m) e.value=String(Math.round(m[key]||0)); return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m[key]=Math.max(0,Math.min(max,+e.value||0)); if(v) v.textContent=String(Math.round(m[key])); if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); }; e.addEventListener('input',apply); e.addEventListener('change',apply); };
   bindNum('layBlur','layBlurV','blur',20);
   bindNum('layChroma','layChromaV','chroma',20);
+  const bindSatHue=(id,vid,key,min,max,def)=>{
+    const e=document.getElementById(id), v=document.getElementById(vid); if(!e||e.dataset.bound==='1') return; e.dataset.bound='1';
+    const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; const val=m?(m[key]==null?def:m[key]):def; e.value=String(val); if(v) v.textContent=String(val)+(key==='sat'?'%':''); return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m[key]=Math.max(min,Math.min(max,+e.value||0)); if(v) v.textContent=String(m[key])+(key==='sat'?'%':''); if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); };
+    e.addEventListener('input',apply); e.addEventListener('change',apply);
+  };
+  bindSatHue('laySat','laySatV','sat',0,200,100);
+  bindSatHue('layHue','layHueV','hue',-180,180,0);
+  bindSatHue('layBri','layBriV','bri',0,200,100);
+  bindSatHue('layCon','layConV','con',0,200,100);
+  const bindDepth=(id,vid)=>{
+    const e=document.getElementById(id), v=document.getElementById(vid); if(!e||e.dataset.bound==='1') return; e.dataset.bound='1';
+    const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; const val=m?(Math.round((m.depth==null?1:m.depth)*100)):100; e.value=String(val); if(v) v.textContent=val+'%'; return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m.depth=Math.max(0,Math.min(200,+e.value||100))/100; if(v) v.textContent=Math.round(m.depth*100)+'%'; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); };
+    e.addEventListener('input',apply); e.addEventListener('change',apply);
+  };
+  bindDepth('layDepth','layDepthV');
+  const linv=document.getElementById('layInv');
+  if(linv && linv.dataset.bound!=='1'){
+    linv.dataset.bound='1';
+    const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; linv.checked=!!(m&&m.inv); return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; m.inv=!!linv.checked; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function' && typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); };
+    linv.addEventListener('change',apply);
+  }
 }
 function setupFrameMeta(){
     const fl=document.getElementById('frLabel');
@@ -795,7 +914,9 @@ function setupFrameMeta(){
     });
   }
   function setupGrid(){
-    ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onAlpha','onTint'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); }); });
+    ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); try{ if(['onMode','on','onNext','onAlpha','onTint','onKeys'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.onion')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.onion', JSON.stringify(p)); } if(['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.view')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.view', JSON.stringify(p)); } }catch(_){} }); });
+    try{ const p=JSON.parse(localStorage.getItem('fb.onion')||'null'); if(p&&typeof p==='object'){ ['onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); } }catch(_){}
+    try{ const p=JSON.parse(localStorage.getItem('fb.view')||'null'); if(p&&typeof p==='object'){ ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); } }catch(_){}
     window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked);
   }
   function duplicateRange(){
@@ -931,6 +1052,9 @@ function setupFrameMeta(){
     bindRange('cpRange',copyFrameRangeAction);
     bindRange('pstRange',pasteFrameRangeAction);
     bindRange('labRange',tagFrameRangeAction);
+    bindRange('setInRange',()=>{ const rf=document.getElementById('rf'); if(rf) rf.value=String((cur?.f||0)+1); refreshFrameRangeSel(); if(typeof drawWave==='function') drawWave(); if(typeof flash==='function') flash('In point set to current frame'); });
+    bindRange('setOutRange',()=>{ const rt=document.getElementById('rt'); if(rt) rt.value=String((cur?.f||0)+1); refreshFrameRangeSel(); if(typeof drawWave==='function') drawWave(); if(typeof flash==='function') flash('Out point set to current frame'); });
+    bindRange('clrRange',()=>{ const rf=document.getElementById('rf'); const rt=document.getElementById('rt'); if(rf) rf.value=''; if(rt) rt.value=''; refreshFrameRangeSel(); if(typeof drawWave==='function') drawWave(); if(typeof flash==='function') flash('Frame range cleared'); });
     ['rf','rt'].forEach(id=>{
       const el=document.getElementById(id);
       if(el && el.dataset.rbound!=='1'){

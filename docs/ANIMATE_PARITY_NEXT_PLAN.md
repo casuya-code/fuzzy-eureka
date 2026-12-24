@@ -1,6 +1,6 @@
-# Animate-Class Remaining Work Plan (Execution Plan)
+# Animate-Class Remaining Work Plan (v2)
 
-Date: 2026-12-22
+Date: 2026-12-24
 Status: Planning (execution-ready slices). This plan does **not** claim Animate parity is complete.
 
 ## How to use this plan
@@ -17,13 +17,51 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 - `python scripts/test_animate_upgrades.py`
 - Targeted Playwright smoke for the changed UI/behavior (Chrome: `C:\Program Files\Google\Chrome\Application\chrome.exe`)
 
-## Current foundations already in place (do not regress)
+## Current foundations (do not regress)
 - Project/scene/layer/frame model with `.flipbook.json` v2/tlv1 compatibility (`js/app/02-project-audio-export.js`).
 - Vector shape foundation/fills/SVG frame+sequence export/basic SVG import (`js/app/16-shape-engine.js`).
 - Timeline engine for layer transform keys/spans + camera keys/custom cubic (`js/app/15-timeline-engine.js`).
 - Nested-cycle editing (capture/open/save/keyframe) (`js/app/12-deep-parity.js`) and symbol library/instance layer foundation (`js/app/10-scene-objects.js`).
 - Layer controls: visibility/lock/solo/guide/folder/duplicate/reorder/merge/copy-range.
 - Motion tween generation and custom cubic easing.
+- Stickman rig (pose/keyframe/interpolate/IK/props), camera keys, AvA motion paths/presets, captions/reference image/audio tracks + basic lip-sync, WebM/MP4/PNG export.
+- Procedural scene-script/rig-spec preview import (read-only), AI assistant + Director Coach, AI pose capture MVP (`pose-lab.html`).
+
+## GitHub inspiration map (use ideas, not clones)
+
+| Source | Borrow | Do not copy |
+| --- | --- | --- |
+| **Wick Editor** (closest Flash/Animate-like, browser) | Reusable symbol clips, live instance editing, simple library UX, timeline-friendly sound/actions | Full codebase/UI clone |
+| **Synfig Studio** | Parameter tweening mindset, motion graph/value control, deformation later | Heavy node-graph complexity |
+| **Tahoma2D / OpenToonz** | Palette/style discipline, camera/parallax depth, gap-close/fill discipline | Full Xsheet/production complexity |
+| **Pencil2D** | Fast frame-by-frame ergonomics, simple defaults | Over-simplifying advanced features away |
+| **Krita** | Brush feel: stabilizer, pressure/size dynamics, presets | Full painting app scope |
+| **Glaxnimate** | Vector keyframe/transform UX, portable motion mindset | Lottie-only pipeline assumptions |
+| **Friction / enve** | Small motion-graph/transform-handle UX | Full motion-graphics editor scope |
+| **TupiTube** | Beginner templates/starters | Toy-only limits |
+
+## Missing gaps (deduped)
+
+### Already planned (core parity path)
+- Live symbol definitions + instances (edit once, update everywhere), edit-in-place, instance properties.
+- Timeline depth: true folder nesting, mask semantics, motion guide path, shape tween v2, motion editor, timeline operations.
+- Vector workflow: transform box/multi-select, gradient handles, stroke profiles/width, gap-close contour fill, snapping/guides, SVG fidelity.
+- Rigging/deformation: IK constraints/pole targets, mesh warp, weight painting, presets/templates.
+- Text/filters/camera depth: editable text object, text-to-vector, filter stack, 2.5D camera/parallax.
+- Audio production: per-track mute/solo/volume/pan, fade/trim, waveform interaction, sample-accurate export mix.
+- Safe interactive runtime/components/HTML5 bundle (no `eval`).
+- Interop/performance/desktop packaging/extensibility.
+
+### New gaps to add (from GitHub inspiration)
+- **Brush engine quality pass:** stabilizer/smoothing, pointer-pressure size/opacity, taper, small brush preset set (high value for stickman frame-by-frame).
+- **Color palette/swatches + saved styles:** reusable character colors/styles.
+- **Unified library/assets panel:** symbols, stamps, imported images/audio, reusable poses/rig presets in one place.
+- **Onion-skin controls upgrade:** previous/next counts, tint, opacity range, keyframe-only mode.
+- **Transform ergonomics:** visible handles/pivot, flip horizontal/vertical, basic align/distribute (for selection/vector/object where applicable).
+- **Export extras:** GIF, PNG sequence/spritesheet + JSON metadata; Lottie only when vector/timeline data maps cleanly.
+- **Starter templates/sample packs:** stickman fight, walk cycle, dialogue, popup smash (reusing existing project JSON/presets).
+- **Keyboard shortcut map/customization:** power-user speed, simple defaults.
+- **Autosave/version snapshots:** explicit recovery snapshots/versions (beyond current autosave hardening).
 
 ## Remaining work (planned slices)
 
@@ -56,7 +94,25 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 
 **Risks:** state confusion between scene edit and symbol edit; timeline remap/indexing. Mitigate with explicit edit context and existing pre/busy guards.
 
-### 2) Vector workflow (Animate-class drawing depth)
+### 2) Drawing feel + brush engine (new, high value)
+**Goal:** make hand-drawn stickman/frame-by-frame drawing feel solid.
+
+**Slices**
+1. **Brush stabilizer/smoothing**
+   - Add adjustable smoothing/stabilizer for pen/brush/eraser strokes; keep low-latency default.
+   - Touch: `js/app/04-input-history-tools.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
+
+2. **Pointer pressure + taper presets**
+   - Use PointerEvent pressure where available; size/opacity curves; taper presets for brush/pen.
+   - Touch: `js/app/04-input-history-tools.js`, `js/app/11-vector-strokes.js`, `index.html`.
+
+3. **Brush presets**
+   - Small preset set (ink, pencil, marker, soft) with size/opacity/stabilizer defaults; persist in project/UI state as appropriate.
+   - Touch: `js/app/04-input-history-tools.js`, `js/app/02-project-audio-export.js` (only if persisted), `js/app/08-frames-manual-boot.js`.
+
+**Acceptance:** strokes feel smoother, pressure works on supported devices, presets apply without regressing existing tools/undo.
+
+### 3) Vector workflow (Animate-class drawing depth)
 **Goal:** move from basic shapes to practical vector animation workflow.
 
 **Slices**
@@ -66,14 +122,14 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 
 2. **Stroke profiles & width tool**
    - Per-stroke width profile (uniform + simple taper/pressure-like profile), cap/join controls.
-   - Touch: `js/app/16-shape-engine.js`, render + SVG export.
+   - Touch: `js/app/16-shape-engine.js`, `js/app/11-vector-strokes.js`, render + SVG export.
 
 3. **Gradient on-canvas handles**
    - Drag linear/radial endpoints/radius on stage; snap/grid aware.
    - Touch: `js/app/16-shape-engine.js`, `js/app/04-input-history-tools.js`.
 
 4. **Shape boolean/merge (basic)**
-   - Start with raster-independent vector union/subtract/intersect for simple closed paths (limited cases) or tessellated fallback with explicit "basic" labeling.
+   - Start with limited-scope vector union/subtract/intersect for simple closed paths, or tessellated fallback with explicit "basic" labeling.
    - Prefer robust limited-scope implementation over broken general boolean.
    - Touch: new `js/app/17-vector-boolean.js`, UI in shape panel.
 
@@ -92,7 +148,7 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 
 **Acceptance:** each feature has UI + manual entry + save/load + export behavior test/smoke.
 
-### 3) Timeline depth (animation workflow)
+### 4) Timeline depth (animation workflow)
 **Goal:** real timeline semantics for production animation.
 
 **Slices**
@@ -120,7 +176,7 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Multi-frame selection, copy/paste frames, insert/remove frame range, label-color tags.
    - Touch: `js/app/01-state-render-timeline.js`, `js/app/02-project-audio-export.js`.
 
-### 4) Rigging/deformation
+### 5) Rigging/deformation
 **Goal:** practical character rig beyond current basic rig.
 
 **Slices**
@@ -133,27 +189,27 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 Touch: `js/app/05-rig.js`, `js/app/03-motion-tween.js`, render path in `js/app/01-state-render-timeline.js`.
 Risk: performance; keep optional and lazy-evaluated.
 
-### 5) Text / filters / camera depth
+### 6) Text / filters / camera depth
 **Slices**
 1. **Text object model** (editable object, not only raster stamp): font/size/align/line-height/fill/stroke.
-2. **Text-to-vector** (basic path outline via canvas measure + glyph path where available; fallback rasterize with warning).
+2. **Text-to-vector** (basic path outline where available; fallback rasterize with warning).
 3. **Filter stack UI** per layer (blur/glow/drop shadow/color adjust) with reorder.
 4. **3D camera/parallax (2D.5D)**: camera z/depth or layer depth multiplier, parallax preview, export-safe.
 5. **Blend/effect presets**.
 
 Touch: `js/app/01-state-render-timeline.js`, `js/app/04-input-history-tools.js`, `js/app/08-frames-manual-boot.js`, `js/app/16-shape-engine.js`.
 
-### 6) Audio production
+### 7) Audio production
 **Slices**
 1. **Per-track mute/solo/volume/pan** (persisted).
 2. **Fade in/out + trim handles** (scene model + playback + export mix).
-3. **Waveform interaction** (scrub/select region/markers) — build on existing waveform.
+3. **Waveform interaction** (scrub/select region/markers) - build on existing waveform.
 4. **Sample-accurate export mix** alignment and per-track envelopes in offline render.
 5. **Basic lip-sync cue mapping** refinement.
 
 Touch: `js/app/02-project-audio-export.js`, `js/app/03-motion-tween.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
 
-### 7) Interactive runtime / scripting / components
+### 8) Interactive runtime / scripting / components
 **Goal:** a small playable runtime, not full Flash/ActionScript parity.
 
 **Slices**
@@ -166,33 +222,57 @@ Touch: `js/app/02-project-audio-export.js`, `js/app/03-motion-tween.js`, `js/app
 Touch: new `js/app/18-runtime.js`, export code in `js/app/02-project-audio-export.js`, UI/manual.
 Safety: no `eval` for user scripts; whitelist actions.
 
-### 8) Interop / compatibility
-**Slices**
-1. **SVG import fidelity improvements** (from vector section).
-2. **PSD/AI import (best-effort)**: rasterized flatten import + layer warning; optional external parser later.
-3. **Spritemap/atlas export** and JSON metadata.
-4. **SWF/FLA**: do not fake support. Provide import guidance/export alternatives; only add if a real converter pipeline is available.
-5. **Project interchange**: stable JSON schema versioning/migrations.
+### 9) Workflow polish / asset UX (new, deduped)
+**Goal:** make the studio faster to use without adding editor bloat.
 
-### 9) Desktop / extensibility / performance
+**Slices**
+1. **Color palette/swatches + saved styles**
+   - Swatch panel, recent colors, saved character palettes/styles.
+   - Touch: `js/app/08-frames-manual-boot.js`, `js/app/04-input-history-tools.js`, `index.html`, project state only if persisted.
+
+2. **Unified library/assets panel**
+   - One place for symbols, stamps, imported images/audio, reusable poses/rig presets.
+   - Touch: `js/app/10-scene-objects.js`, `js/app/12-deep-parity.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
+
+3. **Onion-skin + transform ergonomics**
+   - Onion prev/next counts, tint, opacity range, keyframe-only mode; selection pivot/flip/align basics.
+   - Touch: `js/app/01-state-render-timeline.js`, `js/app/04-input-history-tools.js`, `js/app/16-shape-engine.js`, `index.html`.
+
+4. **Starter templates + recovery snapshots**
+   - Template picker (stickman fight, walk cycle, dialogue, popup smash) and explicit version snapshots/recovery UI.
+   - Touch: `js/app/02-project-audio-export.js`, `js/app/08-frames-manual-boot.js`, `index.html`, sample JSON assets/templates.
+
+5. **Keyboard shortcut map/customization**
+   - Visible shortcut map; configurable bindings stored locally; keep safe defaults.
+   - Touch: `js/app/08-frames-manual-boot.js`, `js/app/04-input-history-tools.js`, `index.html`.
+
+### 10) Interop / compatibility
+**Slices**
+1. **PSD/AI import (best-effort)**: rasterized flatten import + layer warning; optional external parser later.
+2. **GIF/PNG sequence/spritesheet export**: web-friendly frame export options plus JSON metadata; clear limits.
+3. **SWF/FLA**: do not fake support. Provide import guidance/export alternatives; only add if a real converter pipeline is available.
+4. **Project interchange**: stable JSON schema versioning/migrations.
+
+### 11) Desktop / extensibility / performance
 **Slices**
 1. **Performance pass**: dirty-rect render, thumbnail cache invalidation, avoid full recomposes.
 2. **Large project memory**: offscreen/cache limits, lazy decode.
 3. **Plugin/extension hooks**: documented `window.__*` extension points + command registry.
 4. **Desktop packaging**: PWA install/desktop wrapper (Tauri/Electron decision) after web parity stabilizes.
-5. **Autosave/recovery hardening**.
 
-## Recommended execution order (next 10 slices)
-1. Symbol definition model + instance references definition (data/render). 
+## Recommended execution order (next 12 slices)
+1. Symbol definition model + instance references definition (data/render).
 2. Edit-in-place symbol mode (open/save/exit breadcrumb).
-3. Instance properties panel (loop/start/speed). 
-4. Folder nesting semantics (true parent/child). 
-5. Mask-layer type semantics/UI. 
-6. Vector transform box + multi-select basics. 
-7. Gradient on-canvas handles. 
-8. Stroke profile/width tool (basic). 
-9. Shape tween v2 (same-topology + hints). 
-10. Audio per-track mute/solo/fade/trim (playback + export).
+3. Instance properties panel (loop/start/speed).
+4. Brush stabilizer/smoothing (drawing feel quick win).
+5. Pointer pressure + taper + small brush presets.
+6. Folder nesting semantics (true parent/child).
+7. Mask-layer type semantics/UI.
+8. Vector transform box + multi-select basics.
+9. Gradient on-canvas handles.
+10. Stroke profile/width tool (basic).
+11. Motion editor panel (basic property graph).
+12. Audio per-track mute/solo/fade/trim (playback + export).
 
 ## Definition of done for a slice
 - Feature works in UI and in playback/render where applicable.
@@ -200,4 +280,10 @@ Safety: no `eval` for user scripts; whitelist actions.
 - Export path does not ignore the feature (or limitation is explicitly documented).
 - Manual updated and version bumped.
 - `npm run check` passes; relevant tests/smokes pass.
-- Roadmap progress log updated with what is done and what remains.
+- Roadmap/progress log updated with what is done and what remains.
+
+
+## Status note (2026-12-24 pass)
+- Implemented/verified this pass: 1.1 symbol model normalization + symbols alias round-trip; 1.3 symbol edit-in-place breadcrumb/Exit/cancel + open-from-instance + save guard; 1.4 instance property panel polish (Speed/Start frame/Blend wiring); 2.2 pressure/taper-in brush dynamics; 2.3 brush presets; 9.1 palette save/clear; 9.3 onion prev/next + keyframes-only; 4.2 mask-relationship UI hardening; raster Flip H/V; waveform From/To range highlight; Popup smash + Dialogue starter templates; basic shape-tween point-order/reverse alignment heuristic.
+- Already present in codebase (verify before re-implementing): smoothing slider/rope stabilizer, symbol-instance render-by-reference + nested save update, folder group/collapse/visibility-lock propagation basics, mask role/binding, motion editor panel, spritesheet/PNG-sequence export + import sequence, onion mode/alpha/tint, vector multi-select and vector path/transform/gradient handle editing (js/app/13-vector-path-editor.js), audio mixer panel (solo/fade/trim) UI presence.
+- Still open (real gaps): deeper symbol timeline/override parity, vector boolean/gap-close/SVG fidelity, shape tween v2, motion guide path, editable text object, filter stack, 2.5D depth, runtime/actions export, GIF export, richer audio waveform interaction/export envelopes, perf/desktop packaging.

@@ -1443,6 +1443,11 @@
       const inp = el(id);
       if (inp) inp.disabled = !editable;
     });
+    const eg = el('meEaseGraph');
+    if (eg) { eg.style.opacity = editable ? '1' : '0.45'; eg.style.pointerEvents = editable ? 'auto' : 'none'; }
+    const cp = el('meEaseCopy'); if (cp) cp.disabled = !editable;
+    const ps = el('meEasePaste'); if (ps) ps.disabled = !editable;
+    drawEaseGraph();
   }
   function setMotionEaseControls(ease) {
     const c = easeToControl(ease);
@@ -1453,6 +1458,130 @@
       const inp = el(id);
       if (inp && document.activeElement !== inp) inp.value = String(+vals[id].toFixed(4));
     });
+    drawEaseGraph();
+  }
+  let _easeDrag = null;
+  let _copiedEase = null;
+  function easeGraphGeom() {
+    const cv = el('meEaseGraph'); if (!cv) return null;
+    const w = cv.width || 120, h = cv.height || 120;
+    const pad = 14;
+    const x0 = pad, x1 = w - pad, y0 = pad, y1 = h - pad;
+    // map y in [-0.5, 1.5] to plot (allows overshoot)
+    const ymin = -0.5, ymax = 1.5;
+    return { cv, w, h, x0, x1, y0, y1, ymin, ymax };
+  }
+  function easeToCanvas(g, x, y) {
+    const px = g.x0 + Math.max(0, Math.min(1, x)) * (g.x1 - g.x0);
+    const py = g.y1 - ((y - g.ymin) / (g.ymax - g.ymin)) * (g.y1 - g.y0);
+    return { x: px, y: py };
+  }
+  function canvasToEase(g, px, py) {
+    const x = Math.max(0, Math.min(1, (px - g.x0) / Math.max(1, g.x1 - g.x0)));
+    const y = g.ymin + (1 - ((py - g.y0) / Math.max(1, g.y1 - g.y0))) * (g.ymax - g.ymin);
+    return { x: x, y: Math.max(-2, Math.min(2, y)) };
+  }
+  function drawEaseGraph() {
+    const g = easeGraphGeom(); if (!g) return;
+    const cv = g.cv; const ctx = cv.getContext('2d'); if (!ctx) return;
+    const sel = el('meEase');
+    const custom = !!(sel && sel.value === 'custom');
+    const c = selectedMotionEase();
+    let x1 = 0.42, y1 = 0, x2 = 0.58, y2 = 1;
+    if (c && typeof c === 'object' && c.type === 'cubic-bezier') { x1 = +c.x1; y1 = +c.y1; x2 = +c.x2; y2 = +c.y2; }
+    else {
+      // show preset curve approximation as handles
+      const preset = easeToControl(sel ? sel.value : 'linear');
+      if (preset.sel === 'easeinout') { x1 = 0.42; y1 = 0; x2 = 0.58; y2 = 1; }
+      else if (preset.sel === 'easeout') { x1 = 0; y1 = 0; x2 = 0.58; y2 = 1; }
+      else if (preset.sel === 'easein') { x1 = 0.42; y1 = 0; x2 = 1; y2 = 1; }
+      else if (preset.sel === 'hold') { x1 = 0; y1 = 0; x2 = 0; y2 = 0; }
+      else { x1 = 0; y1 = 0; x2 = 1; y2 = 1; }
+    }
+    ctx.clearRect(0, 0, g.w, g.h);
+    ctx.fillStyle = '#11161c'; ctx.fillRect(0, 0, g.w, g.h);
+    // grid 0..1 box
+    const p00 = easeToCanvas(g, 0, 0), p11 = easeToCanvas(g, 1, 1), p10 = easeToCanvas(g, 1, 0), p01 = easeToCanvas(g, 0, 1);
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+    ctx.strokeRect(p00.x, p11.y, p10.x - p00.x, p00.y - p11.y);
+    // diagonal
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.moveTo(p00.x, p00.y); ctx.lineTo(p11.x, p11.y); ctx.stroke();
+    // handles
+    const p1 = easeToCanvas(g, x1, y1), p2 = easeToCanvas(g, x2, y2);
+    ctx.strokeStyle = custom ? '#ffb36b' : 'rgba(255,179,107,0.45)';
+    ctx.beginPath(); ctx.moveTo(p00.x, p00.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p11.x, p11.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    // curve
+    ctx.strokeStyle = custom ? '#7df9ff' : 'rgba(125,249,255,0.55)';
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p00.x, p00.y); ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p11.x, p11.y); ctx.stroke();
+    // points
+    function dot(pt, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.stroke(); }
+    dot(p00, '#9aa6b2'); dot(p11, '#9aa6b2');
+    dot(p1, custom ? '#ffb36b' : '#9a7a58');
+    dot(p2, custom ? '#ffb36b' : '#9a7a58');
+    ctx.fillStyle = 'rgba(220,228,236,0.75)'; ctx.font = '9px sans-serif';
+    ctx.fillText('P1', Math.min(g.w - 16, p1.x + 5), Math.max(10, p1.y - 5));
+    ctx.fillText('P2', Math.min(g.w - 16, p2.x + 5), Math.max(10, p2.y - 5));
+    ctx.fillStyle = 'rgba(220,228,236,0.55)';
+    ctx.fillText((+x1).toFixed(2)+','+(+y1).toFixed(2), 4, 10);
+    ctx.fillText((+x2).toFixed(2)+','+(+y2).toFixed(2), 4, g.h - 4);
+    if (!custom) { ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillText('drag → custom', 44, g.h - 6); }
+  }
+  function onEaseGraphPointerDown(ev) {
+    const g = easeGraphGeom(); if (!g) return;
+    if (!motionEditorEditable()) return;
+    if (ev.button != null && ev.button !== 0) return;
+    const rect = g.cv.getBoundingClientRect();
+    const pos = { x: (ev.clientX - rect.left) * (g.w / Math.max(1, rect.width)), y: (ev.clientY - rect.top) * (g.h / Math.max(1, rect.height)) };
+    const sel = el('meEase');
+    // read current control points
+    let c = selectedMotionEase();
+    let x1 = 0.42, y1 = 0, x2 = 0.58, y2 = 1;
+    if (c && typeof c === 'object' && c.type === 'cubic-bezier') { x1 = +c.x1; y1 = +c.y1; x2 = +c.x2; y2 = +c.y2; }
+    else {
+      const preset = easeToControl(sel ? sel.value : 'linear');
+      if (preset.sel === 'easeout') { x1 = 0; y1 = 0; x2 = 0.58; y2 = 1; }
+      else if (preset.sel === 'easein') { x1 = 0.42; y1 = 0; x2 = 1; y2 = 1; }
+      else if (preset.sel === 'hold') { x1 = 0; y1 = 0; x2 = 0; y2 = 0; }
+      else if (preset.sel === 'linear') { x1 = 0; y1 = 0; x2 = 1; y2 = 1; }
+      else { x1 = 0.42; y1 = 0; x2 = 0.58; y2 = 1; }
+    }
+    const p1 = easeToCanvas(g, x1, y1), p2 = easeToCanvas(g, x2, y2);
+    const d1 = Math.hypot(pos.x - p1.x, pos.y - p1.y);
+    const d2 = Math.hypot(pos.x - p2.x, pos.y - p2.y);
+    const which = (d1 <= d2 && d1 < 14) ? 'p1' : (d2 < 14 ? 'p2' : (pos.x < g.w / 2 ? 'p1' : 'p2'));
+    // switch to custom on interaction
+    if (sel && sel.value !== 'custom') { sel.value = 'custom'; syncMotionEaseUI(); }
+    // set initial point values into inputs if they were preset
+    const setInp = (id, v) => { const inp = el(id); if (inp) inp.value = String(+v.toFixed(4)); };
+    setInp('meEaseX1', x1); setInp('meEaseY1', y1); setInp('meEaseX2', x2); setInp('meEaseY2', y2);
+    _easeDrag = { pointerId: ev.pointerId, which: which };
+    onEaseGraphPointerMove(ev);
+    try { g.cv.setPointerCapture(ev.pointerId); } catch (e) {}
+    if (ev.preventDefault) ev.preventDefault();
+  }
+  function onEaseGraphPointerMove(ev) {
+    if (!_easeDrag || ev.pointerId !== _easeDrag.pointerId) return;
+    const g = easeGraphGeom(); if (!g) return;
+    const rect = g.cv.getBoundingClientRect();
+    const pos = { x: (ev.clientX - rect.left) * (g.w / Math.max(1, rect.width)), y: (ev.clientY - rect.top) * (g.h / Math.max(1, rect.height)) };
+    const ept = canvasToEase(g, pos.x, pos.y);
+    if (_easeDrag.which === 'p1') {
+      const inpX = el('meEaseX1'), inpY = el('meEaseY1');
+      if (inpX) inpX.value = String(+ept.x.toFixed(4));
+      if (inpY) inpY.value = String(+ept.y.toFixed(4));
+    } else {
+      const inpX = el('meEaseX2'), inpY = el('meEaseY2');
+      if (inpX) inpX.value = String(+ept.x.toFixed(4));
+      if (inpY) inpY.value = String(+ept.y.toFixed(4));
+    }
+    drawEaseGraph();
+    applyMotionEaseFromControls();
+    if (ev.preventDefault) ev.preventDefault();
+  }
+  function onEaseGraphPointerUp(ev) {
+    if (!_easeDrag || ev.pointerId !== _easeDrag.pointerId) return;
+    _easeDrag = null;
   }
   function applyMotionKeyValueRaw(f, prop, rawValue) {
     if (window.__procBlock && window.__procBlock()) return null;
@@ -1587,6 +1716,13 @@
       applyBtn.textContent = atKey ? 'Update key' : 'Add key';
       applyBtn.title = 'Set the ' + meta.label + ' value at frame ' + (cur.f + 1) + ' as a timeline key';
     }
+    const delBtn = el('meDel');
+    if (delBtn) {
+      delBtn.disabled = !editable || !atKey;
+      delBtn.title = atKey ? 'Delete the key at frame ' + (cur.f + 1) : 'No key at the current frame to delete';
+    }
+    const resetBtn = el('meReset');
+    if (resetBtn) resetBtn.disabled = !editable;
     const prevBtn = el('mePrev'), nextBtn = el('meNext');
     if (prevBtn) prevBtn.disabled = !editable || !keys.length;
     if (nextBtn) nextBtn.disabled = !editable || !keys.length;
@@ -1598,11 +1734,13 @@
       else if (rig) info.textContent = 'Rig layer \u2014 use pose keyframes';
       else if (!keys.length) info.textContent = 'No keys \u2014 edit Value and click Add key';
       else {
+        const curRaw = meValueAtFrame(tr, prop, cur.f);
+        const curTxt = 'F' + (cur.f + 1) + '=' + meFmt(prop, meRawToDisp(prop, curRaw), true);
         const shown = keys.slice(0, 8).map(function (k) {
           const kf = +k.f;
           return 'F' + (kf + 1) + '=' + meFmt(prop, meRawToDisp(prop, meValueAtFrame(tr, prop, kf)), true);
         }).join(' \u00b7 ');
-        info.textContent = keys.length + (keys.length > 1 ? ' keys \u00b7 ' : ' key \u00b7 ') + shown + (keys.length > 8 ? ' \u00b7 \u2026' : '');
+        info.textContent = curTxt + ' \u00b7 ' + keys.length + (keys.length > 1 ? ' keys \u00b7 ' : ' key \u00b7 ') + shown + (keys.length > 8 ? ' \u00b7 \u2026' : '');
       }
     }
   }
@@ -1893,19 +2031,45 @@
     }
     const applyBtn = el('meApply');
     if (applyBtn) applyBtn.onclick = applyMotionValue;
+    const delBtn = el('meDel');
+    if (delBtn) delBtn.onclick = deleteKeyHere;
+    const resetBtn = el('meReset');
+    if (resetBtn) resetBtn.onclick = function () {
+      const prop = motionSelectedProp();
+      const inp = el('meVal');
+      if (inp) inp.value = meInputValue(prop, mePropDefault(prop));
+      applyMotionValue();
+    };
     const prevBtn = el('mePrev'), nextBtn = el('meNext');
     if (prevBtn) prevBtn.onclick = function () { jumpMotionKey(-1); };
     if (nextBtn) nextBtn.onclick = function () { jumpMotionKey(1); };
     const easeSel = el('meEase');
-    if (easeSel) easeSel.onchange = function () { syncMotionEaseUI(); applyMotionEaseFromControls(); };
+    if (easeSel) easeSel.onchange = function () { syncMotionEaseUI(); applyMotionEaseFromControls(); drawEaseGraph(); };
     ['meEaseX1', 'meEaseY1', 'meEaseX2', 'meEaseY2'].forEach(function (id) {
       const inp = el(id);
       if (!inp) return;
-      inp.onchange = function () { applyMotionEaseFromControls(); };
+      inp.onchange = function () { applyMotionEaseFromControls(); drawEaseGraph(); };
       inp.onkeydown = function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); applyMotionEaseFromControls(); }
+        if (e.key === 'Enter') { e.preventDefault(); applyMotionEaseFromControls(); drawEaseGraph(); }
       };
     });
+    const eg = el('meEaseGraph');
+    if (eg) {
+      eg.onpointerdown = onEaseGraphPointerDown;
+      eg.onpointermove = onEaseGraphPointerMove;
+      eg.onpointerup = onEaseGraphPointerUp;
+      eg.onpointercancel = onEaseGraphPointerUp;
+    }
+    const easeCopyBtn = el('meEaseCopy');
+    if (easeCopyBtn) easeCopyBtn.onclick = function () { _copiedEase = JSON.parse(JSON.stringify(selectedMotionEase())); notify('Ease copied'); };
+    const easePasteBtn = el('meEasePaste');
+    if (easePasteBtn) easePasteBtn.onclick = function () {
+      if (!_copiedEase) { notify('Copy an ease first'); return; }
+      setMotionEaseControls(_copiedEase);
+      syncMotionEaseUI();
+      applyMotionEaseFromControls();
+      drawEaseGraph();
+    };
     const cv = el('meGraph');
     if (cv) {
       cv.onpointerdown = onMotionGraphPointerDown;
