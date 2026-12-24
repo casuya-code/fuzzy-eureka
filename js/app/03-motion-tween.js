@@ -323,8 +323,26 @@ if($('stt').checked){const t=document.createElement('canvas');t.width=w;t.height
 x.save();x.globalCompositeOperation='source-over';x.translate(p.x,p.y);x.rotate((+$('str').value||0)*Math.PI/180);x.scale($('stf').checked?-k:k,k);x.drawImage(src,-w/2,-h/2);x.restore()}
 function propUI(){const g=$('pgrid');if(!g)return;g.innerHTML='';PROPS.forEach((q,i)=>{const c=document.createElement('canvas');c.width=c.height=64;c.title=q.n;const y=c.getContext('2d'),k=Math.min(60/q.c.width,60/q.c.height);y.drawImage(q.c,32-q.c.width*k/2,32-q.c.height*k/2,q.c.width*k,q.c.height*k);if(i==PSEL)c.className='cur';c.onclick=()=>{PSEL=i;propUI();setTool('stamp')};g.append(c)})}
 $('stB').onclick=()=>setTool('stamp');
+async function _importPropFiles(fs){
+  const list=[...fs||[]]; if(!list.length) return 0;
+  if(window.__procBlock&&window.__procBlock()) return 0;
+  let added=0;
+  for(const f of list){
+    const u=URL.createObjectURL(f);
+    try{
+      const i=await new Promise((res,rej)=>{const m=new Image();m.onload=()=>res(m);m.onerror=rej;m.src=u});
+      const w=i.naturalWidth||512,h=i.naturalHeight||512,k=Math.min(1,1024/Math.max(w,h)),c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+      PROPS.push({n:f.name||'image',c});PSEL=PROPS.length-1;added++;
+    }catch(x){flash('Could not read '+(f&&f.name||'image'))}
+    URL.revokeObjectURL(u);
+  }
+  if(added){propUI();if(PROPS.length)setTool('stamp');save();}
+  return added;
+}
+window._importPropFiles=_importPropFiles;
 $('stI').onclick=()=>$('stfile').click();
-$('stfile').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;if(window.__procBlock&&window.__procBlock())return;for(const f of fs){const u=URL.createObjectURL(f);try{const i=await new Promise((res,rej)=>{const m=new Image();m.onload=()=>res(m);m.onerror=rej;m.src=u});const w=i.naturalWidth||512,h=i.naturalHeight||512,k=Math.min(1,1024/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext('2d').drawImage(i,0,0,c.width,c.height);PROPS.push({n:f.name,c});PSEL=PROPS.length-1}catch(x){flash('Could not read '+f.name)}URL.revokeObjectURL(u)}propUI();if(PROPS.length)setTool('stamp');save()};
+$('stfile').onchange=async e=>{const fs=[...e.target.files];e.target.value='';await _importPropFiles(fs)};
 $('stD').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(PSEL<0)return;PROPS.splice(PSEL,1);PSEL=Math.min(PSEL,PROPS.length-1);propUI();save()};
 propUI();
 function mul(A,B){return[A[0]*B[0]+A[2]*B[1],A[1]*B[0]+A[3]*B[1],A[0]*B[2]+A[2]*B[3],A[1]*B[2]+A[3]*B[3],A[0]*B[4]+A[2]*B[5]+A[4],A[1]*B[4]+A[3]*B[5]+A[5]]}
@@ -395,6 +413,119 @@ let shapeA=null; // {points:[{x,y}], layer, frame}
 let lastLassoPts=null;
 bindLayerFX();
 const txtBtn=$('txtBtn'); if(txtBtn) txtBtn.onclick=()=>{ setTool('text'); flash('Text tool: click canvas to place text.'); };
+const txtApply=$('txtApply'); if(txtApply) txtApply.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const t=fr.txt.find(x=>x&&x.id===window.__selTextId);
+  if(!t) return flash('Select a text object first (use Text tool and click it)');
+  t.text=($('txtIn')?.value||'').slice(0,200);
+  t.font=$('txtFont')?.value||t.font||'Impact, Arial Black, sans-serif';
+  t.size=Math.max(8,Math.min(300,+($('txtSize')?.value||t.size||48)));
+  t.outline=!!($('txtOutline')&&$('txtOutline').checked);
+  t.align=($('txtAlign')&&$('txtAlign').value)||t.align||'left';
+  t.lineHeight=Math.max(0.6,Math.min(3,+($('txtLH')?.value||t.lineHeight||1.2)||1.2));
+  t.opacity=Math.max(0,Math.min(1,(+($('txtOp')?.value ?? Math.round((t.opacity==null?1:t.opacity)*100))||0)/100));
+  t.color=($('txtFill')&&$('txtFill').value)||t.color||color;
+  t.stroke=($('txtStroke')&&$('txtStroke').value)||t.stroke||'#000000';
+  render(); thumb(cur.f); save(); flash('Text object updated');
+};
+const txtInEl=$('txtIn'); if(txtInEl && !txtInEl.dataset.txtEnter){ txtInEl.dataset.txtEnter='1'; txtInEl.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=$('txtApply'); if(b) b.click(); } }); }
+const txtDel=$('txtDel'); if(txtDel) txtDel.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const i=fr.txt.findIndex(x=>x&&x.id===window.__selTextId);
+  if(i<0) return flash('Select a text object first');
+  fr.txt.splice(i,1); window.__selTextId=null; render(); thumb(cur.f); save(); flash('Text object deleted');
+};
+const txtDup=$('txtDup'); if(txtDup) txtDup.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const t=fr.txt.find(x=>x&&x.id===window.__selTextId);
+  if(!t) return flash('Select a text object first');
+  const copy=JSON.parse(JSON.stringify(t));
+  copy.id='txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
+  copy.x=(+copy.x||0)+16; copy.y=(+copy.y||0)+16;
+  fr.txt.push(copy); window.__selTextId=copy.id;
+  render(); thumb(cur.f); save(); flash('Text object duplicated');
+};
+const txtFront=$('txtFront'); if(txtFront) txtFront.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const i=fr.txt.findIndex(x=>x&&x.id===window.__selTextId); if(i<0) return flash('Select a text object first');
+  const [t]=fr.txt.splice(i,1); fr.txt.push(t); render(); thumb(cur.f); save(); flash('Text moved to front');
+};
+const txtBack=$('txtBack'); if(txtBack) txtBack.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const i=fr.txt.findIndex(x=>x&&x.id===window.__selTextId); if(i<0) return flash('Select a text object first');
+  const [t]=fr.txt.splice(i,1); fr.txt.unshift(t); render(); thumb(cur.f); save(); flash('Text moved to back');
+};
+const txtRaster=$('txtRaster'); if(txtRaster) txtRaster.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const i=fr.txt.findIndex(x=>x&&x.id===window.__selTextId); if(i<0) return flash('Select a text object first');
+  if(typeof pre==='function' && pre()) return;
+  if(typeof isRig==='function' && isRig(cur.l)){ flash('Select a raster layer to rasterize text'); return; }
+  const t=fr.txt[i];
+  if(typeof pushH==='function') pushH();
+  const x=(typeof lc==='function')?lc():null; if(!x) return flash('No active drawing layer');
+  x.save();
+  x.globalAlpha = (t.opacity==null?1:+t.opacity);
+  x.fillStyle = t.color||'#16202b';
+  x.strokeStyle = t.stroke||'#000';
+  x.lineWidth = Math.max(1,(+t.size||48)*(t.outline?0.08:0.05));
+  x.font = `${Math.max(8,Math.min(300,+t.size||48))}px ${t.font||'Impact, Arial Black, sans-serif'}`;
+  x.textBaseline='top';
+  x.textAlign = t.align||'left';
+  const lines=String(t.text||'').split(/\n/);
+  const lh=(+t.lineHeight||1.2)*(+t.size||48);
+  lines.forEach((ln,li)=>{ const y=(+t.y||0)+li*lh; if(t.outline) x.strokeText(ln,+t.x||0,y); x.fillText(ln,+t.x||0,y); });
+  x.restore();
+  fr.txt.splice(i,1); window.__selTextId=null;
+  render(); thumb(cur.f); save(); flash('Text rasterized to active layer (text object removed)');
+};
+const txtSvg=$('txtSvg'); if(txtSvg) txtSvg.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const t=fr.txt.find(x=>x&&x.id===window.__selTextId); if(!t) return flash('Select a text object first');
+  const lines=String(t.text||'').split(/\n/);
+  const fs=Math.max(8,Math.min(300,+t.size||48));
+  const lh=(+t.lineHeight||1.2)*fs;
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const x=(+t.x||0), y=(+t.y||0);
+  const anchor = t.align==='center'?'middle':(t.align==='right'?'end':'start');
+  const spans = lines.map((ln,i)=>`<tspan x="${x.toFixed(2)}" y="${(y + fs + i*lh).toFixed(2)}">${esc(ln)}</tspan>`).join('');
+  const stroke = t.outline ? ` stroke="${esc(t.stroke||'#000')}" stroke-width="${Math.max(1,fs*0.08).toFixed(2)}" paint-order="stroke fill"` : '';
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">\n  <text font-family="${esc(t.font||'Impact, Arial Black, sans-serif')}" font-size="${fs}" fill="${esc(t.color||'#16202b')}" text-anchor="${anchor}" opacity="${(t.opacity==null?1:+t.opacity)}"${stroke}>${spans}</text>\n</svg>`;
+  const blob=new Blob([svg],{type:'image/svg+xml'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='text-vector.svg'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  flash('SVG text exported (vector text element)');
+};
+const txtTrace=$('txtTrace'); if(txtTrace) txtTrace.onclick=()=>{ if(typeof window.__traceTextToVectorShapes==='function') window.__traceTextToVectorShapes(); else flash('Text trace not available'); };
+const txtFontLoad=$('txtFontLoad'); const fontFile=$('fontFile');
+if(txtFontLoad && fontFile) txtFontLoad.onclick=()=>fontFile.click();
+if(fontFile) fontFile.onchange=async (e)=>{
+  const f=e.target.files && e.target.files[0]; e.target.value='';
+  if(!f) return;
+  try{
+    if(typeof window.__loadGlyphFontFromFile!=='function'){ flash('Glyph font loader not available'); return; }
+    await window.__loadGlyphFontFromFile(f);
+    const nm = (typeof window.__glyphFontName==='function' && window.__glyphFontName()) || f.name || 'font';
+    if(txtFontLoad){ txtFontLoad.textContent = 'Font: ' + (nm.length>18?nm.slice(0,15)+'...':nm); txtFontLoad.title = 'Loaded font for glyph outlines: ' + nm + ' (click to load another)'; }
+    flash('Font loaded for glyph outlines: ' + nm);
+  }catch(err){ console.error(err); flash('Font load failed: ' + (err&&err.message?err.message:err)); }
+};
+const txtGlyph=$('txtGlyph'); if(txtGlyph) txtGlyph.onclick=async ()=>{ if(typeof window.__textToGlyphOutlines==='function') await window.__textToGlyphOutlines(); else flash('Glyph outline conversion not available'); };
+const txtCX=$('txtCX'); if(txtCX) txtCX.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const t=fr.txt.find(x=>x&&x.id===window.__selTextId); if(!t) return flash('Select a text object first');
+  const c=mk().getContext('2d'); c.font = `${Math.max(8,Math.min(300,+t.size||48))}px ${t.font||'Impact, Arial Black, sans-serif'}`;
+  const lines=String(t.text||'').split(/\n/); const w=Math.max(10,...lines.map(ln=>c.measureText(ln).width));
+  if((t.align||'left')==='center') t.x = Math.round(W/2);
+  else if((t.align||'left')==='right') t.x = Math.round(W/2 + w/2);
+  else t.x = Math.round(W/2 - w/2);
+  render(); thumb(cur.f); save(); flash('Text centered horizontally');
+};
+const txtCY=$('txtCY'); if(txtCY) txtCY.onclick=()=>{
+  const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
+  const t=fr.txt.find(x=>x&&x.id===window.__selTextId); if(!t) return flash('Select a text object first');
+  const lines=String(t.text||'').split(/\n/); const lh=(+t.lineHeight||1.2)*(+t.size||48); const h=Math.max(lh, lines.length*lh);
+  t.y = Math.round(H/2 - h/2);
+  render(); thumb(cur.f); save(); flash('Text centered vertically');
+};
 
 
 function shapeFromLasso(pts, sample=40){
@@ -409,6 +540,22 @@ function shapeFromLasso(pts, sample=40){
 function drawShapePoints(ctx, pts, close=true){
   if(!pts||!pts.length) return;
   ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x, pts[i].y); if(close) ctx.closePath();
+}
+function alignShapePts(a,b){
+  if(!a||!b||!a.length||!b.length) return b||[];
+  const n=Math.min(a.length,b.length);
+  let best=b, bestD=Infinity;
+  for(let off=0;off<n;off++){
+    let d=0; for(let i=0;i<n;i++){ const p=b[(i+off)%n]; const dx=p.x-a[i].x, dy=p.y-a[i].y; d+=dx*dx+dy*dy; if(d>bestD) break; }
+    if(d<bestD){bestD=d; best=[]; for(let i=0;i<n;i++) best.push(b[(i+off)%n]); }
+  }
+  // also try reversed order
+  const rb=b.slice().reverse();
+  for(let off=0;off<n;off++){
+    let d=0; for(let i=0;i<n;i++){ const p=rb[(i+off)%n]; const dx=p.x-a[i].x, dy=p.y-a[i].y; d+=dx*dx+dy*dy; if(d>bestD) break; }
+    if(d<bestD){bestD=d; best=[]; for(let i=0;i<n;i++) best.push(rb[(i+off)%n]); }
+  }
+  return best;
 }
 function lerpPts(a,b,t){ const n=Math.min(a.length,b.length); const out=[]; for(let i=0;i<n;i++){ out.push({x:a[i].x+(b[i].x-a[i].x)*t, y:a[i].y+(b[i].y-a[i].y)*t}); } return out; }
 function captureShapeFromCurrentSelectionOrLayer(){
@@ -429,12 +576,13 @@ function bindShapeTweenUI(){
     if(!shapeA){ flash('Set Shape A first (use Lasso or draw a shape).'); return; }
     if(shapeA.layer!==cur.l){ flash('Shape tween: switch to the same layer used for Shape A (layer '+(shapeA.layer+1)+').'); cur.l=shapeA.layer; sync(); return; }
     const b= captureShapeFromCurrentSelectionOrLayer(); if(!b||!b.pts){ flash('Could not read Shape B.'); return; }
+    const bPts = alignShapePts(shapeA.pts, b.pts);
     const n=Math.max(1,Math.min(60, +($('stFrames')?.value||8)));
     const start=cur.f; const L=cur.l;
     const s=SC[si];
     const before=window.__captureTimeline ? window.__captureTimeline() : null;
     const out=[];
-    for(let i=1;i<=n;i++){ const t=i/(n+1); const pts=lerpPts(shapeA.pts,b.pts,t); const fr=clone(frames[start]); fr.h=1; // clear target layer then draw morphed shape
+    for(let i=1;i<=n;i++){ const t=i/(n+1); const pts=lerpPts(shapeA.pts,bPts,t); const fr=clone(frames[start]); fr.h=1; // clear target layer then draw morphed shape
       const c=fr.c[L]; const x=c.getContext('2d'); x.clearRect(0,0,W,H); x.save(); x.strokeStyle=color; x.fillStyle=color; x.lineWidth=size; x.lineJoin='round'; x.lineCap='round';
       // simple morph stroke/fill
       drawShapePoints(x,pts,true); x.globalAlpha=0.15; x.fill(); x.globalAlpha=1; x.stroke(); x.restore();

@@ -1,7 +1,7 @@
 /* Nested cycles, parent sockets, masking, shatter and compositing upgrades. */
-function symLMData(list){return (list||[]).map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():'',strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLM?window.__upgradeLM(m):{})}))}
-async function symLMLoad(list){return Promise.all((list||[]).map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLMData?window.__upgradeLMData(m):{})})))}
-function symsData(){return UP.syms.map(s=>{const {frames:f,srcFrames,sf,_canvas,srcLM,...rest}=s;return {...rest,frames:f.map(c=>c.toDataURL?c.toDataURL():c),srcFrames:(srcFrames||[]).map(fr=>({h:fr.h,c:(fr.c||[]).map(c=>c.toDataURL()),t:(fr.c||[]).map(c=>c._t||null),rig:fr.rig||{},v:fr.v||{}})),srcLM:srcLM?symLMData(srcLM):undefined}})}
+function symLMData(list){return (list||[]).map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():'',strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLM?window.__upgradeLM(m):{})}))}
+async function symLMLoad(list){return Promise.all((list||[]).map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLMData?window.__upgradeLMData(m):{})})))}
+function symsData(){return UP.syms.map(s=>{const {frames:f,srcFrames,sf,_canvas,srcLM,...rest}=symNorm({...s});return {...rest,frames:(f||[]).map(c=>c.toDataURL?c.toDataURL():c),srcFrames:(srcFrames||[]).map(fr=>({h:fr.h,c:(fr.c||[]).map(c=>c.toDataURL()),t:(fr.c||[]).map(c=>c._t||null),rig:fr.rig||{},v:fr.v||{}})),srcLM:srcLM?symLMData(srcLM):undefined}})}
 function symNorm(s){
   if(!s||typeof s!=='object') return s;
   if(!s.id) s.id='sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
@@ -9,6 +9,7 @@ function symNorm(s){
   if(!s.n && s.name) s.n=s.name;
   if(!s.type) s.type = s.nested ? 'movieclip' : 'graphic';
   if(s.nested && s.type==='graphic') s.type='movieclip';
+  if(s.ver==null) s.ver=1;
   return s;
 }
 async function symsLoad(list){
@@ -51,6 +52,7 @@ function symApply(){
     m.symX=symFieldNum('symX',W/2); m.symY=symFieldNum('symY',H/2); m.symZ=Math.max(.05,symFieldNum('symZ',100)/100); m.symA=symFieldNum('symAng',0);
     m.symRate=Math.max(.05,symFieldNum('symRate',1)); m.symOff=symFieldNum('symOff',0); m.symOp=Math.max(0,Math.min(1,symFieldNum('symOpacity',100)/100));
     const sl=$('symLoop'); if(sl) m.symLoop=sl.value||'loop';
+    const sb=$('symBlend'); if(sb) m.blend=sb.value||m.blend||'source-over';
     save(); render(); flash('Symbol instance updated'); return;
   }
   const s=symCurrent();if(!s)return flash('Add a cycle first');
@@ -165,9 +167,11 @@ function syncUI(){
   if(curSymLayer){
     set('symX',Math.round(curSymLayer.symX==null?W/2:curSymLayer.symX));set('symY',Math.round(curSymLayer.symY==null?H/2:curSymLayer.symY));set('symZ',Math.round((curSymLayer.symZ==null?1:curSymLayer.symZ)*100));set('symAng',Math.round(curSymLayer.symA||0));set('symRate',curSymLayer.symRate==null?1:curSymLayer.symRate);set('symOff',curSymLayer.symOff==null?0:curSymLayer.symOff);set('symOpacity',Math.round((curSymLayer.symOp==null?1:curSymLayer.symOp)*100));
     set('symLoop', curSymLayer.symLoop||'loop');
+    set('symBlend', curSymLayer.blend||'source-over');
   } else if(s){
     set('symX',Math.round(s.x==null?W/2:s.x));set('symY',Math.round(s.y==null?H/2:s.y));set('symZ',Math.round((s.z==null?1:s.z)*100));set('symAng',Math.round(s.a||0));set('symRate',s.rate==null?1:s.rate);set('symOff',s.off==null?0:s.off);set('symOpacity',Math.round((s.op==null?1:s.op)*100));
     set('symLoop', s.loop===false?'once':(s.loopMode||'loop'));
+    set('symBlend','source-over');
   }
   if(s){ const sn=$('symName'); if(sn && document.activeElement!==sn) sn.value=s.n||''; }
   const siEl=$('symInfo'); if(siEl){
@@ -189,7 +193,7 @@ $('parBind').onclick=()=>{
   const sock=$('sockSel').value||'hip';const m=LM[cur.l];m.parent=p;m.socket=sock;m.anchor=socketPos(p,cur.f,sock);syncUI();sync();flash('Parent socket bound: '+LM[p].n+' '+sock);
 };
 $('parClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.parent;delete m.socket;delete m.anchor;sync();flash('Parent cleared')};
-$('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer');m.mask=+v;sync();render();flash('Live mask bound')};
+$('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer');m.mask=+v; const src=LM[m.mask]; if(src && src!==m) src.maskRole=true; sync();buildLY();render();save();flash('Live mask bound')};
 $('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.mask;render();flash('Live mask cleared')};
 $('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
 $('grpClear') && ($('grpClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
@@ -244,8 +248,8 @@ function shatterUI(){
   frames.splice(cur.f+1,0,...arr);hist=[];go(cur.f+1);flash('UI shatter with border bounce added (8 frames)');
 }
 $('shatter').onclick=shatterUI;
-window.__upgradeSceneData=()=>({syms:symsData()});
-window.__upgradeSceneLoad=async d=>symsLoad(d.syms);
+window.__upgradeSceneData=()=>{const syms=symsData(); return {syms, symbols:syms}};
+window.__upgradeSceneLoad=async d=>symsLoad(d && (d.symbols||d.syms));
 window.__upgradeSceneReset=()=>{UP.syms=[];syncUI()};
 $('symRename') && ($('symRename').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent(); if(!s) return flash('No symbol selected'); const n=$('symName'); const v=(n&&n.value||'').trim(); if(!v) return flash('Enter a symbol name'); s.n=v; syncUI(); save(); flash('Symbol renamed: '+v);});
 $('symPlace') && ($('symPlace').onclick=()=>{
@@ -253,7 +257,7 @@ $('symPlace') && ($('symPlace').onclick=()=>{
   if(!s.id) s.id='sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
   s.overlay = false; // instance layer will render it
   if(window.__timelineLayerRemap) window.__timelineLayerRemap(cur.l+1,1);
-  LM.splice(cur.l+1,0,{n:(s.n||'Symbol')+' instance',v:1,o:1,type:'symbol',symId:s.id,symX:s.x==null?W/2:s.x,symY:s.y==null?H/2:s.y,symZ:s.z==null?1:s.z,symA:s.a||0,symRate:s.rate==null?1:s.rate,symOff:s.off==null?0:s.off,symOp:s.op==null?1:s.op,symLoop:'loop',blend:'source-over',blur:0,chroma:0});
+  LM.splice(cur.l+1,0,{n:(s.n||'Symbol')+' instance',v:1,o:1,type:'symbol',symId:s.id,symX:s.x==null?W/2:s.x,symY:s.y==null?H/2:s.y,symZ:s.z==null?1:s.z,symA:s.a||0,symRate:s.rate==null?1:s.rate,symOff:s.off==null?0:s.off,symOp:s.op==null?1:s.op,symLoop:'loop',blend:'source-over',blur:0,chroma:0,depth:1});
   frames.forEach(f=>{f.c.splice(cur.l+1,0,mk()); if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});
   cur.l++; hist=[]; sync(); flash('Symbol instance placed');
 });

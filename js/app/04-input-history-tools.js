@@ -202,11 +202,48 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
   if(tool=='fill'){pushH();fill(p.x|0,p.y|0);return}
   if(tool=='lasso'){drw={lasso:1,pts:[p]};return}
   if(tool=='text'){
-    pushH(); const x=lc(); const txt=($('txtIn')?.value||'Text').slice(0,120); const fs=Math.max(8,Math.min(300,+($('txtSize')?.value||48))); const ff=$('txtFont')?.value||'Impact, Arial Black, sans-serif';
+    const fr=frames[cur.f]; if(!fr.txt) fr.txt=[];
+    const fs=Math.max(8,Math.min(300,+($('txtSize')?.value||48)));
+    const ff=$('txtFont')?.value||"Impact, Arial Black, sans-serif";
+    // hit test existing text objects (topmost first)
+    let hit=null;
+    for(let i=fr.txt.length-1;i>=0;i--){
+      const t=fr.txt[i]; if(!t||t.hidden) continue;
+      const lines=String(t.text||'').split(/\n/);
+      const lh=(+t.lineHeight||1.2)*(+t.size||48);
+      const w=Math.max(20,(String(t.text||'').length*(+t.size||48)*0.55));
+      const h=Math.max(lh, lines.length*lh);
+      if(p.x>=(+t.x||0)-4 && p.x<=(+t.x||0)+w+4 && p.y>=(+t.y||0)-4 && p.y<=(+t.y||0)+h+4){ hit=t; break; }
+    }
+    if(hit){
+      if(window.__selTextId===hit.id){
+        drw={text:1,obj:hit,ox:+hit.x||0,oy:+hit.y||0,s:p};
+        return;
+      }
+      window.__selTextId=hit.id;
+      const ti=$('txtIn'); if(ti) ti.value=hit.text||'';
+      const tf=$('txtFont'); if(tf) tf.value=hit.font||ff;
+      const ts=$('txtSize'); if(ts) ts.value=String(hit.size||fs);
+      const to=$('txtOutline'); if(to) to.checked=!!hit.outline;
+      const ta=$('txtAlign'); if(ta) ta.value=hit.align||'left';
+      const tl=$('txtLH'); if(tl) tl.value=String(hit.lineHeight||1.2);
+      const top=$('txtOp'); if(top) top.value=String(Math.round((hit.opacity==null?1:hit.opacity)*100));
+      const tfill=$('txtFill'); if(tfill) tfill.value=hit.color||'#16202b';
+      const tstroke=$('txtStroke'); if(tstroke) tstroke.value=hit.stroke||'#000000';
+      render(); flash('Text object selected (drag to move, or edit fields then Apply text)');
+      drw=null; return;
+    }
+    const txt=($('txtIn')?.value||'Text').slice(0,200);
     const outline = !!($('txtOutline') && $('txtOutline').checked);
-    x.save(); x.fillStyle=color; x.strokeStyle=outline ? '#000' : '#00000055'; x.lineWidth=Math.max(1,fs*(outline?0.08:0.06)); x.font=`${fs}px ${ff}`; x.textBaseline='top'; x.lineJoin='round';
-    if(outline) x.strokeText(txt,p.x,p.y);
-    x.fillText(txt,p.x,p.y); x.restore(); render(); drw=null; thumb(cur.f); save(); return;
+    const align = ($('txtAlign')&&$('txtAlign').value)||'left';
+    const lineHeight = Math.max(0.6,Math.min(3,+($('txtLH')?.value||1.2)||1.2));
+    const opacity = Math.max(0,Math.min(1,(+($('txtOp')?.value ?? 100)||0)/100));
+    const fill = ($('txtFill')&&$('txtFill').value) || color || '#16202b';
+    const stroke = ($('txtStroke')&&$('txtStroke').value) || '#000000';
+    const obj={id:'txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),x:Math.round(p.x),y:Math.round(p.y),text:txt,font:ff,size:fs,color:fill,stroke,outline,align,lineHeight,opacity,layer:cur.l};
+    fr.txt.push(obj); window.__selTextId=obj.id;
+    render(); thumb(cur.f); save(); drw=null; flash('Text object added (editable)');
+    return;
   }
   if((tool=='move'||tool=='rot'||tool=='scl')&&!LM[cur.l].s){
     const q=frames[cur.f].c[cur.l];
@@ -223,7 +260,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
   pushH();const x=lc();
   if(tool=='stamp'){if(PSEL<0||!PROPS[PSEL]){hist.pop();flash('Import a picture and pick it first');return}drw={stamp:1,snap:snapCtx(x)};stampAt(x,p);sync1();return}
   if(tool=='move'||tool=='rot'||tool=='scl'){const cp=mk();cp.getContext('2d').drawImage(lay(),0,0);drw={mv:1,k:tool,s:p,cp};return}
-  drw={s:p,l:p,m:p,snap:['line','rect','ell'].includes(tool)?snapCtx(x):null,sp:p};
+  drw={s:p,l:p,m:p,snap:['line','rect','ell'].includes(tool)?snapCtx(x):null,sp:p,dist:0};
   if(tool=='brush'||tool=='eraser'){
     if(tool==='eraser' && eraseMode==='fills'){
       // Fill-erase: remove connected painted region under pointer (best-effort for raster art)
@@ -236,6 +273,49 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
     setup(x);x.beginPath();x.arc(p.x,p.y,size*(.35+p.p*.65)/2,0,7);x.fillStyle=color;x.fill();x.globalCompositeOperation='source-over';x.globalAlpha=1;sync1()
   }}
 function setup(x){x.lineCap=x.lineJoin='round';x.strokeStyle=x.fillStyle=color;x.globalCompositeOperation=tool=='eraser'?'destination-out':'source-over'; if(tool==='eraser' && eraseMode==='fills'){x.globalAlpha=0.75;} else if(tool==='eraser' && eraseMode==='lines'){x.globalAlpha=0.45;} else {x.globalAlpha=1;} }
+function brushDyn(drw,q){
+  const pm = (typeof $('brushPressure')!=='undefined' && $('brushPressure') && $('brushPressure').value) || 'size';
+  const taper = (typeof $('brushTaper')!=='undefined' && $('brushTaper') && $('brushTaper').value) || 'off';
+  const pr = (pm==='off') ? 0.6 : ((q&&q.p!=null)?q.p:0.6);
+  let wMul = (pm==='size'||pm==='both') ? (0.35 + pr*0.65) : 1;
+  let aMul = (pm==='opacity'||pm==='both') ? (0.25 + pr*0.75) : 1;
+  if(taper==='in'){
+    const d = Math.min(1, ((drw&&drw.dist)||0) / Math.max(8, size*2.2));
+    wMul *= (0.25 + 0.75*d);
+    aMul *= (0.35 + 0.65*d);
+  }
+  return {w:Math.max(0.5, size*wMul), a:Math.max(0.05, Math.min(1,aMul))};
+}
+const BRUSH_PRESETS={
+  ink:{sz:6,sm:35,pressure:'size',taper:'off'},
+  pencil:{sz:3,sm:15,pressure:'both',taper:'in'},
+  marker:{sz:18,sm:20,pressure:'opacity',taper:'off'},
+  soft:{sz:24,sm:55,pressure:'off',taper:'in'}
+};
+$('brushPreset') && ($('brushPreset').onchange=e=>{
+  const p=BRUSH_PRESETS[e.target.value]; if(!p) return;
+  size=p.sz; smooth=p.sm/100;
+  const sz=$('sz'); if(sz){sz.value=String(p.sz);} const szv=$('szv'); if(szv){szv.textContent=String(p.sz);}
+  const sm=$('sm'); if(sm){sm.value=String(p.sm);}
+  const bp=$('brushPressure'); if(bp) bp.value=p.pressure;
+  const bt=$('brushTaper'); if(bt) bt.value=p.taper;
+  if(typeof flash==='function') flash('Brush preset: '+e.target.value);
+});
+
+(function(){
+  function saveBrush(){
+    try{ localStorage.setItem('fb.brush', JSON.stringify({pressure:$('brushPressure')?.value||'size', taper:$('brushTaper')?.value||'off', preset:$('brushPreset')?.value||''})); }catch(_){}
+  }
+  try{
+    const p=JSON.parse(localStorage.getItem('fb.brush')||'null');
+    if(p&&typeof p==='object'){
+      if(p.pressure && $('brushPressure')) $('brushPressure').value=p.pressure;
+      if(p.taper && $('brushTaper')) $('brushTaper').value=p.taper;
+      if(p.preset && $('brushPreset')) $('brushPreset').value=p.preset;
+    }
+  }catch(_){}
+  ['brushPressure','brushTaper','brushPreset'].forEach(id=>{ const el=$(id); if(el) el.addEventListener('change', saveBrush); });
+})();
 cv.onpointermove=e=>{if(pan){PX=pan.px+e.clientX-pan.x;PY=pan.py+e.clientY-pan.y;applyV();return}if(drw&&window.__procBlock&&window.__procBlock()){drw=null;return}const r=pt(e);if(window.__gapSmearMove&&window.__gapSmearMove(r))return;if(window.__upgradeVecMove&&window.__upgradeVecMove(r))return;if(tool=='curve' && curvePts){ drawCurvePreview(r); return; }if(!drw)return;const x=(!isRig(cur.l)?lc():null);
 if(drw.camBox){
   const k=CAM && CAM[drw.idx];
@@ -260,6 +340,7 @@ if(drw.camBox){
   sync1(); return;
 }
 if(drw.cam){const k=CAM && CAM[drw.idx]; if(k){ k.x=Math.max(0,Math.min(W, r.x)); k.y=Math.max(0,Math.min(H, r.y)); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); } sync1(); return}
+if(drw.text){drw.obj.x=Math.round(drw.ox+(r.x-drw.s.x)); drw.obj.y=Math.round(drw.oy+(r.y-drw.s.y)); sync1(); return}
 if(drw.beam){drw.e=r;sync1();return}
 if(drw.rig){const pose=rigCopy(drw.pose); moveRigJoint(pose, drw.name, r); if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.rigmv){const pose=rigCopy(drw.pose); const dx=r.x-drw.s.x,dy=r.y-drw.s.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy;} if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
@@ -284,9 +365,10 @@ if(ropeR>0 && Math.abs(q.x-drw.l.x)<0.01 && Math.abs(q.y-drw.l.y)<0.01){
   render(1); drawLazyGuide(r,q,ropeR); return;
 }
 if(tool==='eraser' && drw.erasePath) drw.erasePath.push(q);
-const mid={x:(drw.l.x+q.x)/2,y:(drw.l.y+q.y)/2};setup(x);x.lineWidth=size*(.35+q.p*.65);x.beginPath();x.moveTo(drw.m.x,drw.m.y);x.quadraticCurveTo(drw.l.x,drw.l.y,mid.x,mid.y);x.stroke();x.globalCompositeOperation='source-over';x.globalAlpha=1;drw.l=q;drw.m=mid;
+drw.dist=(drw.dist||0)+Math.hypot(q.x-drw.l.x,q.y-drw.l.y);
+const mid={x:(drw.l.x+q.x)/2,y:(drw.l.y+q.y)/2};setup(x);const _bd=brushDyn(drw,q);x.lineWidth=_bd.w; if(tool!=='eraser'){x.globalAlpha=_bd.a;} x.beginPath();x.moveTo(drw.m.x,drw.m.y);x.quadraticCurveTo(drw.l.x,drw.l.y,mid.x,mid.y);x.stroke();x.globalCompositeOperation='source-over';x.globalAlpha=1;drw.l=q;drw.m=mid;
 if(ropeR>0){ render(1); drawLazyGuide(r,q,ropeR); } else { sync1(); }}
-cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(window.__gapSmearUp&&window.__gapSmearUp())return;if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(window.__procBlock&&window.__procBlock()){drw=null;return}if(drw.camBox){const tlBefore=drw.tlBefore; drw=null; if(typeof SC!=='undefined'&&SC&&SC[si]){ SC[si].cam=CAM; SC[si].cameraTimeline=CAM; } if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Adjust camera box'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}
+cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(window.__gapSmearUp&&window.__gapSmearUp())return;if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(window.__procBlock&&window.__procBlock()){drw=null;return}if(drw.text){drw=null;save();thumb(cur.f);render();return}if(drw.camBox){const tlBefore=drw.tlBefore; drw=null; if(typeof SC!=='undefined'&&SC&&SC[si]){ SC[si].cam=CAM; SC[si].cameraTimeline=CAM; } if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Adjust camera box'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}
 if(drw.cam){const tlBefore=drw.tlBefore; drw=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Move camera key'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}if(drw.rig||drw.rigmv||drw.rigxf){drw=null;buildTL();render();save();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else render();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};if(!drw.autoKey)hist.pop();drw=null;render();return}
 if(drw.xf&&drw.autoKey&&drw.changed){const after=window.__captureTimeline();if(window.__commitTimelineScene)window.__commitTimelineScene();window.__pushTimelineHistory(drw.tlBefore,after,'Transform '+drw.k);drw.changed=false}
 if(tool==='eraser' && drw.eraseMode==='lines' && drw.eraseSnap && drw.erasePath && drw.erasePath.length>1){
@@ -427,4 +509,19 @@ for(let i=0;i<E.length;i++)if(E[i]&&(M[i]||p[i*4+3]<255)){p[i*4]=cc[0];p[i*4+1]=
 x.putImageData(im,0,0);sync();}
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 function flash(t){$('info').textContent=t}
+
+(function(){
+  function showBrushCursor(){ const bc=document.getElementById('brushCursor'); if(!bc||typeof cv==='undefined') return false; const ok=!window.busy && !window.playing && (typeof tool!=='undefined' && (tool==='brush'||tool==='eraser'||tool==='spray'||tool==='line'||tool==='rect'||tool==='circle'||tool==='curve')); if(!ok){ bc.style.display='none'; return false; } return true; }
+  function moveBrushCursor(e){
+    const bc=document.getElementById('brushCursor'); if(!bc||typeof cv==='undefined') return;
+    if(!showBrushCursor()) return;
+    const r=cv.getBoundingClientRect(); const d=Math.max(2,(+(typeof size!=='undefined'?size:6)||1)*(r.width/Math.max(1,(typeof W!=='undefined'?W:1)))); bc.style.width=d+'px'; bc.style.height=d+'px'; bc.style.left=(e.clientX-r.left)+'px'; bc.style.top=(e.clientY-r.top)+'px'; bc.style.display='block';
+  }
+  if(typeof cv!=='undefined' && cv){
+    cv.addEventListener('pointermove', moveBrushCursor);
+    cv.addEventListener('pointerenter', moveBrushCursor);
+    cv.addEventListener('pointerleave', ()=>{ const bc=document.getElementById('brushCursor'); if(bc) bc.style.display='none'; });
+  }
+  window.__updateBrushCursor = function(){ const bc=document.getElementById('brushCursor'); if(!bc) return; if(!showBrushCursor()) return; const r=cv.getBoundingClientRect(); const d=Math.max(2,(+(typeof size!=='undefined'?size:6)||1)*(r.width/Math.max(1,(typeof W!=='undefined'?W:1)))); bc.style.width=d+'px'; bc.style.height=d+'px'; };
+})();
 

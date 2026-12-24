@@ -109,6 +109,10 @@ function pathDown(p){
     if(s===PATH.sel&&PATH.node>=0&&nodes[PATH.node]){
       const n=nodes[PATH.node],hi=handleIn(n,nodes[PATH.node-1]),ho=handleOut(n,nodes[PATH.node+1]);
       const hin={x:n[0]+hi.x,y:n[1]+hi.y},hout={x:n[0]+ho.x,y:n[1]+ho.y};
+      const wm=(Array.isArray(list[s].widths)&&list[s].widths[PATH.node]!=null)?(+list[s].widths[PATH.node]||1):1;
+      const ringR=Math.max(8, 6 + (list[s].w||6)*0.25*wm);
+      const wh={x:n[0]+ringR,y:n[1]};
+      if(Math.hypot(wh.x-p.x,wh.y-p.y)<10){vecPush();PATH.drag={kind:'width',s,i:PATH.node,baseR:Math.max(8, 6 + (list[s].w||6)*0.25),cx:n[0]};return true}
       if(Math.hypot(hin.x-p.x,hin.y-p.y)<10){vecPush();PATH.drag={kind:'in',s,i:PATH.node};return true}
       if(Math.hypot(hout.x-p.x,hout.y-p.y)<10){vecPush();PATH.drag={kind:'out',s,i:PATH.node};return true}
     }
@@ -191,6 +195,16 @@ function pathMove(r){
     render(); return true;
   }
   const n=s.p&&s.p[PATH.drag.i];if(!n)return true;
+  if(PATH.drag.kind==='width'){
+    const baseR = PATH.drag.baseR || 8;
+    const dx = Math.max(0, r.x - (PATH.drag.cx ?? n[0]));
+    const wm = Math.max(0.05, Math.min(3, dx / baseR));
+    if(!Array.isArray(s.widths) || s.widths.length !== s.p.length) s.widths = s.p.map(()=>1);
+    s.widths[PATH.drag.i] = Math.round(wm*100)/100;
+    const sel=document.getElementById('vsWidthNode'); const mul=document.getElementById('vsWidthMul'); const val=document.getElementById('vsWidthVal');
+    if(sel) sel.value=String(PATH.drag.i); if(mul) mul.value=String(s.widths[PATH.drag.i]); if(val) val.textContent=String(s.widths[PATH.drag.i].toFixed(2))+'x';
+    render();return true;
+  }
   if(PATH.drag.kind==='node'){n[0]=r.x;n[1]=r.y}
   else if(PATH.drag.kind==='in'){n[3]=r.x-n[0];n[4]=r.y-n[1]}
   else {n[5]=r.x-n[0];n[6]=r.y-n[1]}
@@ -233,12 +247,21 @@ function pathOverlay(c,fi){
     c.restore();
   }
   pts.forEach((n,i)=>{
-    c.beginPath();c.arc(n[0],n[1],i===PATH.node?7:5,0,7);c.fill();c.stroke();
+    const wm=(Array.isArray(s.widths)&&s.widths[i]!=null)?(+s.widths[i]||1):1;
+    const r=i===PATH.node?7:5;
+    c.beginPath();c.arc(n[0],n[1],r,0,7);c.fill();c.stroke();
+    // width indicator ring (shows per-node width multiplier)
+    if(Array.isArray(s.widths) || i===PATH.node){
+      c.save(); c.strokeStyle='rgba(255,255,255,0.35)'; c.lineWidth=1; c.beginPath(); c.arc(n[0],n[1],Math.max(8, 6 + (s.w||6)*0.25*wm),0,Math.PI*2); c.stroke(); c.restore();
+    }
     if(i===PATH.node){
       const hi=handleIn(n,s.p[i-1]),ho=handleOut(n,s.p[i+1]);
       [['#ffd166',n[0]+hi.x,n[1]+hi.y],['#ff8fb1',n[0]+ho.x,n[1]+ho.y]].forEach(([col,x,y])=>{
         c.strokeStyle=col;c.beginPath();c.moveTo(n[0],n[1]);c.lineTo(x,y);c.stroke();c.fillStyle=col;c.beginPath();c.arc(x,y,4,0,7);c.fill();c.fillStyle='#fff';
       });
+      const ringR=Math.max(8, 6 + (s.w||6)*0.25*wm);
+      c.save(); c.fillStyle='#8ee7ff'; c.strokeStyle='#16303a'; c.lineWidth=1; c.beginPath(); c.arc(n[0]+ringR,n[1],4,0,Math.PI*2); c.fill(); c.stroke(); c.restore();
+      c.save(); c.fillStyle='#fff'; c.font='10px sans-serif'; c.fillText('w'+wm.toFixed(2), n[0]+10, n[1]-10); c.restore();
     }
   });c.restore();
 }

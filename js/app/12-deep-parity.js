@@ -220,8 +220,19 @@ function cloneLMState(list){return list.map(m=>{
   if(m.nest)o.nest={...JSON.parse(JSON.stringify(m.nest,(k,v)=>(k==='frames'||k==='srcFrames'||k==='srcLM'||k==='sc'||k==='rig')?undefined:v)),frames:(m.nest.frames||[]).map(c=>{const n=mk();if(c)n.getContext('2d').drawImage(c,0,0);return n}),srcFrames:(m.nest.srcFrames||[]).map(fr=>clone(fr)),srcLM:m.nest.srcLM?cloneLMState(m.nest.srcLM):undefined};
   return o;
 })}
+function nestStatus(msg){
+  const el=document.getElementById('nestStatus');
+  if(el) el.textContent=msg;
+}
+function nestTargetSymbol(){
+  if(LM && LM[cur.l] && LM[cur.l].type==='symbol' && LM[cur.l].symId && typeof symFind==='function'){
+    const byLayer=symFind(LM[cur.l].symId);
+    if(byLayer){ UP.syms.forEach(q=>q.sel=(q===byLayer)); return byLayer; }
+  }
+  return symbolEditSelected();
+}
 function openNested(){
-  if(window.__procBlock&&window.__procBlock())return; const s=symbolEditSelected();if(!s)return flash('Select a symbol to edit');
+  if(window.__procBlock&&window.__procBlock())return; const s=nestTargetSymbol();if(!s)return flash('Select a symbol to edit');
   if(NEST_BACK)return flash('Save symbol edit first');
   if(pre())return;
   if(!s.srcFrames||!s.srcFrames.length){
@@ -233,6 +244,7 @@ function openNested(){
   frames=(s.srcFrames&&s.srcFrames.length)?s.srcFrames.map(clone):[newFrame()];
   cur={f:0,l:Math.min(cur.l,Math.max(0,LM.length-1))};CAM=[];CAPS=[];FLASHES=[];TK={};REF=null;MS=[null,null,null,null];hist=[];redo=[];
   $('bgc').value=bg;DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
+  nestStatus('Editing symbol: '+(s.n||'Symbol')+' (scene paused). Save symbol to apply, or Exit symbol edit to cancel.');
   sync();flash('Editing symbol: '+(s.n||'Symbol')+' (Save symbol when done)');
 }
 async function saveNested(){
@@ -247,10 +259,22 @@ async function saveNested(){
   const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
   LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
   $('bgc').value=bg;hist=[];redo=[];
+  nestStatus('Symbol edit: not editing.');
   commit();if(typeof syncUI==='function')syncUI();sync();render();flash('Symbol saved: '+(s.n||'Symbol')+' (instances updated)');
+}
+function exitNested(){
+  if(window.__procBlock&&window.__procBlock())return;
+  if(!NEST_BACK) return flash('No symbol edit open');
+  if(busy)return; if(playing)stop();
+  const b=NEST_BACK; NEST_BACK=null; DEEP.nestEdit=null;
+  LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
+  $('bgc').value=bg;hist=[];redo=[];
+  nestStatus('Symbol edit: not editing.');
+  if(typeof syncUI==='function')syncUI();sync();render();flash('Symbol edit cancelled');
 }
 $('nestOpen').onclick=openNested;
 $('nestSave').onclick=saveNested;
+$('nestExit') && ($('nestExit').onclick=exitNested);
 $('sockAnyBtn').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(!isRig(cur.l))return flash('Select a Rig layer');const sock=$('sockAny').value||'rHa';attachProp(sock)};
 $('autoPick').onclick=autoPickup;
 $('lightOn').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!DEEP.light.on;return}DEEP.light.on=e.target.checked;save();render()};
@@ -261,7 +285,7 @@ $('liveShatter').onclick=liveShatter;
 $('liveClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;DEEP.live=[];sync();render();flash('Live shatter cleared')};
 
 window.__upgradeDeepSceneData=deepSceneData;
-window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.nestEdit=null;NEST_BACK=null};
+window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.nestEdit=null;NEST_BACK=null; if(typeof nestStatus==='function') nestStatus('Symbol edit: not editing.');};
 window.__upgradeDeepLoad=deepLoad;
 window.__upgradeDeepReset=deepReset;
 window.__upgradeDeepSync=deepSync;
