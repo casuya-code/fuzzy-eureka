@@ -900,6 +900,7 @@
   }
 
   function applyFillToSelected() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
@@ -925,6 +926,7 @@
     return true;
   }
   function clearFillSelected() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
@@ -937,6 +939,7 @@
     return true;
   }
   function shapeTweenRange(){
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof pre === 'function' && pre()) return false;
     if (typeof LO !== 'function' || typeof HI !== 'function') { flashMsg('Range controls unavailable'); return false; }
     const a=LO(), b=HI();
@@ -1012,6 +1015,7 @@
     return true;
   }
   function applyStrokeToSelected() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
@@ -1068,6 +1072,7 @@
     if (clrBtn) clrBtn.disabled = !(ctx && ctx.s0 && hints.length);
   }
   function addShapeHint() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ctx = shapeHintCtx();
     if (!ctx || !ctx.s0 || !ctx.s1) { flashMsg('Set From/To frames with shapes on the active layer'); return false; }
@@ -1089,6 +1094,7 @@
     return true;
   }
   function clearShapeHints() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ctx = shapeHintCtx();
     if (!ctx || !ctx.s0) { flashMsg('No start shape selected'); return false; }
@@ -1149,6 +1155,7 @@
   }
   function applyNodeWidthLive(v) {
     if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
+    if (window.__procBlock && window.__procBlock()) return false;
     const sel = $('vsWidthNode');
     const node = sel ? Math.max(0, Math.floor(+sel.value || 0)) : 0;
     const ss = selectedVectorShapeList();
@@ -1171,6 +1178,7 @@
     return changed;
   }
   function applyWidthProfileToSelected() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
@@ -1192,6 +1200,7 @@
     return true;
   }
   function resetSelectedWidths() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
@@ -1286,6 +1295,7 @@
     if (info) info.textContent = stops.length + ' stop' + (stops.length === 1 ? '' : 's') + ' · ' + fill.type + ' · ' + gs.length + ' shape' + (gs.length > 1 ? 's' : '');
   }
   function applyStopsFromRowsLive() {
+    if (window.__procBlock && window.__procBlock()) { syncVecStopsUI(); return false; }
     const rows = readStopsFromRows();
     const gs = selectedGradientShapes();
     if (!rows.length || !gs.length) return false;
@@ -1296,6 +1306,7 @@
     return true;
   }
   function commitStopsFromRows() {
+    if (window.__procBlock && window.__procBlock()) { _vecStopDrag = false; syncVecStopsUI(); return; }
     _vecStopDrag = false;
     const rows = readStopsFromRows();
     const gs = selectedGradientShapes();
@@ -1310,6 +1321,7 @@
     if (typeof sync === 'function') sync();
   }
   function addStopToSelected() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof pre === 'function' && pre()) return false;
     const gs = selectedGradientShapes();
     if (!gs.length) { flashMsg('Select a gradient-filled shape first'); return false; }
@@ -1324,6 +1336,7 @@
     return true;
   }
   function resetStopsToSelected() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof pre === 'function' && pre()) return false;
     const gs = selectedGradientShapes();
     if (!gs.length) { flashMsg('Select a gradient-filled shape first'); return false; }
@@ -1340,6 +1353,7 @@
     return true;
   }
   function removeStopAt(idx) {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof pre === 'function' && pre()) return false;
     const gs = selectedGradientShapes();
     if (!gs.length) { flashMsg('Select a gradient-filled shape first'); return false; }
@@ -1733,6 +1747,7 @@
   window.__importSVGText = importSVGText;
 
   function importSVGDialog() {
+    if (window.__procBlock && window.__procBlock()) return;
     if (typeof pre === 'function' && pre()) return;
     const inp = document.createElement('input'); inp.type='file'; inp.accept='.svg,image/svg+xml';
     inp.onchange = async () => {
@@ -1812,11 +1827,13 @@
     }
     if ($('vsWidthMul')) {
       $('vsWidthMul').oninput = function () {
+        if (window.__procBlock && window.__procBlock()) { syncVecWidthUI(); return; }
         const v = Math.max(0.05, Math.min(3, +$('vsWidthMul').value || 1));
         const val = $('vsWidthVal'); if (val) val.textContent = v.toFixed(2);
         applyNodeWidthLive(v);
       };
       $('vsWidthMul').onchange = function () {
+        if (window.__procBlock && window.__procBlock()) { syncVecWidthUI(); return; }
         _vecWidthDrag = false;
         if (typeof save === 'function') save();
         if (typeof sync === 'function') sync();
@@ -1874,6 +1891,7 @@
 
   window.__shapeApplyFill = applyFillToSelected;
   function transformSelectedShape(fn, msg) {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }

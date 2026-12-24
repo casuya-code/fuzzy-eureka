@@ -295,6 +295,12 @@
 
   function saveMix(persist) {
     const s = currentScene();
+    if (window.__procBlock && window.__procBlock()) {
+      const keep = AM.normAmix(s && s.amix);
+      writeUI(keep);
+      refreshGains(keep);
+      return keep;
+    }
     const a = readUI();
     if (s) s.amix = a;
     updateInfo(a);
@@ -308,14 +314,21 @@
   window.__audioMixFromUI = saveMix;
   window.__syncAudioMixUI = function (amix) {
     const s = currentScene();
+    const proc = window._sceneIsProcedural && window._sceneIsProcedural();
     const a = AM.normAmix(amix || (s && s.amix));
-    if (s) s.amix = a;
+    if (s && !proc) s.amix = a;
     writeUI(a);
     refreshGains(a);
     return a;
   };
   window.__resetAudioMixUI = function () {
     const s = currentScene();
+    if (window.__procBlock && window.__procBlock()) {
+      const keep = AM.normAmix(s && s.amix);
+      writeUI(keep);
+      refreshGains(keep);
+      return keep;
+    }
     const zero = AM.normAmix(null);
     if (s) s.amix = zero;
     writeUI(zero);

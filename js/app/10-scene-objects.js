@@ -22,7 +22,7 @@ async function symsLoad(list){
   syncUI();
 }
 function symAdd(){
-  if(pre()||busy)return; if(window.__procBlock&&window.__procBlock())return; const arr=[], srcFrames=[];
+  if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return;const arr=[], srcFrames=[];
   for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c); srcFrames.push(clone(frames[i]));}
   if(!arr.length)return flash('No frames in range');
   const sym=symNorm({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Symbol '+(UP.syms.length+1),type:'graphic',frames:arr,srcFrames,srcLM:(typeof cloneLMState==='function'?cloneLMState(LM):undefined),x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
@@ -43,6 +43,7 @@ function symDraw(c,fi){
 function symCurrent(){const i=UP.syms.findIndex(s=>s.sel&&!s.nested); if(i>=0)return UP.syms[i]; const j=UP.syms.findIndex(s=>!s.nested); return j>=0?UP.syms[j]:UP.syms[0]}
 function symFieldNum(id,def){const el=$(id);const raw=el?+el.value:NaN;return Number.isFinite(raw)?raw:def}
 function symApply(){
+  if(window.__procBlock&&window.__procBlock())return;
   if(LM[cur.l] && LM[cur.l].type==='symbol'){
     const m=LM[cur.l];
     const selSym=symCurrent();
@@ -59,7 +60,7 @@ function symApply(){
 }
 $('symAdd').onclick=symAdd;
 $('symUpdate') && ($('symUpdate').onclick=()=>{
-  if(pre()||busy) return; if(window.__procBlock&&window.__procBlock())return; 
+  if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return;
   const s=symCurrent(); if(!s) return flash('No symbol selected');
   const arr=[], srcFrames=[];
   for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c); srcFrames.push(clone(frames[i]));}
@@ -69,16 +70,18 @@ $('symUpdate') && ($('symUpdate').onclick=()=>{
   syncUI(); render(); save(); flash('Symbol frames updated: '+arr.length+' frames');
 });
 $('symSel') && ($('symSel').onchange=()=>{
+  if(window.__procBlock&&window.__procBlock()){syncUI();return;}
   const idx=+$('symSel').value; if(!UP.syms[idx]) return;
   UP.syms.forEach((q,i)=>q.sel=(i===idx));
   // if current layer is a symbol instance, optionally retarget it? no, keep explicit
   syncUI(); save();
 });
 $('symApply').onclick=symApply;
-$('symPlay').onclick=()=>{const s=symCurrent();if(!s)return;s.paused=!s.paused;s.at=Math.floor(cur.f*(s.rate||1)+(s.off||0))%s.frames.length;syncUI();render();flash(s.paused?'Cycle paused':'Cycle playing')};
-$('symDup').onclick=()=>{const s=symCurrent();if(!s)return;const copy={...s,id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:(s.n||'Symbol')+' copy',sel:false,frames:(s.frames||[]).map(c=>{const n=mk(); n.getContext('2d').drawImage(c,0,0); return n;})};UP.syms.push(copy);UP.syms.forEach(q=>q.sel=false);UP.syms[UP.syms.length-1].sel=true;syncUI();save();flash('Symbol duplicated')};
+$('symPlay').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent();if(!s)return;s.paused=!s.paused;s.at=Math.floor(cur.f*(s.rate||1)+(s.off||0))%s.frames.length;syncUI();render();flash(s.paused?'Cycle paused':'Cycle playing')};
+$('symDup').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent();if(!s)return;const copy={...s,id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:(s.n||'Symbol')+' copy',sel:false,frames:(s.frames||[]).map(c=>{const n=mk(); n.getContext('2d').drawImage(c,0,0); return n;})};UP.syms.push(copy);UP.syms.forEach(q=>q.sel=false);UP.syms[UP.syms.length-1].sel=true;syncUI();save();flash('Symbol duplicated')};
 $('symDel').onclick=()=>{
   if(window.__nestEditing && window.__nestEditing()) return flash('Save or close symbol edit before deleting');
+  if(window.__procBlock&&window.__procBlock()) return;
   const i=UP.syms.findIndex(s=>s.sel);
   if(i<0)return flash('No symbol selected');
   const s=UP.syms[i];
@@ -181,15 +184,16 @@ function syncUI(){
   }
 }
 $('parBind').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
   if(!LM[cur.l])return;const p=+$('parL').value||0;if(p===cur.l)return flash('Pick another parent layer');
   const sock=$('sockSel').value||'hip';const m=LM[cur.l];m.parent=p;m.socket=sock;m.anchor=socketPos(p,cur.f,sock);syncUI();sync();flash('Parent socket bound: '+LM[p].n+' '+sock);
 };
-$('parClear').onclick=()=>{const m=LM[cur.l];if(!m)return;delete m.parent;delete m.socket;delete m.anchor;sync();flash('Parent cleared')};
+$('parClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.parent;delete m.socket;delete m.anchor;sync();flash('Parent cleared')};
 $('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer');m.mask=+v;sync();render();flash('Live mask bound')};
-$('maskClear').onclick=()=>{const m=LM[cur.l];if(!m)return;delete m.mask;render();flash('Live mask cleared')};
-$('grpSet') && ($('grpSet').onclick=()=>{const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
-$('grpClear') && ($('grpClear').onclick=()=>{const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
-function layerFX(id,key,scale=1){const el=$(id);if(el)el.oninput=()=>{const m=LM[cur.l];if(!m)return;m[key]=+el.value*scale;render();markAllThumbs();save()}}
+$('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.mask;render();flash('Live mask cleared')};
+$('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
+$('grpClear') && ($('grpClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
+function layerFX(id,key,scale=1){const el=$(id);if(el)el.oninput=()=>{if(window.__procBlock&&window.__procBlock()){const m=LM[cur.l];if(m)el.value=String((m[key]||0)/scale);return;}const m=LM[cur.l];if(!m)return;el.value=String(el.value);m[key]=+el.value*scale;render();markAllThumbs();save()}}
 layerFX('vbAmt','vblur');layerFX('vbAng','vangle');layerFX('shAmt','shadow');layerFX('shX','sx');layerFX('shY','sy');
 
 function drawBase(target,m,i,fr,ox,oy){
@@ -225,7 +229,7 @@ function sceneDrawLayer(target,c,m,i,fr,ox,oy){
   c.globalAlpha=m.o==null?1:m.o;c.drawImage(tmp,0,0);c.restore();return true;
 }
 function shatterUI(){
-  if(pre()||busy)return;if(window.__procBlock&&window.__procBlock())return; const L=cur.l;if(isRig(L)||!LM[L])return flash('Select a raster layer for shatter');
+  if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return;const L=cur.l;if(isRig(L)||!LM[L])return flash('Select a raster layer for shatter');
   const base=clone(frames[cur.f]),arr=[];
   for(let s=0;s<8;s++){
     const g=clone(base),x=g.c[L].getContext('2d');x.save();x.fillStyle=LM[L].glowC||'#9ad7ff';x.strokeStyle='#fff';x.lineWidth=1;
@@ -243,7 +247,7 @@ $('shatter').onclick=shatterUI;
 window.__upgradeSceneData=()=>({syms:symsData()});
 window.__upgradeSceneLoad=async d=>symsLoad(d.syms);
 window.__upgradeSceneReset=()=>{UP.syms=[];syncUI()};
-$('symRename') && ($('symRename').onclick=()=>{const s=symCurrent(); if(!s) return flash('No symbol selected'); const n=$('symName'); const v=(n&&n.value||'').trim(); if(!v) return flash('Enter a symbol name'); s.n=v; syncUI(); save(); flash('Symbol renamed: '+v);});
+$('symRename') && ($('symRename').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent(); if(!s) return flash('No symbol selected'); const n=$('symName'); const v=(n&&n.value||'').trim(); if(!v) return flash('Enter a symbol name'); s.n=v; syncUI(); save(); flash('Symbol renamed: '+v);});
 $('symPlace') && ($('symPlace').onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return; const s=symCurrent(); if(!s) return flash('No symbol selected');
   if(!s.id) s.id='sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
@@ -254,7 +258,7 @@ $('symPlace') && ($('symPlace').onclick=()=>{
   cur.l++; hist=[]; sync(); flash('Symbol instance placed');
 });
 $('symConvertLayer') && ($('symConvertLayer').onclick=()=>{
-  if(pre()||busy) return;if(window.__procBlock&&window.__procBlock())return; 
+  if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return;
   const m=LM[cur.l]; if(!m) return;
   if(m.type==='folder') return flash('Cannot convert a folder layer');
   if(m.type==='symbol') return flash('Layer is already a symbol instance');
@@ -273,6 +277,7 @@ $('symConvertLayer') && ($('symConvertLayer').onclick=()=>{
   syncUI(); render(); save(); flash('Layer converted to symbol instance');
 });
 $('symRetarget') && ($('symRetarget').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
   const m=LM[cur.l]; if(!m || m.type!=='symbol') return flash('Select a symbol-instance layer');
   const s=symCurrent(); if(!s || !s.id) return flash('Select a symbol in the library');
   s.overlay = false;
@@ -280,6 +285,7 @@ $('symRetarget') && ($('symRetarget').onclick=()=>{
   syncUI(); render(); save(); flash('Instance retargeted to: '+(s.n||'Symbol'));
 });
 $('symPickInst') && ($('symPickInst').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
   const m=LM[cur.l]; if(!m || m.type!=='symbol') return flash('Select a symbol-instance layer');
   const s=symFind(m.symId); if(!s) return flash('Instance symbol not found in library');
   UP.syms.forEach(q=>q.sel=(q===s));

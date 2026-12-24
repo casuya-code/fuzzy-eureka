@@ -955,6 +955,7 @@
 
   /* Run a one-shot timeline/camera/key edit as a single undoable command. */
   function timelineEdit(label, fn) {
+    if (window.__procBlock && window.__procBlock()) return;
     const before = captureTimeline();
     const res = fn ? fn() : undefined;
     commitTimelineScene();
@@ -1017,6 +1018,7 @@
     } catch (e) { return false; }
   }
   function canTimelineEdit() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (typeof pre === 'function' && pre()) return false;
     return !!(typeof frames !== 'undefined' && frames && frames.length &&
       typeof LM !== 'undefined' && LM && LM[cur.l]);
@@ -1042,6 +1044,7 @@
 
   /* Same as timelineEdit() but reports whether a history command was pushed. */
   function runTimelineEdit(label, fn) {
+    if (window.__procBlock && window.__procBlock()) return { res: undefined, changed: false };
     const before = captureTimeline();
     const res = fn ? fn() : undefined;
     commitTimelineScene();
@@ -1318,6 +1321,7 @@
     return true;
   }
   function motionActionAllowed() {
+    if (window.__procBlock && window.__procBlock()) return false;
     if (isNestedEdit()) return false;
     if (typeof frames === 'undefined' || !frames || !frames.length || typeof LM === 'undefined' || !LM || !LM[cur.l]) return false;
     if (timelineRig()) {
@@ -1451,6 +1455,7 @@
     });
   }
   function applyMotionKeyValueRaw(f, prop, rawValue) {
+    if (window.__procBlock && window.__procBlock()) return null;
     const s = timelineScene();
     if (!s) return null;
     const existing = window.AvaTimeline.layerKeyAt(s, cur.l, f);
@@ -1793,6 +1798,7 @@
     return Math.max(0, Math.min(g.n - 1, Math.round(t * (g.n - 1))));
   }
   function onMotionGraphPointerDown(ev) {
+    if (window.__procBlock && window.__procBlock()) return;
     if (!motionEditorOpen() || !_meGeom) return;
     if (ev.button != null && ev.button !== 0) return;
     const pos = motionGraphPos(ev);
@@ -2052,6 +2058,7 @@
   }
 
   function remapTimelineLayerIndex(at, delta) {
+    if (window.__procBlock && window.__procBlock()) return;
     if (isNestedEdit()) return;
     const s = timelineScene();
     if (!s || !s.layerTimeline || typeof s.layerTimeline !== 'object') return;
@@ -2069,6 +2076,7 @@
   }
 
   function swapTimelineLayerIndices(a, b) {
+    if (window.__procBlock && window.__procBlock()) return;
     if (isNestedEdit()) return;
     const s = timelineScene();
     if (!s || !s.layerTimeline || typeof s.layerTimeline !== 'object') return;

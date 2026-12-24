@@ -168,6 +168,7 @@ function limbEndForPole(poleJoint){
 }
 function flipRigBend(jointName){
   if(!isRig(cur.l)) return flash('Select a Rig layer first');
+  if(window.__procBlock&&window.__procBlock()) return false;
   const pj=poleJointFor(jointName||LAST_POLE_JOINT);
   if(!pj){ flash('Pick a hand, foot, elbow, or knee first'); return false; }
   const pose=getEditPose();

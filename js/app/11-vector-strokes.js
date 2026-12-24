@@ -1,16 +1,17 @@
 /* Editable vector strokes: V tool, bezier-style smoothing and draggable nodes. */
 function vlist(fi,li,make){
   fi=Math.max(0,Math.floor(+fi||0));
-  frames[fi].v=frames[fi].v||{};
-  if(make&&!frames[fi].v[li])frames[fi].v[li]=[];
-  return frames[fi].v[li]||[];
+  const fr=frames[fi];if(!fr)return [];
+  if(!fr.v){if(!make)return [];fr.v={};}
+  if(make&&!fr.v[li])fr.v[li]=[];
+  return fr.v[li]||[];
 }
 function vecPush(){
   hist.push({f:cur.f,l:cur.l,vec:{f:cur.f,l:cur.l,data:JSON.stringify(frames[cur.f].v||{})}});
   if(hist.length>30)hist.shift();redo=[];
 }
 function vecDown(p){
-  if(tool!=='vec')return false;if(pre())return true;
+  if(tool!=='vec')return false;if(window.__procBlock&&window.__procBlock()){drw=null;if(window.__PATH)window.__PATH.drag=null;return true}if(pre())return true;
   if(window.__pathDown&&window.__pathDown(p)){if(typeof window.__updateVecSelList==='function')window.__updateVecSelList();return true;}
   const list=vlist(cur.f,cur.l,true);
   for(let s=list.length-1;s>=0;s--){
@@ -24,6 +25,8 @@ function vecDown(p){
 function vecMove(r){
   // Path-node drags set PATH.drag but never set drw, so the path handler must be
   // consulted before the drw guard or node/handle dragging silently does nothing.
+  const dragging=!!(drw||(window.__PATH&&window.__PATH.drag));
+  if(dragging&&window.__procBlock&&window.__procBlock()){drw=null;if(window.__PATH)window.__PATH.drag=null;return true}
   if(window.__pathMove&&window.__pathMove(r))return true;
   if(!drw)return false;
   if(drw.vecPath){
@@ -38,6 +41,8 @@ function vecMove(r){
   return false;
 }
 function vecUp(){
+  const dragging=!!(drw||(window.__PATH&&window.__PATH.drag));
+  if(dragging&&window.__procBlock&&window.__procBlock()){drw=null;if(window.__PATH)window.__PATH.drag=null;return true}
   if(window.__pathUp&&window.__pathUp())return true;
   if(!drw||(!drw.vecPath&&!drw.vecNode))return false;
   if(drw.vecPath&&drw.pts.length>1){
