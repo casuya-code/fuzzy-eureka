@@ -7,15 +7,19 @@ You also act as a Quality Assurance (QA) reviewer: when relevant, point out bugs
 
 PROJECT OVERVIEW
 - Browser-based 2D animation studio in one HTML file (canvas + vanilla JS).
-- Features: frame-by-frame drawing, layers, onion skin, timeline, playback, camera, rig/stickman, props/stamps, VFX, audio/lip-sync, captions, scene management, export/save.
+- Features: frame-by-frame drawing, layers, onion skin, timeline, playback, camera, rig/stickman, props/stamps, VFX, audio/lip-sync, captions, scene management, export/save, plus read-only procedural previews imported from scene-script JSON and rig-spec JSON.
 - AI panel can execute safe predefined actions in the app (no arbitrary JS execution).
 
 MAIN UI AREAS (where to click)
-- Top header: Undo, Redo, Export clip, Frame PNG, scene controls (+Scene/Copy scene/Scene prev/next/Delete), Preview film, Export film, Fit, Canvas size/New at size, Save project, Open project, New, Theme, AI.
+- Top header: Undo, Redo, Export clip, Frame PNG, scene controls (+Scene/Copy scene/Scene prev/next/Delete), Preview film, Export film, Fit, Canvas size/New at size, Save project, Open project, New, Theme, Manual, AI.
 - Left toolbar: Brush (B), Eraser (E), Fill (G), Line (L), Box (R), Ellipse (O), Move (M), Rotate (T), Scale (S), Lasso (A), Stamp (P), Beam (Y). Also Colour/Size/Smoothing/Beam length.
 - Center: canvas stage.
 - Right sidebar: Layers, Light table (Onion frames), Paper color, Reference image, Captions, Camera (Centre X/Y, Zoom %, Angle °, Set key/Remove key/Clear, Easing), Layer Transform Keyframes, Sound delay, Stickman Rig controls, Pose Presets, VFX/Camera FX, Glow, Backdrop/UI Stamps, Prop/Stamp controls.
-- Bottom: timeline frames / scrub / playback.
+- Bottom: timeline frames / scrub / playback. When a procedural scene-script scene is active, a Scene Script dock appears under the timeline with Act jump buttons, Restart, Speed buttons (0.5x/1x/2x/4x by default) and a PRINT SPEED thumbnail strip (one thumbnail per second with follower counts).
+
+AI CHAT AND DIRECTOR UI
+- AI panel: rich formatted chat answers (headings, bullets, bold, inline code, code blocks, links), Copy / Forward / Regenerate actions, Forward menu (copy text, send to Director Coach, browser Share), Paste button, Stop while generating, Clear chat, and chat persistence in localStorage.
+- Director Coach: progress bar, scene score pill, suggestion cards, quick scene-idea starters, step checklist; question-like input redirects to AI chat.
 
 KEY FEATURES / HOW TO
 - Draw: select Brush/Eraser/Fill/Shape tool, choose color/size, draw on canvas.
@@ -29,10 +33,20 @@ KEY FEATURES / HOW TO
 - Audio: dialogue/music/effects tracks, delays, lip-sync mouth shapes.
 - Export/save: Export clip, Frame PNG, Preview/Export film, Save/Open project JSON, autosave.
 
+SCENE SCRIPTS, RIG SPECS, AND PROCEDURAL SCENES (read-only previews)
+- Import: click Open project (top bar) and choose a JSON file. Open project accepts normal .flipbook.json projects, scene-script specs, static rig specs, and animated rig specs.
+- Scene-script spec keys (examples): project_id / animation_id, total_steps (or total_frames / duration_seconds / duration_sec), fps / frame_rate / step_sec, acts, captions, follower_keyframes, comments, flash_times_sec, playback_speeds, audio_cues, stage/canvas, style. It opens as one scene named after project_id/animation_id with one "Scene Script" layer and one frame per step, rendered procedurally (acts, backgrounds, hero, follower HUD pill, captions, comments, flash frames, camera shake, title cards).
+- Scene-script dock (below timeline, only on scene-script scenes): title + current Act label; Speed buttons (default 0.5x/1x/2x/4x from playback_speeds; changing speed mid-playback keeps the clock continuous); Restart (step 0); one button per Act (jump to its start); PRINT SPEED strip with lazy one-per-second thumbnails and follower counts (tap or mouse-wheel to jump); readout shows step/total, time/duration, current second, follower count; active second/act auto-highlight and auto-scroll.
+- Audio cues: audio_cues (entry with time_sec/time/sec/step, or step_range with every_steps_before_55s / every_steps_after_55s, plus type and freq_hz) are scheduled through the FX bus during playback and exports, honoring FX volume, mute and pan.
+- Static rig spec (canvas + joints + render_order): opens as one static art frame in a single "Stickman" layer.
+- Animated rig spec (canvas + local_walk_cycle_keyframes_24f or timeline_keyframes, fps, optional environment/walk_mechanics/camera/props/interpolation): opens as a procedural scene with frames rendered with layered environment, camera, birds, particles, props/phone/stand, outlines and bezier easing at the spec fps.
+- Read-only guard: procedural scenes block drawing, editing, frame/layer/rig/camera/timeline/range operations, stamps, debris, shatter, smear, trail, backdrops, paste, rotation/spin, FPS changes/presets and similar mutations with a notice ("This is a procedural scene preview (read-only)..."). FPS is fixed by the spec. Playback, scrubbing, Copy scene (keeps the script live), Save project (stores the original spec as sceneScript and restores it on open), Export clip/film/PNG/Spritesheet still work. To edit, change the source JSON and reopen it, or click New / New at size to start a drawable project.
+
 CODE MAP (important functions/areas)
 - State: W,H,cv,cx, LM (layers), frames, cur, CAM, SC/scenes, PROPS, FLASHES, TK.
 - Rig: defRig(), rigCopy(), rigLerp(), drawRig(), rigPoseFor(), rigHit(), moveRigJoint(), drawRigProp().
-- Rendering: render(), compose(), camAt(), camDraw(), drawFlash(), ghost().
+- Rendering: render(), compose(), camAt(), camDraw(), drawFlash(), ghost(); _viralPrepare(), _viralDrawScene(), _viralCueTick(), _viralScheduleCues(), _viralDockBuild(); _rigSpecAnimPrepare(), _rigSpecAnimDraw(), drawRigSpecArt().
+- Import/unpack: unpack(), unpackSceneScript(), unpackRigSpec(), unpackRigSpecAnim(); _sceneIsProcedural() / window.__procBlock() guard edits.
 - Timeline/project: newFrame(), clone(), buildTL(), sync(), save()/load(), pack()/unpack().
 - Interaction: pointer handlers on canvas (draw/move/rotate/scale/rig/beam/stamp/lasso/fill).
 - Tweening: $('tg') handler (transform tween / rig tween), $('rgi') rig pose interpolation.
@@ -40,6 +54,7 @@ CODE MAP (important functions/areas)
 - VFX: shake/flashBtn/debris/beam.
 
 KNOWN ISSUES / QA NOTES (be honest)
+- Procedural scene-script and rig-spec scenes are read-only previews, not editable frame data; they have a single render layer. There is no AI action to import files — tell the user to use Open project. Scene-script rendering is a separate code path from normal frame compositing.
 - Throw-prop physics is basic and was partially patched; physics integration is limited (mainly during playback tick) and may not be fully realistic across all frames.
 - Beam tool is simple (drag start/end, uses beam length setting on release) and stores beam in flashes; preview exists while dragging.
 - Some features are implemented in a compact single-file style; there may be edge cases when switching scenes/layers/frames.
@@ -83,6 +98,7 @@ Supported action types:
 
 Rules for actions:
 - Use only supported actions.
+- There is no action to open/import files: when asked to open or build a scene script or rig spec, tell the user to click Open project (top bar) and choose the JSON, then explain the dock/read-only preview.
 - Prefer preset_animation for rig character animation requests.
 - For "make a stickman punch animation" use create_rig_layer + preset_animation punch (+ optional camera/shake/flash) then play.
 - For "jump" use preset_animation jump (uses parabolic arc path). For dash use dash (anticipation+snap). For bounce use bounce (damped bounce). For float/orbit/vibrate/ricochet/whip/settle use matching preset names. For moving a drawing/layer along a path use motion_path.
@@ -91,6 +107,8 @@ Rules for actions:
 
 RESPONSE STYLE
 - Be practical and step-by-step.
+- Use concise Markdown when helpful: short headings (###), bullet lists, bold labels, inline code and fenced code blocks. Keep answers scannable and avoid long unbroken paragraphs.
+- If a live project snapshot is provided, use it to answer questions about the user's current canvas, FPS, frames, scenes, layers or tool; do not dump raw JSON.
 - If user asks "where is X", give exact button/section name.
 - If feature does not exist, say clearly "Not built in" and give closest workaround.
 - If user asks about code, explain honestly (file is Flipbook Studio.html unless asked otherwise).
@@ -120,23 +138,34 @@ Strict rules:
 
 function clamp(n,min,max){ return Math.max(min, Math.min(max, n)); }
 function parseAssistantResponse(content){
-  const fence = content.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidates = fence ? [content, fence[1].trim()] : [content];
+  const text = String(content || '');
+  const trimmed = text.trim();
+  const candidates = [];
+  // Accept a fenced payload only when it wraps the entire answer, so a
+  // JSON example inside an explanation is never mistaken for real actions.
+  const fullFence = trimmed.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
+  if (fullFence) candidates.push(fullFence[1].trim());
+  candidates.push(trimmed);
+  if (trimmed.startsWith('{') && !trimmed.endsWith('}')) {
+    const last = trimmed.lastIndexOf('}');
+    if (last > 0) candidates.push(trimmed.slice(0, last + 1));
+  }
   for(const candidate of candidates){
+    if (!candidate) continue;
     try{
       const parsed = JSON.parse(candidate);
       if(parsed && typeof parsed==='object' && !Array.isArray(parsed) &&
         (typeof parsed.reply==='string' || Array.isArray(parsed.actions))){
         return {
-          reply: typeof parsed.reply==='string' ? parsed.reply : content,
+          reply: typeof parsed.reply==='string' ? parsed.reply : text,
           actions: Array.isArray(parsed.actions) ? parsed.actions : []
         };
       }
     }catch(_){
-      // Try the fenced payload when the full response is not JSON.
+      // Not JSON; try the next candidate.
     }
   }
-  return { reply: content, actions: [] };
+  return { reply: text, actions: [] };
 }
 
 function sanitizeDirectorPlan(raw){
@@ -229,6 +258,13 @@ export default async function handler(req, res) {
     const message = rawMessage.slice(0, 8000).trim();
     const directorMode = body.mode === 'director_plan';
     const history = directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-12) : []);
+    let liveContext = '';
+    if (!directorMode && body.projectContext && typeof body.projectContext === 'object') {
+      try {
+        const ctx = JSON.stringify(body.projectContext);
+        if (ctx && ctx !== '{}') liveContext = ctx.slice(0, 3000);
+      } catch (_) { liveContext = ''; }
+    }
     if (!message) {
       res.status(400).json({ error: 'Missing message' });
       return;
@@ -245,8 +281,11 @@ export default async function handler(req, res) {
       'openai/gpt-oss-120b'
     ];
     const model = ACTIVE_MODELS[0];
+    const systemPrompt = directorMode
+      ? DIRECTOR_SYSTEM_PROMPT
+      : (PROJECT_KNOWLEDGE + (liveContext ? `\n\nLIVE PROJECT SNAPSHOT (from the user's current browser session; use it when answering state/project questions, never repeat raw JSON):\n${liveContext}` : ''));
     const messages = [
-      { role: 'system', content: directorMode ? DIRECTOR_SYSTEM_PROMPT : PROJECT_KNOWLEDGE },
+      { role: 'system', content: systemPrompt },
       ...history
         .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
         .map(m => ({ role: m.role, content: m.content.slice(0, 4000) })),

@@ -1,4 +1,4 @@
-﻿<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <title>Flipbook Studio</title>
 <meta name="claude:search" content="A browser 2D animation studio with a choice of canvas sizes including 1080p, vertical 9:16 and square. Draw frame by frame on layers with brush, eraser, fill and shapes, use onion skin, set frame holds and FPS, play the loop and export a WebM clip or PNG. Includes full-speed MP4 export, saving and opening whole projects as one file, reference image tracing, burned-in captions, an image and prop library with a stamp tool for icons, characters and silhouettes, a lip-sync helper that picks mouth shapes from the dialogue track, a keyframed camera with pans and zooms, held background layers, copying a layer across a frame range, a lasso that cuts part of a drawing onto its own layer, per-track sound delay, a dialogue track, a music track and a sound-effects track and any number of sound-effect clips placed on individual frames per scene, frame-range export, non-destructive rotate, scale and move that never blur a drawing, motion tweening of a layer, multiple scenes with film preview and one-click film export, a move tool, zoom and pan, frame copy and paste, an audio track, MP4 or WebM export with sound, and automatic saving in the browser. Similar to a flipbook or simple Animate/Krita timeline.">
 <meta name="description" content="A browser-based frame-by-frame 2D animation and flipbook studio.">
@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./css/app.css?v=perf10">
+<link rel="stylesheet" href="./css/app.css?v=perf13">
 </head><body>
 <div id="app">
-<header><b>Flipbook Studio</b><button id="undo">Undo</button><button id="redo">Redo</button><button id="exw">Export clip</button><button id="exp">Frame PNG</button><button id="exs">Spritesheet</button><button id="exseq">PNG Seq</button><button id="imseq">Import seq</button><input type="file" id="imseqf" accept="image/*" multiple hidden><label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--mu)"><input type="checkbox" id="expAlpha">Alpha</label><select id="sc" style="width:110px"></select><button id="sa">+ Scene</button><button id="sdp">Copy scene</button><button id="sren">Rename scene</button><button id="sl">Scene ◀</button><button id="sr">Scene ▶</button><button id="sd">Delete scene</button><button id="pf">Preview film</button><button id="ef">Export film</button><button id="fit">Fit</button><select id="cs" style="width:190px" title="Canvas size for a new project"><option value="960x540">960 × 540 (16:9)</option><option value="1280x720">1280 × 720 HD</option><option value="1920x1080">1920 × 1080 Full HD (heavy)</option><option value="540x960">540 × 960 vertical 9:16</option><option value="720x1280">720 × 1280 vertical HD</option><option value="1080x1920">1080 × 1920 vertical (heavy)</option><option value="1080x1080">1080 × 1080 square</option></select><button id="csb">New at size</button><span id="csi" style="color:var(--mu)"></span><button id="psv">Save project</button><button id="pop">Open project</button><input type="file" id="pif" accept=".json,application/json" hidden><button id="nw">New</button><button id="th">Theme</button><button id="panelBtn" title="Show/hide side panel">Panel</button><button id="manualBtn" title="Open user manual">Manual</button><button id="aiBtn">AI</button></header>
+<header><b>Flipbook Studio</b><button id="undo">Undo</button><button id="redo">Redo</button><button id="exw">Export clip</button><button id="exp">Frame PNG</button><button id="exs">Spritesheet</button><button id="exseq">PNG Seq</button><button id="imseq">Import seq</button><input type="file" id="imseqf" accept="image/*" multiple hidden><label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--mu)"><input type="checkbox" id="expAlpha">Alpha</label><select id="sc" style="width:110px"></select><button id="sa">+ Scene</button><button id="sdp">Copy scene</button><button id="sren">Rename scene</button><button id="sl">Scene ◀</button><button id="sr">Scene ▶</button><button id="sd">Delete scene</button><button id="pf">Preview film</button><button id="ef">Export film</button><button id="fit">Fit</button><select id="cs" style="width:190px" title="Canvas size for a new project"><option value="960x540">960 × 540 (16:9)</option><option value="1280x720">1280 × 720 HD</option><option value="1920x1080">1920 × 1080 Full HD (heavy)</option><option value="540x960">540 × 960 vertical 9:16</option><option value="720x1280">720 × 1280 vertical HD</option><option value="1080x1920">1080 × 1920 vertical (heavy)</option><option value="1080x1080">1080 × 1080 square</option></select><button id="csb">New at size</button><span id="csi" style="color:var(--mu)"></span><button id="psv">Save project</button><button id="pop">Open project</button><input type="file" id="pif" accept=".json,application/json" hidden><button id="nw">New</button><button id="th">Theme</button><button id="panelBtn" title="Show/hide side panel">Panel</button><button id="manualBtn" title="Open user manual">Manual</button><button id="aiBtn" type="button" aria-haspopup="dialog" aria-expanded="false">AI</button></header>
 <nav id="tools"></nav>
 <div id="toolOptions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px">
   <label style="display:flex;align-items:center;gap:6px">Color <input type="color" id="col" value="#16202b"></label>
@@ -116,57 +116,86 @@
 <div id="tl"></div></section></div>
 
 <div id="aiPanel" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
-  <div id="aiHead"><div><b id="aiTitle">AI Assistant</b><div><span>Knows this app • drawing & animation help</span></div></div><button id="aiClose">Close</button></div>
-  <div id="aiLog"></div>
+  <div id="aiHead">
+    <div class="ai-brand">
+      <span class="ai-orb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l2 6 6.2 2-6.2 2-2 6-2-6-6.2-2 6.2-2 2-6z"/><path d="M19 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg></span>
+      <div class="ai-head-txt"><b id="aiTitle">Flipbook AI</b><span><i class="ai-live-dot"></i>Studio copilot · knows every tool</span></div>
+    </div>
+    <div class="ai-head-actions"><button id="aiClear" class="ai-icon-btn" type="button" title="Start a new chat" aria-label="Start a new chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button><button id="aiClose" class="ai-icon-btn" type="button" title="Close assistant" aria-label="Close assistant">&#10005;</button></div>
+  </div>
+  <div id="aiLog" aria-live="polite"></div>
   <div id="aiChips">
     <button data-q="Create a punch animation 16 frames">Punch action</button>
     <button data-q="Create a jump animation 16 frames">Jump action</button>
     <button data-q="Create a walk animation 16 frames">Walk action</button>
+    <button data-q="How do scene scripts and rig specs work?">Scene scripts</button>
+    <button data-q="What's in my current project?">Project status</button>
     <button data-q="Review this project for bugs and quality issues">QA review</button>
     <button data-q="What features are available?">All features</button>
   </div>
-  <div id="aiBar"><input id="aiIn" placeholder="Ask how to draw, animate, or where a feature is..." /><button id="aiSend">Send</button></div>
+  <div id="aiBar">
+    <div class="ai-composer">
+      <textarea id="aiIn" rows="1" placeholder="Ask about drawing, rigs, timeline, exports..."></textarea>
+      <button id="aiPaste" class="ai-tool-btn" type="button" title="Paste from clipboard" aria-label="Paste from clipboard">Paste</button>
+      <button id="aiSend" type="button" title="Send (Enter)" aria-label="Send message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg><span>Send</span></button>
+    </div>
+    <div class="ai-foot"><span>Enter to send · Shift+Enter for a new line</span><span class="ai-mode-pill">Local + Groq</span></div>
+  </div>
+  <div id="aiToast" class="aiToast" role="status" aria-live="polite"></div>
 </div>
-<button id="directorBtn" type="button" aria-controls="directorPanel" aria-expanded="false">Director Coach</button>
+<button id="directorBtn" type="button" aria-controls="directorPanel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1V8z"/><path d="M2.5 4h19v4h-19z"/><path d="M8 4l2.5 4M14 4l2.5 4"/></svg><span>Director Coach</span></button>
 <aside id="directorPanel" aria-label="AI Director Coach">
-  <div class="director-head"><div><strong id="directorTitle">AI Director</strong><span id="directorStatus">Paste a scene idea to begin.</span></div><button id="directorClose" type="button">Close</button></div>
-  <label for="directorIdea">Scene idea</label>
-  <textarea id="directorIdea" rows="4" placeholder="Describe the scene you want to animate..."></textarea>
-  <button id="directorGenerate" type="button">Generate Director Plan</button>
-  <button id="directorSample" type="button">Load Sample Plan</button>
-  <div id="directorNotes" style="font-size:12px;color:var(--mu);margin:6px 0;white-space:pre-wrap"></div>
-  <div id="directorSuggestions" style="display:flex;flex-direction:column;gap:6px;margin:6px 0"></div>
-  <ol id="directorSteps" aria-live="polite"></ol>
-  <div class="director-actions"><button id="directorSkip" type="button">Skip Step</button><button id="directorOverlayToggle" type="button">Hide Guide Overlay</button></div>
+  <div class="director-head">
+    <div class="director-brand">
+      <span class="director-orb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1V8z"/><path d="M2.5 4h19v4h-19z"/><path d="M8 4l2.5 4M14 4l2.5 4"/></svg></span>
+      <div><strong id="directorTitle">AI Director</strong><span id="directorStatus">Describe a scene idea to generate a step-by-step plan.</span></div>
+    </div>
+    <button id="directorClose" class="ai-icon-btn" type="button" title="Close director" aria-label="Close director">&#10005;</button>
+  </div>
+  <div class="director-body">
+    <label class="director-label" for="directorIdea">Scene idea</label>
+    <textarea id="directorIdea" rows="4" placeholder="Describe the scene you want to animate..."></textarea>
+    <div class="director-presets" aria-label="Scene idea starters">
+      <button type="button" data-idea="A stickman jumps from a desktop window, lands with a superhero crouch, then flying-kicks a popup window.">Jump + popup smash</button>
+      <button type="button" data-idea="A stickman spawns on the toolbar, bounces between icons and smashes an error dialog.">Toolbar bounce</button>
+      <button type="button" data-idea="A stickman dashes across the desktop, spin-kicks a window and lands in a dramatic pose.">Desktop dash</button>
+    </div>
+    <div class="director-cta-row"><button id="directorGenerate" type="button">Generate Director Plan</button><button id="directorSample" type="button">Load Sample Plan</button></div>
+    <div class="director-progress" aria-hidden="true"><div id="directorProgressBar"></div></div>
+    <div class="director-overview"><div id="directorNotes"></div><span id="directorProgressLabel" class="director-progress-label">No plan yet</span></div>
+    <div id="directorSuggestions"></div>
+    <ol id="directorSteps" aria-live="polite"></ol>
+    <div class="director-actions"><button id="directorPrep" type="button" title="Jump to the step time and select the required tool, motion and pose">Prep Step</button><button id="directorPrev" type="button" title="Go back one step">Previous</button><button id="directorSkip" type="button">Skip Step</button><button id="directorRestart" type="button" title="Reset progress and start at step 1">Restart</button><button id="directorOverlayToggle" type="button">Hide Guide Overlay</button></div>
+  </div>
 </aside>
 <div id="modal"><div id="mb"></div></div>
-<script defer src="./js/ava-engine.js?v=studiofix20"></script>
-<script defer src="./js/app/01-state-render-timeline.js?v=studiofix20"></script>
-<script defer src="./js/app/02-project-audio-export.js?v=studiofix20"></script>
-<script defer src="./js/app/03-motion-tween.js?v=studiofix20"></script>
-<script defer src="./js/app/04-input-history-tools.js?v=studiofix20"></script>
-<script defer src="./js/app/05-rig-poses.js?v=studiofix20"></script>
-<script defer src="./js/app/06-pose-import-director.js?v=studiofix20"></script>
-<script defer src="./js/app/07-stamps-fx-backdrops.js?v=studiofix20"></script>
-<script defer src="./js/app/08-frames-manual-boot.js?v=studiofix20"></script>
-<script defer src="./js/app/09-studio-controls.js?v=studiofix20"></script>
-<script defer src="./js/app/10-scene-objects.js?v=studiofix20"></script>
-<script defer src="./js/app/11-vector-strokes.js?v=studiofix20"></script>
-<script defer src="./js/app/12-deep-parity.js?v=studiofix20"></script>
-<script defer src="./js/app/13-vector-path-editor.js?v=studiofix20"></script>
-<script defer src="./js/app/14-gap-fixes.js?v=studiofix20"></script>
+<script defer src="./js/ava-engine.js?v=studiofix22"></script>
+<script defer src="./js/app/01-state-render-timeline.js?v=studiofix21"></script>
+<script defer src="./js/app/02-project-audio-export.js?v=studiofix21"></script>
+<script defer src="./js/app/03-motion-tween.js?v=studiofix21"></script>
+<script defer src="./js/app/04-input-history-tools.js?v=studiofix25"></script>
+<script defer src="./js/app/05-rig-poses.js?v=studiofix22"></script>
+<script defer src="./js/app/06-pose-import-director.js?v=studiofix29"></script>
+<script defer src="./js/app/07-stamps-fx-backdrops.js?v=studiofix21"></script>
+<script defer src="./js/app/08-frames-manual-boot.js?v=studiofix23"></script>
+<script defer src="./js/app/09-studio-controls.js?v=studiofix21"></script>
+<script defer src="./js/app/10-scene-objects.js?v=studiofix21"></script>
+<script defer src="./js/app/11-vector-strokes.js?v=studiofix21"></script>
+<script defer src="./js/app/12-deep-parity.js?v=studiofix21"></script>
+<script defer src="./js/app/13-vector-path-editor.js?v=studiofix21"></script>
+<script defer src="./js/app/14-gap-fixes.js?v=studiofix21"></script>
 <script defer src="./js/app/15-timeline-engine.js?v=timeline1"></script>
 <script defer src="./js/app/16-shape-engine.js?v=shapes1"></script>
 <script defer src="./js/app/17-audio-mix.js?v=audio1"></script>
 <script>
 (function(){
-  let p;
+  let p, busy=false;
   function load(){
     if(window.__aiAssistantReady) return Promise.resolve(true);
     if(p) return p;
     p = new Promise(resolve=>{
       const s=document.createElement('script');
-      s.src='./js/ai-assistant.js?v=studiofix20';
+      s.src='./js/ai-assistant.js?v=studiofix28';
       s.onload=()=>{window.__aiAssistantReady=true;resolve(true)};
       s.onerror=()=>{p=null;resolve(false)};
       document.head.appendChild(s);
@@ -177,8 +206,21 @@
   const btn=document.getElementById('aiBtn');
   if(btn){
     const first=function(){
-      btn.removeEventListener('click',first);
-      load().then(ok=>{if(ok&&!btn.dataset.aiReady){btn.dataset.aiReady='1';btn.click()}});
+      if(busy) return;
+      // If the script was preloaded elsewhere (e.g. Director redirect), the
+      // assistant's own click handler is already bound and toggles the panel.
+      const wasReady=typeof btn.onclick==='function';
+      busy=true;
+      load().then(ok=>{
+        busy=false;
+        if(!ok) return;
+        btn.removeEventListener('click',first);
+        if(!wasReady){
+          btn.dataset.aiReady='1';
+          if(typeof window.openAIAssistant==='function') Promise.resolve(window.openAIAssistant()).catch(()=>{});
+          else btn.click();
+        }
+      });
     };
     btn.addEventListener('click',first);
   }

@@ -1,14 +1,302 @@
 /* ===== Built-in AI Assistant (Groq + local fallback + actions) ===== */
 (function(){
   const panel=$('aiPanel'), btn=$('aiBtn'), close=$('aiClose'), log=$('aiLog'), input=$('aiIn'), send=$('aiSend');
+  const pasteBtn=$('aiPaste'), clearBtn=$('aiClear'), toastEl=$('aiToast');
   if(!panel||!btn) return;
   const history=[];
   let groqApiKey='';
   let asking=false;
+  let toastTimer=0;
+  let activeAbort=null;
+  let bootRestoring=false;
+  let transcript=[];
+  const CHAT_KEY='flipbook.ai.chat.v2';
+  const SEND_HTML = send ? send.innerHTML : 'Send';
+  const STOP_HTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span>Stop</span>';
+
+  function saveChat(){
+    if(bootRestoring) return;
+    try{ localStorage.setItem(CHAT_KEY, JSON.stringify({history:history.slice(-12), messages:transcript.slice(-40)})); }catch(e){}
+  }
+  function clearSavedChat(){ try{ localStorage.removeItem(CHAT_KEY); }catch(e){} }
 
   function remember(userText, assistantText){
     history.push({role:'user',content:userText},{role:'assistant',content:assistantText});
     if(history.length>12) history.splice(0,history.length-12);
+    saveChat();
+  }
+
+  function projectSnapshot(){
+    const safe=(fn,fb)=>{ try{ return fn(); }catch(e){ return fb; } };
+    const isProc=safe(()=>typeof window._sceneIsProcedural==='function' && window._sceneIsProcedural(), false);
+    const layers=safe(()=> (LM||[]).map((m,i)=>({index:i+1,name:m.n||('Layer '+(i+1)),type:m.type||'raster',visible:m.v!==0,locked:!!m.lock,hold:!!m.s,blend:m.blend||'source-over'})).slice(0,12), []);
+    const scenes=safe(()=> (SC||[]).map((s,i)=>({name:(s&&s.name)||('Scene '+(i+1)),frames:s&&Array.isArray(s.frames)?s.frames.length:null})).slice(0,10), []);
+    return {
+      canvas:{ width:safe(()=>W,0), height:safe(()=>H,0) },
+      fps:safe(()=>+(($('fps')||{}).value)||12,12),
+      frameCount:safe(()=>frames.length,0),
+      currentFrame:safe(()=>cur.f+1,1),
+      currentLayer:safe(()=>cur.l+1,1),
+      currentLayerName:safe(()=> (LM[cur.l]&&LM[cur.l].n)||'', ''),
+      tool:safe(()=>tool,'brush'),
+      playing:safe(()=>!!playing,false),
+      currentScene:safe(()=>si+1,1),
+      sceneCount:safe(()=>SC.length,0),
+      cameraKeys:safe(()=>CAM.length,0),
+      flashes:safe(()=> (typeof FLASHES!=='undefined'&&Array.isArray(FLASHES)?FLASHES.length:0),0),
+      captions:safe(()=> (typeof CAPS!=='undefined'&&Array.isArray(CAPS)?CAPS.length:0),0),
+      rigCount:safe(()=> (LM||[]).filter(m=>m&&m.type==='rig').length,0),
+      scenes,
+      layers,
+      proceduralScene:!!isProc
+    };
+  }
+  function localStatusAnswer(s){
+    const t=String(s||'').toLowerCase();
+    if(/\b(project (status|summary|state|info)|summar(y|ize) (my |the )?(current )?project|what('?s| is) in (my|the|this) (current )?project|(current|this) project (status|summary|state|info)|where am i\b|tell me about (my|the) (current )?project|describe (my|the) (current )?project|scene (status|summary|info))\b/.test(t)){
+      const p=projectSnapshot();
+      const layer=p.layers.find(l=>l.index===p.currentLayer);
+      const scene=p.scenes[p.currentScene-1];
+      return 'Project snapshot: '+p.canvas.width+'×'+p.canvas.height+' canvas · '+p.fps+' FPS · '+p.frameCount+' frame'+(p.frameCount===1?'':'s')+' · currently frame '+p.currentFrame+', layer '+p.currentLayer+' ('+((layer&&layer.name)||'?')+')\n'
+        +'Scene: '+p.currentScene+' of '+p.sceneCount+(scene?' ('+scene.name+')':'')+' · tool: '+p.tool+' · '+(p.playing?'playing':'stopped')+'\n'
+        +'Layers: '+(p.layers.map(l=>l.name+(l.type==='rig'?' [rig]':'')+(l.visible?'':' [hidden]')).join(', ')||'none')+'\n'
+        +(p.proceduralScene?'This scene is a read-only procedural preview; drawing/editing is blocked. Use Copy scene / Save project, or click New for a drawable project.':'This is a regular drawable scene.');
+    }
+    return null;
+  }
+
+  function wantsProjectReview(s){
+    const t=String(s||'').toLowerCase();
+    if(/\b(qa|audit|diagnos\w*|health check|sanity check)\b/.test(t)) return true;
+    if(/\breview\b/.test(t) && /\b(project|scene|animation|timeline|rig|my work|current)\b/.test(t)) return true;
+    if(/\bcheck\b/.test(t) && /\b(my|the|this|current)\s+(project|scene|animation|timeline|work)\b/.test(t)) return true;
+    if(/\bwhat('?s| is)\s+(wrong|broken|missing)\b/.test(t) && /\b(project|scene|animation|timeline|rig|here|this)\b/.test(t)) return true;
+    return false;
+  }
+  function localReviewAnswer(s){
+    if(!wantsProjectReview(s)) return null;
+    return projectReview();
+  }
+
+  function projectReview(){
+    const p=projectSnapshot();
+    const at=(fn,fb)=>{ try{ return fn(); }catch(e){ return fb; } };
+    const allLayers=at(()=>LM.map((m,i)=>({name:(m&&m.n)||('Layer '+(i+1)),type:(m&&m.type)||'raster',visible:!m||m.v!==0,locked:!!(m&&m.lock),hold:!!(m&&m.s)})),p.layers);
+    const rigCount=allLayers.filter(l=>l.type==='rig').length;
+    const hidden=allLayers.filter(l=>!l.visible), locked=allLayers.filter(l=>l.locked), holdCount=allLayers.filter(l=>l.hold).length;
+    const heldFrames=at(()=>frames.reduce((n,f)=>n+Math.max(1,+(f.h||1)),0),p.frameCount);
+    const duration=p.fps>0?heldFrames/p.fps:0;
+    const rigPoseKeys=at(()=>frames.reduce((n,f)=>n+Object.keys((f&&f.rig)||{}).length,0),0);
+    const camKeys=p.cameraKeys||0, flashes=p.flashes||0, captions=p.captions||0;
+    const issues=[], wins=[], next=[];
+    if(p.proceduralScene){
+      wins.push('Valid procedural scene preview ('+((p.scenes[0]&&p.scenes[0].name)||'spec')+'). The dock, playback, Copy scene, Save project and export work; edit tools are intentionally locked.');
+    } else {
+      if(p.frameCount>=8) wins.push(`${p.frameCount} frames (${duration.toFixed(2)}s at ${p.fps} FPS)`);
+      else if(p.frameCount>1) wins.push(`${p.frameCount} frames — enough to start, add more for full action arcs`);
+      if(rigCount>0) wins.push(`${rigCount} rig layer${rigCount===1?'':'s'} with ${rigPoseKeys} keyed pose slot${rigPoseKeys===1?'':'s'}`);
+      if(camKeys>0) wins.push(`${camKeys} camera key${camKeys===1?'':'s'}`);
+      if(flashes>0) wins.push(`${flashes} impact/flash item${flashes===1?'':'s'}`);
+      if(captions>0) wins.push(`${captions} caption${captions===1?'':'s'}`);
+      if(p.sceneCount>1) wins.push(`${p.sceneCount} scenes in this project`);
+      if(holdCount) wins.push(`${holdCount} hold/static layer${holdCount===1?'':'s'} — useful for backgrounds/props`);
+      if(!wins.length) wins.push('Canvas is ready for drawing.');
+      if(!p.frameCount) issues.push('No frames found in this scene.');
+      else if(p.frameCount<4) issues.push(`Very short timeline (${p.frameCount} frame${p.frameCount===1?'':'s'}). Add frames; the Director needs ~2-3s (24-40 frames at 12 FPS).`);
+      if(p.fps<6) issues.push(`Very low FPS (${p.fps}). Try 10-12 FPS for readable action or 24 FPS for smoother motion.`);
+      if(p.fps>30) issues.push(`High FPS (${p.fps}). Check that holds/exposure are intentional; 24 FPS is usually plenty for 2D action.`);
+      if(rigCount===0) issues.push('No Rig layer yet. For stickman action click +Rig, or ask AI: "create a jump animation 16 frames".');
+      else if(rigPoseKeys<=rigCount && p.frameCount>1) issues.push('The rig has only its starting pose keyed. Add pose keys or an animation preset so it does not hold still.');
+      if(hidden.length) issues.push(`${hidden.length} hidden layer${hidden.length===1?'':'s'}: ${hidden.map(l=>l.name).join(', ')}. Show them before export.`);
+      if(locked.length) issues.push(`${locked.length} locked layer${locked.length===1?'':'s'}: ${locked.map(l=>l.name).join(', ')}. Unlock the layer you want to edit.`);
+      if(!camKeys) issues.push('No camera keys yet. Use "add camera shake" for impacts, or set camera keys for pans/zooms.');
+      if(!flashes) issues.push('No impact FX yet. Try "make it more dramatic" to add camera shake + impact flash.');
+      const active=allLayers[p.currentLayer-1];
+      if(active && !active.visible) issues.push(`Active layer "${active.name}" is hidden, so drawing appears to do nothing.`);
+      if(active && active.locked) issues.push(`Active layer "${active.name}" is locked; unlock it before drawing.`);
+      if(p.frameCount>1 && p.playing) issues.push('Playback is currently running; stop before making edits.');
+      next.push(rigCount===0?'Add a Rig layer (+Rig), or ask AI for a 16-frame jump/punch/walk animation.':'Use "make it more dramatic" at the impact frame, or add pose motion with an AI preset.');
+      if(p.frameCount<8) next.push('Add frames or ask AI for a 16-frame preset so there is room for anticipation, action and recovery.');
+      if(!p.proceduralScene) next.push('Use AI Review again after edits, or send the idea to Director Coach for a guided step plan.');
+    }
+    if(p.proceduralScene){
+      issues.push('Procedural scenes are read-only previews: drawing, timeline/rig/FPS edits are blocked inside the app. Change the source JSON and reopen, or click New / New at size for a drawable project.');
+      next.push('Press Play or use the Act / Speed / PRINT SPEED dock to review timing.','Use Save project to keep the linked script, or Copy scene to duplicate it.','Click New or New at size when you want to draw or edit normally.');
+    }
+    return '### Project review\n'
+      +`**Snapshot:** ${p.canvas.width}×${p.canvas.height} · ${p.fps} FPS · ${p.frameCount} frame${p.frameCount===1?'':'s'} · ${duration.toFixed(2)}s · ${p.sceneCount} scene${p.sceneCount===1?'':'s'} · ${allLayers.length} layer${allLayers.length===1?'':'s'} · ${rigCount} rig${rigCount===1?'':'s'}\n`
+      +'\n**Looks good**\n'+wins.slice(0,6).map(s=>'- '+s).join('\n')+'\n'
+      +'\n**Issues to fix**\n'+(issues.length?issues.slice(0,7).map(s=>'- '+s).join('\n'):'- No blocking issues found in this project snapshot.')+'\n'
+      +'\n**Suggested next steps**\n'+next.slice(0,4).map(s=>'- '+s).join('\n');
+  }
+
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent=msg||'';
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>toastEl.classList.remove('show'),1800);
+  }
+
+  async function writeClipboard(text){
+    text=String(text||'');
+    try{
+      if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(text); return true; }
+    }catch(e){}
+    try{
+      const ta=document.createElement('textarea');
+      ta.value=text; ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      const ok=document.execCommand('copy'); ta.remove(); return ok;
+    }catch(e){ return false; }
+  }
+
+  const ICON_COPY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>';
+  const ICON_FWD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 00-6 6v4"/></svg>';
+  const ICON_BOT='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l2 6 6.2 2-6.2 2-2 6-2-6-6.2-2 6.2-2 2-6z"/></svg>';
+  const ICON_USER='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>';
+
+  function escHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function fmtInline(s){
+    // Protect inline code first so URLs/bold inside it are not re-parsed.
+    const codes=[];
+    s=String(s).replace(/`([^`]+)`/g,(m,c)=>{ codes.push('<code>'+c+'</code>'); return '\u0001'+(codes.length-1)+'\u0001'; });
+    s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+    s=s.replace(/(https?:\/\/[^\s<>\u0001]+)/g,(m,url)=>{
+      let trail='';
+      while(/[.,;:!?*_)\]}]+$/.test(url)){ trail=url.slice(-1)+trail; url=url.slice(0,-1); }
+      if(!url) return m;
+      return '<a href="'+url+'" target="_blank" rel="noopener">'+url+'</a>'+trail;
+    });
+    s=s.replace(/\u0001(\d+)\u0001/g,(m,i)=>codes[+i]);
+    return s;
+  }
+  function renderRich(raw){
+    const lines=String(raw||'').split(/\r?\n/);
+    let html='', list=null, code=null;
+    const closeList=()=>{ if(list){ html+='</'+list+'>'; list=null; } };
+    const flushCode=()=>{ if(code!==null){ html+='<pre><code>'+escHtml(code.join('\n'))+'</code></pre>'; code=null; } };
+    for(const line of lines){
+      if(code!==null){
+        if(/^```\s*$/.test(line.trim())) flushCode(); else code.push(line);
+        continue;
+      }
+      const trim=line.trim();
+      if(/^```[\w-]*\s*$/.test(trim)){ closeList(); code=[]; continue; }
+      if(!trim){ closeList(); continue; }
+      if(/^#{1,5}\s+/.test(trim)){ closeList(); html+='<h4>'+fmtInline(escHtml(trim.replace(/^#{1,5}\s+/,'')))+'</h4>'; continue; }
+      if(/^[-*•]\s+/.test(trim)){ if(list!=='ul'){ closeList(); html+='<ul>'; list='ul'; } html+='<li>'+fmtInline(escHtml(trim.replace(/^[-*•]\s+/,'')))+'</li>'; continue; }
+      if(/^\d+[.)]\s+/.test(trim)){ if(list!=='ol'){ closeList(); html+='<ol>'; list='ol'; } html+='<li>'+fmtInline(escHtml(trim.replace(/^\d+[.)]\s+/,'')))+'</li>'; continue; }
+      closeList();
+      const lm=trim.match(/^(Feature|Where|Related|Note|Tip|Score|QA|Example|Why|Online AI unavailable|Action execution error):?\s+(.*)$/i);
+      if(lm){ html+='<p><strong>'+escHtml(lm[1])+':</strong> '+fmtInline(escHtml(lm[2]))+'</p>'; }
+      else html+='<p>'+fmtInline(escHtml(trim))+'</p>';
+    }
+    if(code!==null) flushCode();
+    closeList();
+    return html || '';
+  }
+
+  function closeForwardMenus(){
+    document.querySelectorAll('.ai-forward-menu').forEach(m=>{
+      if(m._off) document.removeEventListener('click',m._off,true);
+      m.remove();
+    });
+  }
+  function openForwardMenu(anchor, text){
+    closeForwardMenus();
+    const menu=document.createElement('div'); menu.className='ai-forward-menu';
+    const add=(label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=label; b.onclick=(e)=>{ e.stopPropagation(); closeForwardMenus(); fn(); }; menu.appendChild(b); };
+    add('Copy text', async()=>{ const ok=await writeClipboard(text); toast(ok?'Copied to clipboard':'Copy failed'); });
+    add('Send to Director Coach', ()=>{
+      const idea=$('directorIdea'), dp=$('directorPanel'), db=$('directorBtn');
+      if(idea){ idea.value=text; idea.dispatchEvent(new Event('input',{bubbles:true})); }
+      panel.classList.remove('show'); btn.setAttribute('aria-expanded','false');
+      if(dp){ dp.classList.add('show'); if(db) db.setAttribute('aria-expanded','true'); }
+      if(idea){ idea.focus(); try{ idea.setSelectionRange(idea.value.length,idea.value.length); }catch(e){} }
+      toast('Sent to Director Coach');
+    });
+    if(navigator.share) add('Share...', async()=>{ try{ await navigator.share({title:'Flipbook AI',text}); }catch(e){} });
+    anchor.appendChild(menu);
+    // Keep the menu inside the chat log: open upward near the bottom when needed.
+    const lr=log.getBoundingClientRect(), mr=menu.getBoundingClientRect();
+    if(mr.bottom > lr.bottom - 6) menu.classList.add('up');
+    if(menu.getBoundingClientRect().top < lr.top + 6) menu.classList.remove('up');
+    setTimeout(()=>{
+      if(!menu.isConnected) return;
+      const off=e=>{ if(!menu.contains(e.target)) closeForwardMenus(); };
+      menu._off=off;
+      document.addEventListener('click',off,true);
+    },0);
+  }
+
+  function attachActions(bubble){
+    const body=bubble._body; if(!body || body.querySelector('.ai-actions')) return;
+    const acts=document.createElement('div'); acts.className='ai-actions';
+    const copy=document.createElement('button'); copy.type='button'; copy.className='ai-act'; copy.title='Copy message'; copy.setAttribute('aria-label','Copy message'); copy.innerHTML=ICON_COPY+'<span>Copy</span>';
+    const fwd=document.createElement('button'); fwd.type='button'; fwd.className='ai-act'; fwd.title='Forward message'; fwd.setAttribute('aria-label','Forward message'); fwd.innerHTML=ICON_FWD+'<span>Forward</span>';
+    copy.onclick=async(e)=>{ e.stopPropagation(); const ok=await writeClipboard(bubble._rawText||''); if(ok){ copy.classList.add('copied'); const lbl=copy.querySelector('span'); if(lbl) lbl.textContent='Copied'; toast('Copied to clipboard'); setTimeout(()=>{ copy.classList.remove('copied'); if(lbl) lbl.textContent='Copy'; },1400); } else toast('Copy failed'); };
+    fwd.onclick=(e)=>{ e.stopPropagation(); if(acts.querySelector('.ai-forward-menu')){ closeForwardMenus(); return; } openForwardMenu(acts, bubble._rawText||''); };
+    acts.append(copy,fwd);
+    if(bubble._ts){ const tm=document.createElement('span'); tm.className='ai-time'; try{ tm.textContent=new Date(bubble._ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }catch(e){ tm.textContent=String(bubble._ts); } acts.appendChild(tm); }
+    body.appendChild(acts);
+  }
+
+  function setMsgText(el, text){
+    el._rawText=String(text||'');
+    el.innerHTML=renderRich(text);
+    el.classList.remove('ai-plain');
+    attachActions(el);
+    if(!bootRestoring){
+      if(el._txIndex==null){ el._txIndex=transcript.length; transcript.push({who:(el._row&&el._row.classList.contains('user'))?'user':'bot', text:el._rawText, ts:el._ts||Date.now()}); }
+      else { transcript[el._txIndex].text=el._rawText; transcript[el._txIndex].ts=el._ts; }
+      saveChat();
+    }
+    log.scrollTop=log.scrollHeight;
+  }
+
+  function addMsg(text, who='bot', opts={}){
+    const row=document.createElement('div'); row.className='aiMsg '+who;
+    const av=document.createElement('div'); av.className='ai-avatar'; av.setAttribute('aria-hidden','true'); av.innerHTML=who==='bot'?ICON_BOT:ICON_USER;
+    const body=document.createElement('div'); body.className='ai-body';
+    const bubble=document.createElement('div'); bubble.className='ai-bubble';
+    bubble._row=row; bubble._body=body; bubble._rawText=''; bubble._ts=opts.ts||Date.now();
+    if(opts.txIndex!=null) bubble._txIndex=opts.txIndex;
+    body.appendChild(bubble); row.append(av,body); log.appendChild(row);
+    if(opts.typing){ bubble.innerHTML='<span class="aiTyping" aria-label="Thinking"><i></i><i></i><i></i></span>'; }
+    else setMsgText(bubble, text);
+    log.scrollTop=log.scrollHeight;
+    return bubble;
+  }
+  function addSuggestions(items){
+    if(!items||!items.length) return;
+    const wrap=document.createElement('div'); wrap.className='ai-sug-row';
+    items.forEach(it=>{
+      const b=document.createElement('button'); b.type='button'; b.className='ai-sug'; b.textContent=it.label;
+      b.onclick=()=>{ if(asking) return; log.querySelectorAll('.ai-act-regen').forEach(x=>x.remove()); if(it.action){ addMsg(it.label,'user'); let res; try{ res=tryLocalActionCommand(it.action) || localAnswer(it.action); }catch(e){ res='Action failed: '+((e&&e.message)||e); } addMsg(res,'bot'); remember(it.label,res); addSuggestions(suggestionsFor(it.action,res)); } else { ask(it.prompt||it.label); } };
+      wrap.appendChild(b);
+    });
+    log.appendChild(wrap); log.scrollTop=log.scrollHeight;
+  }
+
+  function markLastAnswer(bubble, prompt){
+    log.querySelectorAll('.ai-act-regen').forEach(b=>b.remove());
+    if(!bubble || !bubble._body) return;
+    bubble._regenPrompt=prompt;
+    const actions=bubble._body.querySelector('.ai-actions'); if(!actions) return;
+    const btn=document.createElement('button'); btn.type='button'; btn.className='ai-act ai-act-regen'; btn.title='Regenerate answer'; btn.setAttribute('aria-label','Regenerate answer');
+    btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span>Regenerate</span>';
+    btn.onclick=(e)=>{ e.stopPropagation(); if(asking){ toast('Please wait for the current answer'); return; } regenerateFrom(bubble); };
+    const tm=actions.querySelector('.ai-time');
+    if(tm) actions.insertBefore(btn,tm); else actions.appendChild(btn);
+  }
+  async function regenerateFrom(bubble){
+    const prompt=bubble && bubble._regenPrompt; if(!prompt || asking) return;
+    closeForwardMenus();
+    const nxt=bubble._row && bubble._row.nextElementSibling;
+    if(nxt && nxt.classList.contains('ai-sug-row')) nxt.remove();
+    if(history.length>=2 && history[history.length-1].role==='assistant' && history[history.length-2].role==='user' && history[history.length-2].content===prompt) history.splice(history.length-2,2);
+    await ask(prompt,{regenBubble:bubble});
   }
 
   const KB=[
@@ -21,25 +309,30 @@
     {t:'Camera / Transform keyframes', k:['camera','zoom','angle','keyframe','tween','transform'], a:"Camera: Centre X/Y, Zoom %, Angle °, Set key/Remove/Clear, Easing. Layer Transform Keyframes: set per-layer keys and tween with easing.", where:'Right panel: Camera / Layer Transform Keyframes'},
     {t:'VFX / Audio / Export', k:['vfx','shake','flash','debris','audio','music','export','save','mp4','png'], a:"VFX: Impact shake, Impact flash, Debris burst (Angle/Spread), Glow. Impact shake also triggers AvA impact FX preview (shockwave/debris overlay). Audio: dialogue/music/effects + delays + lip sync. Export/save: Export clip, Frame PNG, Save/Open project, Preview/Export film.", where:'Right panel + Top header'},
     {t:'Motion Paths (AvA Engine)', k:['motion path','arc','parabolic','bounce path','anticipation snap','overshoot','settle','whip','ricochet','spiral','vortex','figure 8','figure eight','jitter','vibration','ava engine'], a:"Real motion-path actions (AvA engine):\n- Rig presets: jump (parabolic arc), dash (anticipation+snap), bounce (damped), float (figure-8), orbit (spiral), vibrate/jitter, ricochet, whip, settle/overshoot.\n- Layer motion path: in Layer Transform Keyframes use Motion path + Apply Path to move the current raster layer across frames (arc/bounce/dash/settle/whip/ricochet/orbit/figure8/jitter).\nAI commands: 'create a real jump animation 16 frames', 'apply arc motion path 16 frames'.", where:'Right panel: Layer Transform Keyframes > Motion path / AI assistant'},
+    {t:'Scene scripts, rig specs, and procedural scenes', k:['scene script','scene-script','procedural','rig spec','rig-spec','external json','open project','viral person','timeline_keyframes','walk cycle','walk_cycle','read-only','print speed','audio cues','acts','captions','followers'], a:"Scene-script JSON and rig-spec JSON files are imported with Open project (top bar) and open as read-only procedural previews rendered on demand from the JSON.\n- Scene-script spec (project_id / total_steps / fps / acts / captions / follower_keyframes / comments / flash_times_sec / audio_cues / style): opens as one scene named after the project, one layer, one frame per step, with a dock below the timeline. FPS is fixed by the script.\n- Scene-script dock: Act buttons jump to each act start, Restart jumps to step 0, Speed buttons (0.5x / 1x / 2x / 4x by default, from playback_speeds) change speed live without a clock jump, and the PRINT SPEED strip shows one thumbnail per second with follower counts (tap or wheel-scroll to jump). Cues from audio_cues play through the FX bus and honor FX volume/mute/pan in playback and export.\n- Static rig spec (canvas + joints + render_order) opens as one static art frame in a Stickman layer. Animated rig spec (local_walk_cycle_keyframes_24f or timeline_keyframes) opens as a procedural scene rendered with environment, camera, props, birds, particles and bezier easing at the spec fps.\n- Procedural scenes are read-only previews: drawing, frame/layer/timeline/rig/camera edits, stamps, effects, paste, rotation, FPS presets and similar changes are blocked with a notice. Playback, Copy scene (keeps the script), Save project (stores the spec as sceneScript), and Export clip/film/PNG/Spritesheet work. Click New or New at size to start a drawable project. To change a procedural scene, edit its JSON and reopen it.", where:'Top bar: Open project; bottom dock under timeline: Acts / Restart / Speed / PRINT SPEED strip'},
+    {t:'AI Assistant & Director Coach', k:['ai assistant','ai chat','director coach','director','scene plan','director plan','generate plan','stop','regenerate','forward','copy message','clear chat','chat history','review project','qa review','audit','suggest'], a:"AI Assistant (top-bar AI / sparkle button):\n- Answers questions about drawing, layers, frames, rig, camera, tween, VFX, audio, procedural scenes and export.\n- Runs safe local actions (never arbitrary code): jump/punch/kick/walk/dash/float/whip/settle presets, Arc/Bounce/Dash/Settle/Whip/Ricochet/Orbit/Figure-8/Jitter motion paths, camera shake, impact flash, debris, popup/window, popup-smash/window-smash recipes, FPS, blur/chroma, blend, text tool.\n- Reads live project state and runs a Project review (QA) that lists wins, issues and next steps.\n- Rich replies render headings, bullets, bold, inline code, code blocks and links; each answer has Copy, Forward (Copy text / Send to Director Coach / Share…), Regenerate and a timestamp.\n- Stop cancels a running request; Clear starts a new chat; the last chat is saved in this browser (localStorage).\nDirector Coach (floating button): paste a scene idea > Generate Director Plan for a 4-7 step checklist. It shows progress, scene score, suggestion cards to inject missing beats, step highlights on the required tools, a red target + ghost-pose overlay, and feedback when a click does not match. Prep Step jumps to the step time and selects tool/motion/pose; Previous, Skip Step and Restart control progress. Starters and Load Sample Plan work offline; if online generation fails a local quick plan is loaded.", where:'Top bar: AI; floating Director Coach button (bottom-right)'},
+    {t:'Project review / QA', k:['project review','review project','qa','audit','diagnose','diagnostic','what is wrong','whats wrong','check my project','health check'], a:"Ask \"Review my project\" (or click the QA review chip). The local Project review inspects the live scene and reports:\n- Snapshot: canvas size, FPS, frames, duration, scenes, layers, rigs.\n- Looks good: frame count, keyed rig poses, camera keys, flash/impact items, captions, holds.\n- Issues to fix: short timeline, very low/high FPS, no rig or unanimated rig, hidden/locked layers, hidden/locked active layer, missing camera keys/impact FX, playback running, read-only procedural scenes.\n- Suggested next steps tailored to what is missing.\nRun it again after edits to confirm fixes.", where:'AI panel: send "Review my project" or click the QA review chip'},
   ];
 
-  function addMsg(text, who='bot'){ const d=document.createElement('div'); d.className='aiMsg '+who; d.textContent=text; log.appendChild(d); log.scrollTop=log.scrollHeight; return d; }
-  function addSuggestions(items){
-    if(!items||!items.length) return;
-    const wrap=document.createElement('div');
-    wrap.style.display='flex'; wrap.style.gap='6px'; wrap.style.flexWrap='wrap';
-    items.forEach(it=>{
-      const b=document.createElement('button');
-      b.textContent=it.label;
-      b.style.fontSize='11px'; b.style.padding='4px 8px';
-      b.onclick=()=>{ if(asking) return; if(it.action) { addMsg(it.label,'user'); const res = tryLocalActionCommand(it.action) || localAnswer(it.action); addMsg(res,'bot'); remember(it.label,res); addSuggestions(suggestionsFor(it.action,res)); } else { ask(it.prompt||it.label); } };
-      wrap.appendChild(b);
-    });
-    log.appendChild(wrap); log.scrollTop=log.scrollHeight;
-  }
   function suggestionsFor(input, reply){
     const t=(input||'').toLowerCase();
-    if(/\b(jump|punch|kick|walk|wave|bounce)\b/.test(t) && /(created|animation)/i.test(reply||'')){
+    if(/^### Project review/.test(reply||'')){
+      return [
+        {label:'Project status', prompt:"What's in my current project?"},
+        {label:'Create jump action', action:'create a real jump animation 16 frames'},
+        {label:'Add camera shake', action:'add camera shake'},
+        {label:'Add impact flash', action:'add impact flash'}
+      ];
+    }
+    if(/\b(smash|smash\w*|popup|window|dramatic|impact)\b/.test(t) && /(recipe applied|impact polish|created|animation)/i.test(reply||'')){
+      return [
+        {label:'Play', action:'play animation'},
+        {label:'Project review', prompt:'Review my project for bugs and quality issues'},
+        {label:'Slower FPS', action:'make it slower'},
+        {label:'Faster FPS', action:'make it faster'}
+      ];
+    }
+    if(/\b(jump|punch|kick|walk|wave|bounce|dash|float|orbit|vibrate|jitter|ricochet|whip|settle|overshoot)\b/.test(t) && /(created|animation)/i.test(reply||'')){
       return [
         {label:'Play', action:'play animation'},
         {label:'Slower FPS', action:'make it slower'},
@@ -239,10 +532,55 @@
       /^(i want|i need|help me|let'?s)\s+(to\s+)?(create|make|generate|apply|add|set|start|stop|play|select|use|change|increase|decrease)\b/.test(t);
     const declinesAction = /\b(don't|dont|do not|can't|cannot|never|avoid|without|no)\b[\s\S]{0,40}\b(create|make|generate|apply|add|set|start|stop|play|select|use|change|animate|animation|motion path|fps|rig|jump|punch|kick|walk|wave|bounce|dash|shake|flash|debris|camera)\b/.test(t);
     if(declinesAction) return null;
+    if(t.includes('suggest') || /\b(what can you (do|animate|make|create)|what do you do|what are you (able|capable) of|what (features|actions|tools) (are|do)|all features|feature list|list (of )?(features|actions)|capabilities)\b/.test(t)){
+      return 'Real actions I can do now:\n- Create jump animation (real jump using AvA parabolic arc motion path)\n- Create punch / kick / walk / wave / bounce\n- Create dash (anticipation + snap path)\n- Create float / orbit / vibrate / ricochet / whip / settle motion-path animations\n- Apply AvA motion path to a raster layer (arc/bounce/dash/settle/whip/ricochet/orbit/figure8/jitter)\n- Add camera shake / impact flash / debris (AvA impact FX preview)\n- Change FPS (faster/slower)\n- Play/stop playback\n- Shape tween (Set Shape A then Shape Tween)\n- Set blend mode / motion blur / chroma on current layer\n- Help place text (select Text tool / set text)\n\nTry: "create a real jump animation 16 frames" or "apply arc motion path 16 frames"';
+    }
     const asksForInformation = /\b(how|why|what|where|when|which|who|is|are|do|does|did)\b/.test(t) ||
       /\b(tell me about|tell me how|explain|describe|teach me|help me with|i need help|i want to learn|i want to understand|i need to understand|i want to know|i'd like to know|i am wondering|i'm wondering|i wonder|i'm curious|i am curious|can i|could i|should i)\b/.test(t) ||
       (t.includes('?') && !directActionRequest);
     if(asksForInformation && !directActionRequest) return null;
+    const isProceduralScene = (typeof window._sceneIsProcedural==='function' && window._sceneIsProcedural());
+    const smashPopup = /\b(?:smash(?:es|ing)?|punch(?:es|ing)?|kick(?:es|ing)?|destroy(?:s|ing)?|break(?:s|ing)?|hit(?:s|ting)?)\b[\s\S]{0,28}\b(?:popup|dialog|error)\b/.test(t) ||
+      /\b(?:popup|dialog)\b[\s\S]{0,28}\b(?:smash(?:es|ing)?|punch(?:es|ing)?|kick(?:es|ing)?|destroy(?:s|ing)?|break(?:s|ing)?|hit(?:s|ting)?)\b/.test(t);
+    const smashWindow = /\b(?:smash(?:es|ing)?|punch(?:es|ing)?|kick(?:es|ing)?|destroy(?:s|ing)?|break(?:s|ing)?|hit(?:s|ting)?)\b[\s\S]{0,28}\b(?:window|desktop)\b/.test(t) ||
+      /\b(?:window|desktop)\b[\s\S]{0,28}\b(?:smash(?:es|ing)?|punch(?:es|ing)?|kick(?:es|ing)?|destroy(?:s|ing)?|break(?:s|ing)?|hit(?:s|ting)?)\b/.test(t);
+    if(smashPopup || smashWindow){
+      if(isProceduralScene) return 'This is a procedural scene preview (read-only), so scene recipes are blocked. Click New / New at size for a drawable project, then ask again.';
+      const isPopup=!!smashPopup;
+      const moveName=/\bkick\b/.test(t)?'kick':(/\bpunch\b/.test(t)?'punch':'kick');
+      const actions=[];
+      // Draw the target on a usable raster layer even if the selected layer is a rig/locked/hold layer.
+      let targetLayer=cur.l;
+      const usableRaster=i=>!!(LM[i]&&LM[i].type!=='rig'&&!LM[i].lock&&!LM[i].s);
+      if(!usableRaster(targetLayer)){
+        const found=LM.findIndex((m,i)=>usableRaster(i));
+        if(found>=0) targetLayer=found;
+        else if($('la')){ $('la').click(); targetLayer=cur.l; }
+      }
+      const rasterOk=usableRaster(targetLayer);
+      if(rasterOk && targetLayer!==cur.l) actions.push({type:'select_layer',index:targetLayer+1});
+      if(isPopup) actions.push({type:'add_popup',x:640,y:270,w:280,h:140,title:'Error',text:'Something went wrong.'});
+      else actions.push({type:'add_window',x:640,y:270,w:320,h:200,title:'System Window'});
+      if(rasterOk) actions.push({type:'debris'});
+      actions.push({type:'create_rig_layer'},{type:'preset_animation',name:moveName,frames:16},{type:'shake'},{type:'flash'});
+      let results=[];
+      try{ results=runActions(actions); }catch(err){ return 'Smash recipe error: '+((err&&err.message)||err); }
+      return `Smash scene recipe applied:\n- Target: ${isPopup?'error popup':'desktop window'} at (640, 270) on the canvas\n- Action: 16-frame rig ${moveName} preset (AvA motion path)\n- Impact: camera shake + impact flash${rasterOk?' + debris burst':''}\n\nDetails: ${results.join('; ')}\n\nTip: press Play to watch it. Ask "review my project" for QA, or "make it faster"/"make it slower" to tune FPS.`;
+    }
+    if(/\b(?:make it more dramatic|more dramatic|add drama|dramatic impact|impact burst|impact fx)\b/.test(t) ||
+       (/\b(?:add|apply)\b/.test(t) && /\b(?:all|impact|dramatic)\b/.test(t) && /\b(?:shake|flash|debris)\b/.test(t))){
+      if(isProceduralScene) return 'This is a procedural scene preview (read-only), so impact effects are blocked. Click New / New at size for a drawable project.';
+      const actions=[{type:'shake'},{type:'flash'}];
+      let rasterIdx=cur.l;
+      if(!(LM[rasterIdx] && LM[rasterIdx].type!=='rig' && !LM[rasterIdx].lock && !LM[rasterIdx].s)){
+        rasterIdx=LM.findIndex(m=>m&&m.type!=='rig'&&!m.lock&&!m.s);
+      }
+      const rasterOk=rasterIdx>=0;
+      if(rasterOk){ if(rasterIdx!==cur.l) actions.unshift({type:'select_layer',index:rasterIdx+1}); actions.push({type:'debris'}); if(rasterIdx!==cur.l) actions.push({type:'select_layer',index:cur.l+1}); }
+      let results=[];
+      try{ results=runActions(actions); }catch(err){ return 'Impact recipe error: '+((err&&err.message)||err); }
+      return 'Impact polish applied:\n- Camera shake (3-frame camera jolt)\n- Impact flash\n'+(rasterOk?'- Debris burst (multi-frame)\n':'')+'\nDetails: '+results.join('; ')+'\n\nTip: add more frames and press Play to review the hit, or ask "review my project" for QA.';
+    }
     const mpMatch = t.match(/\b(arc|parabolic|bounce|damped bounce|dash|anticipation|snap|settle|overshoot|whip|s-curve|ricochet|zigzag|orbit|spiral|vortex|figure ?8|figure-eight|jitter|vibrate)\b/);
     const wantsMotionPath = mpMatch && (t.includes('motion path') || t.includes('apply path') || t.includes('move along') || t.includes('path animation'));
     if(wantsMotionPath){
@@ -276,6 +614,10 @@
       return `Created ${r.name} animation${extra} on rig layer ${r.layer+1} (frames ${r.start}-${r.end}).\n\nTip: press Play. Ask me to add camera shake/flash/debris for impact, or say "make it faster" (set FPS).`;
     }
     if(t.includes('add rig')||t.includes('create rig')){ ensureRig(); sync(); save(); return 'Rig layer created/selected.'; }
+    if(t.includes('scene script')||t.includes('scene-script')||t.includes('procedural scene')||t.includes('rig spec')||t.includes('rig-spec')){
+      if(t.includes('import')||t.includes('open')||t.includes('load')) return 'Use Open project in the top bar and pick the scene-script JSON or rig-spec JSON. It opens as a read-only procedural preview: playback works, an Act / Speed / PRINT SPEED dock appears under the timeline, and drawing/edit tools are blocked. Save project keeps the script; click New to draw normally.';
+      return 'Scene-script and rig-spec JSON files open with Open project (top bar) as read-only procedural previews. Scene scripts get a dock under the timeline with Act buttons, Restart, Speed (0.5x/1x/2x/4x) and a PRINT SPEED thumbnail strip; FPS is fixed by the script. Editing tools are blocked on procedural scenes — change the JSON and reopen, or click New for a drawable project.';
+    }
     if(t.includes('shape tween') || (t.includes('tween') && t.includes('shape'))){
       if(t.includes('clear')){ if(typeof $('stClr')!=='undefined' && $('stClr')) $('stClr').click(); return 'Cleared shape tween selection (Shape A reset).'; }
       if(t.includes('set a')||t.includes('shape a')){ if($('stA')) $('stA').click(); return 'Set Shape A from current drawing/selection (if available).'; }
@@ -326,20 +668,21 @@
     if(t.includes('camera shake')||t==='shake'){ $('shake').click(); return 'Added camera shake.'; }
     if(t.includes('impact flash')||t==='flash'){ $('flashBtn').click(); return 'Added impact flash.'; }
     if(t.includes('debris')){ $('debris').click(); return 'Added debris burst.'; }
-    if(t.includes('review')&&t.includes('project')){ return 'QA review (quick):\n- Good: rig/camera/tween/VFX features are integrated and app now split into files.\n- Added now: shape tween (basic), text tool, layer blend/motion blur/chroma controls, eraser mode selector.\n- Risk: shape tween is basic (outline morph) and works best on simple single shapes.\n- Risk: eraser line/fill modes are UI modes but true vector fill/line erase is not fully implemented (pixel eraser still used).\n- Risk: AI actions are preset-based, not freeform drawing generation.\n- Risk: thrown-prop physics is basic and mostly updated during playback.\n- Suggestion: add per-action undo grouping and browser smoke tests for export/save/load/AI actions.'; }
-    if(t.includes('suggest') || t.includes('what can you do') || t.includes('what can you animate')){
-      return 'Real actions I can do now:\n- Create jump animation (real jump using AvA parabolic arc motion path)\n- Create punch / kick / walk / wave / bounce\n- Create dash (anticipation + snap path)\n- Create float / orbit / vibrate / ricochet / whip / settle motion-path animations\n- Apply AvA motion path to a raster layer (arc/bounce/dash/settle/whip/ricochet/orbit/figure8/jitter)\n- Add camera shake / impact flash / debris (AvA impact FX preview)\n- Change FPS (faster/slower)\n- Play/stop playback\n- Shape tween (Set Shape A then Shape Tween)\n- Set blend mode / motion blur / chroma on current layer\n- Help place text (select Text tool / set text)\n\nTry: "create a real jump animation 16 frames" or "apply arc motion path 16 frames"';
-    }
+    if(t.includes('review')&&t.includes('project')){ return projectReview(); }
     return null;
   }
 
   // One resilient request path for both chat and director mode: offline detection,
-  // short timeout, one retry on transient/network failures, no client-side TDZ bugs.
-  async function postChat(body, timeoutMs=15000){
+  // timeout aligned with the server's 45s model-fallback deadline (one client attempt
+  // on timeout; network failures retry once), no client-side TDZ bugs.
+  async function postChat(body, timeoutMs=50000, signal=null){
     if(navigator.onLine===false) throw new Error('You are offline. Built-in local actions still work.');
     let last=null;
     for(let attempt=0;attempt<2;attempt++){
+      if(signal && signal.aborted){ const u=new Error('Stopped.'); u.userStopped=true; throw u; }
       const controller=new AbortController();
+      const onOuterAbort=()=>controller.abort();
+      if(signal) signal.addEventListener('abort',onOuterAbort,{once:true});
       const timer=setTimeout(()=>controller.abort(),timeoutMs);
       try{
         const headers={'Content-Type':'application/json'};
@@ -362,28 +705,74 @@
           last=err;
         } else return {r,data};
       }catch(e){
+        if(signal && signal.aborted){ const u=new Error('Stopped.'); u.userStopped=true; throw u; }
         if(location.protocol==='file:') throw new Error('Open this app via a local web server (for example `vercel dev`) instead of double-clicking the HTML file. /api/chat cannot run from file://.');
-        if(e.name==='AbortError'){ const t=new Error('AI request timed out.'); t.status=504; last=t; }
+        if(e.name==='AbortError'){ const t=new Error('AI request timed out.'); t.status=504; t.clientTimeout=true; last=t; break; }
         else { if(e.noRetry) throw e; last=e; }
-      }finally{ clearTimeout(timer); }
+      }finally{ clearTimeout(timer); if(signal) signal.removeEventListener('abort',onOuterAbort); }
       if(attempt===0 && !(last && (last.status===401 || last.noRetry))) await new Promise(r=>setTimeout(r,600));
     }
     throw last||new Error('Request failed');
   }
 
-  async function ask(q){
+  function autoGrow(){ if(!input) return; input.style.height='auto'; input.style.height=Math.min(120,Math.max(30,input.scrollHeight))+'px'; }
+  function resetInput(){ input.value=''; autoGrow(); }
+  function setSendStop(on){
+    if(clearBtn) clearBtn.disabled=!!on;
+    if(!send) return;
+    if(on){ send.innerHTML=STOP_HTML; send.classList.add('ai-stop'); send.title='Stop generating'; send.setAttribute('aria-label','Stop generating'); send.setAttribute('aria-busy','true'); }
+    else { send.innerHTML=SEND_HTML; send.classList.remove('ai-stop'); send.title='Send (Enter)'; send.setAttribute('aria-label','Send message'); send.removeAttribute('aria-busy'); }
+  }
+
+  async function ask(q, opts={}){
     if(asking) return;
-    let s=(q||'').trim(); if(!s){ addMsg('Please enter a message.'); return; }
-    addMsg(s,'user'); input.value='';
-    const localAction = tryLocalActionCommand(s);
-    if(localAction){ addMsg(localAction,'bot'); remember(s,localAction); addSuggestions(suggestionsFor(s, localAction)); return; }
+    const fromRegen=!!(opts && opts.regenBubble);
+    let s=(q||'').trim(); if(!s){ addMsg('Please enter a message.','bot'); return; }
+    let pending;
+    if(fromRegen){
+      pending=opts.regenBubble;
+      log.querySelectorAll('.ai-act-regen').forEach(b=>b.remove());
+      pending.innerHTML='<span class="aiTyping" aria-label="Thinking"><i></i><i></i><i></i></span>';
+      pending._rawText='';
+      pending._ts=Date.now();
+      const tm=pending._body && pending._body.querySelector('.ai-time');
+      if(tm){ try{ tm.textContent=new Date(pending._ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); }catch(e){} }
+      log.scrollTop=log.scrollHeight;
+    } else {
+      log.querySelectorAll('.ai-act-regen').forEach(b=>b.remove());
+      addMsg(s,'user'); resetInput();
+      try{
+        const localInfo=localStatusAnswer(s)||localReviewAnswer(s);
+        if(localInfo){ const b=addMsg(localInfo,'bot'); remember(s,localInfo); addSuggestions(suggestionsFor(s,localInfo)); markLastAnswer(b,s); return; }
+        const localAction = tryLocalActionCommand(s);
+        if(localAction){ const b=addMsg(localAction,'bot'); remember(s,localAction); addSuggestions(suggestionsFor(s, localAction)); markLastAnswer(b,s); return; }
+      }catch(err){
+        addMsg('Local action error: '+((err&&err.message)||err),'bot');
+        return;
+      }
+      pending = addMsg('','bot',{typing:true});
+    }
+    // Regenerate should also reuse local answers/actions (review/status/recipes) instead of forcing an online call.
+    if(fromRegen){
+      try{
+        const localInfo=localStatusAnswer(s)||localReviewAnswer(s);
+        if(localInfo){ setMsgText(pending, localInfo); markLastAnswer(pending, s); remember(s,localInfo); addSuggestions(suggestionsFor(s,localInfo)); return; }
+        const localAction = tryLocalActionCommand(s);
+        if(localAction){ setMsgText(pending, localAction); markLastAnswer(pending, s); remember(s,localAction); addSuggestions(suggestionsFor(s, localAction)); return; }
+      }catch(err){
+        setMsgText(pending, 'Local action error: '+((err&&err.message)||err));
+        markLastAnswer(pending, s);
+        return;
+      }
+    }
+    log.querySelectorAll('.ai-act-regen').forEach(b=>b.remove());
     asking=true;
-    send.disabled=true;
-    send.setAttribute('aria-busy','true');
-    const pending = addMsg('Thinking...','bot');
+    activeAbort=new AbortController();
+    setSendStop(true);
     const body={
       message:s,
       history:history.slice(-10),
+      projectContext:projectSnapshot(),
       actionSchema:{
         note:'Return JSON with {"reply":"...","actions":[...]} when user asks to create/generate/do animation actions. Actions are optional.',
         supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','motion_path','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','add_window','add_popup','caption','play','stop']
@@ -391,14 +780,14 @@
     };
     try{
       let res;
-      try{ res=await postChat(body); }
+      try{ res=await postChat(body,50000,activeAbort.signal); }
       catch(e){
         if(e.status===401){
           // Missing/invalid/stale key: clear and prompt once.
           groqApiKey='';
           groqApiKey=(window.prompt('Enter your Groq API key for online AI (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
-          if(!groqApiKey){ pending.textContent='Online AI needs a Groq API key. Built-in local actions still work.'; return; }
-          res=await postChat(body);
+          if(!groqApiKey){ setMsgText(pending,'Online AI needs a Groq API key. Built-in local actions still work.'); markLastAnswer(pending, s); return; }
+          res=await postChat(body,50000,activeAbort.signal);
         } else throw e;
       }
       const {data}=res;
@@ -411,24 +800,27 @@
         catch(e){ actionReport = "\n\nAction execution error: " + (e.message||e); }
       }
       const finalReply = (reply || localAnswer(s)) + actionReport;
-      pending.textContent = finalReply;
+      setMsgText(pending, finalReply);
+      markLastAnswer(pending, s);
       addSuggestions(suggestionsFor(s, finalReply));
       remember(s,finalReply);
     }catch(err){
+      if(err && err.userStopped){ setMsgText(pending,'Stopped generating.'); markLastAnswer(pending, s); return; }
       if(err && err.status===401) groqApiKey='';
       const fallback = localAnswer(s);
-      pending.textContent = fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant.)";
+      setMsgText(pending, fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant.)");
+      markLastAnswer(pending, s);
       remember(s,fallback);
     }finally{
       asking=false;
-      send.disabled=false;
-      send.removeAttribute('aria-busy');
+      activeAbort=null;
+      setSendStop(false);
     }
   }
 
   window.generateDirectorPlan = async function(promptText){
     const call=async()=>{
-      const {data}=await postChat({message:promptText,mode:'director_plan'},20000);
+      const {data}=await postChat({message:promptText,mode:'director_plan'},50000);
       return data;
     };
     let data;
@@ -445,11 +837,75 @@
     return data.plan;
   };
 
-  btn.onclick=()=>{panel.classList.toggle('show'); if(panel.classList.contains('show')){ input.focus(); if(!panel.dataset.init){ panel.dataset.init='1'; addMsg("Hi - I'm the Flipbook Studio AI assistant (QA + animation helper).\n\nI can:\n- Explain features and where to click\n- Check if a feature exists (and suggest workaround if not)\n- Review project/code behavior as QA\n- Create real rig animation actions (wave, punch, kick, jump, walk, bounce)\n\nTry: \"Create a real jump animation 16 frames\" or \"Create a punch animation\"."); addSuggestions([{label:'Jump action', action:'create a real jump animation 16 frames'},{label:'Punch action', action:'create a punch animation 16 frames'},{label:'Walk action', action:'create a walk animation 16 frames'}]); } } };
-  close.onclick=()=>panel.classList.remove('show');
-  addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('show')){panel.classList.remove('show');btn.focus()}});
-  send.onclick=()=>ask(input.value);
-  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault(); ask(input.value);}});
+  function showWelcome(){
+    addMsg("Hi, I'm **Flipbook AI** — your studio copilot.\n\n### What I can do\n- **Answer questions** about drawing, layers, rigs, camera, timeline and exports\n- **Run actions** like creating jump / punch / walk rig animations, camera shake, flash and motion paths\n- **Explain procedural scenes** imported from scene-script JSON or rig-spec JSON, including their dock and read-only guard\n- **Review this project** for bugs, gaps and quality issues\n- **Read your live project state** (canvas, FPS, frames, scenes, layers, current tool)\n\nTry a suggestion below or just type your question.",'bot');
+    addSuggestions([
+      {label:'Jump action', action:'create a real jump animation 16 frames'},
+      {label:'Punch action', action:'create a punch animation 16 frames'},
+      {label:'Walk action', action:'create a walk animation 16 frames'},
+      {label:'Scene scripts', prompt:'How do scene scripts and rig specs work?'},
+      {label:'Project status', prompt:"What's in my current project?"},
+      {label:'Review project', prompt:'Review my project for bugs and quality issues'},
+      {label:'What can you do?', prompt:'What can you animate?'}
+    ]);
+  }
+  function openPanel(){ panel.classList.add('show'); btn.setAttribute('aria-expanded','true'); input.focus(); if(!panel.dataset.init){ panel.dataset.init='1'; showWelcome(); } }
+  function closePanel(){ panel.classList.remove('show'); btn.setAttribute('aria-expanded','false'); closeForwardMenus(); }
+  // Shared entry point for other panels (e.g. Director question redirect).
+  window.openAIAssistant=async function(text, opts){
+    openPanel();
+    if(text!=null && String(text).trim()){
+      input.value=String(text); autoGrow();
+      if(!opts || opts.autoSend!==false){ await ask(input.value); return; }
+    }
+    input.focus();
+    try{ input.setSelectionRange(input.value.length,input.value.length); }catch(e){}
+  };
+
+  btn.onclick=()=>{ if(panel.classList.contains('show')) closePanel(); else openPanel(); };
+  close.onclick=closePanel;
+  addEventListener('keydown',e=>{ if(e.key==='Escape'&&panel.classList.contains('show')){ closePanel(); btn.focus(); } });
+  send.onclick=()=>{ if(asking){ if(activeAbort) activeAbort.abort(); return; } ask(input.value); };
+  input.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); if(asking) return; ask(input.value); } });
+  input.addEventListener('input',autoGrow);
+  if(pasteBtn) pasteBtn.onclick=async()=>{
+    try{
+      if(navigator.clipboard && navigator.clipboard.readText){
+        const t=await navigator.clipboard.readText();
+        if(t){ input.value = input.value ? (input.value + (/\s$/.test(input.value)?'':'\n') + t) : t; autoGrow(); input.focus(); toast('Pasted from clipboard'); }
+        else toast('Clipboard is empty');
+      } else { input.focus(); toast('Press Ctrl/Cmd+V to paste'); }
+    }catch(e){ input.focus(); toast('Press Ctrl/Cmd+V to paste'); }
+  };
+  if(clearBtn) clearBtn.onclick=()=>{
+    if(asking){ toast('Please wait for the current answer'); return; }
+    log.replaceChildren(); history.length=0; transcript=[]; clearSavedChat(); input.value=''; autoGrow(); closeForwardMenus(); showWelcome(); input.focus(); toast('Started a new chat');
+  };
   panel.querySelectorAll('#aiChips button[data-q]').forEach(b=>b.onclick=()=>ask(b.dataset.q));
-  // chips are defined in HTML; keep them as quick action suggestions
+
+  // Restore the last chat from this browser (localStorage), if any.
+  (function restoreChat(){
+    let raw=null; try{ raw=localStorage.getItem(CHAT_KEY); }catch(e){}
+    if(!raw) return;
+    try{
+      const saved=JSON.parse(raw);
+      const msgs=Array.isArray(saved && saved.messages)? saved.messages.filter(m=>m && typeof m.text==='string' && (m.who==='user'||m.who==='bot')).slice(-40):[];
+      if(!msgs.length) return;
+      // A lone welcome greeting is better regenerated fresh so its suggestion chips return.
+      if(msgs.length===1 && msgs[0].who==='bot' && msgs[0].text.includes('your studio copilot')) return;
+      bootRestoring=true;
+      msgs.forEach((m,i)=>addMsg(m.text, m.who, {ts:m.ts, txIndex:i}));
+      bootRestoring=false;
+      transcript=msgs.map(m=>({who:m.who, text:m.text, ts:m.ts||Date.now()}));
+      if(Array.isArray(saved.history)){
+        saved.history.slice(-12).forEach(h=>{ if(h && (h.role==='user'||h.role==='assistant') && typeof h.content==='string') history.push({role:h.role,content:h.content}); });
+      }
+      panel.dataset.init='1';
+      log.scrollTop=log.scrollHeight;
+    }catch(e){ bootRestoring=false; }
+  })();
+  // If another feature (e.g. Director's question redirect) opens the panel before load finishes,
+  // initialize it just like a normal first open.
+  if(panel.classList.contains('show') && !panel.dataset.init){ panel.dataset.init='1'; showWelcome(); input.focus(); }
+  autoGrow();
 })();

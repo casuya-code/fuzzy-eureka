@@ -131,7 +131,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-23.4';
+const USER_MANUAL_VERSION='2026-12-24.4';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -171,7 +171,7 @@ const USER_MANUAL_SECTIONS=[
     ['Alpha checkbox','Affects Frame PNG, Spritesheet, and PNG Seq only. ON = transparent background (no paper fill). OFF = normal paper/background color.'],
     ['Scene dropdown','Selects the active scene. Switching scenes saves current scene state in memory.'],
     ['+ Scene','Creates a new blank scene (default Color/Lines layers, one frame).'],
-    ['Copy scene','Duplicates the current scene (layers, frames, camera, audio refs, props/settings tied to scene) and switches to the copy.'],
+    ['Copy scene','Duplicates the current scene (layers, frames, camera, audio refs, props/settings tied to scene) and switches to the copy. For a procedural scene-script scene the copy keeps the script live.'],
     ['Rename scene','Renames the current scene.'],
     ['Scene <- / Scene ->','Moves the current scene earlier/later in film order.'],
     ['Delete scene','Deletes current scene (needs a second click to confirm). At least one scene remains.'],
@@ -182,7 +182,7 @@ const USER_MANUAL_SECTIONS=[
     ['New at size','Starts a new blank project at selected canvas size. Double-click confirm because it clears the current project.'],
     ['Canvas label (e.g. 960x540)','Shows current active canvas size.'],
     ['Save project','Downloads a full project JSON file (.flipbook.json) including scenes/frames/layers/rigs/camera/props/audio data where available.'],
-    ['Open project','Loads a .flipbook.json project file from your device.'],
+    ['Open project','Loads a .flipbook.json project file from your device. It also accepts external scene-script JSON and rig-spec JSON files (static or animated); those open as read-only procedural previews with their own dock below the timeline (see "Scene scripts, rig specs and procedural scenes").'],
     ['New','Starts a new blank project at current size. Double-click confirm because it clears current project.'],
     ['Theme','Toggles light/dark theme.'],
     ['Panel','Shows/hides the right side panel. Useful on phone/tablet.'],
@@ -217,7 +217,7 @@ const USER_MANUAL_SECTIONS=[
     ['Scrub slider','Drag to jump quickly between frames.'],
     ['Frame picker','Type a frame number and press Enter to jump straight to that frame. The total frame count is shown next to it.'],
     ['Prev / Next frame buttons','Move one frame backward/forward. Keyboard: Left/Right arrows.'],
-    ['FPS input','Playback speed in frames per second. Higher = faster playback.'],
+    ['FPS input','Playback speed in frames per second. Higher = faster playback. In a scene-script/procedural preview the FPS is fixed by the script: changing it or pressing a FPS preset is refused with a notice.'],
     ['12 FPS / 24 FPS','Quick FPS presets.'],
     ['Auto-key','When on, Move/Rotate/Scale drags and the toolbar Spin buttons create or update a transform keyframe on the active raster layer at the current frame instead of only changing that frame. Transform and camera edits are undoable with Ctrl/Cmd+Z.'],
     ['Layer timeline row','Controls the active layer timeline. Set key adds/updates a full transform key at the current frame; Delete key removes it. From/To, Type (Motion / Classic / Shape), Ease and Add span create an interpolation span and automatically add endpoint keys if missing. Ease includes Custom cubic (P1/P2 bezier control points). Remove span deletes explicit span(s) covering the current frame. Auto spans lets adjacent keys interpolate automatically; Hold only keeps keys static with no interpolation; Clear track removes all timeline keys and spans on the active layer. Rig layers use pose keyframes instead.'],
@@ -350,24 +350,44 @@ const USER_MANUAL_SECTIONS=[
     ['Limits (current)','This is an Animate-class foundation slice, not full parity: no boolean shape merge/cut, paint-bucket gap closing, pen-pressure/custom brush stroke profiles, full SVG import fidelity (patterns, clip/mask paths, <use> instances, text, filters, nested viewBox scaling), on-canvas gradient stop/opacity handles (edit stops in the Vector shapes panel list instead), or full symbol/text engine parity yet. Vector multi-select basics are implemented (Shift-click / shape list buttons), and basic per-node stroke width profiles are available in the Vector shapes panel. See docs/ANIMATE_PARITY_ROADMAP.md.']
   ]},
   {t:'AI Assistant and Director Coach (how to use)',items:[
-    ['Open AI','Click AI button (top bar). Panel includes quick chips, chat log, and input box.'],
-    ['What AI can do','Explains features, tells you where to click, gives QA/review feedback, and runs safe predefined actions (rig presets, camera shake/flash, FPS, playback, motion paths, etc.).'],
-    ['What AI cannot do','It cannot generate arbitrary drawings/images from text and cannot run arbitrary code. It uses safe predefined app actions.'],
+    ['Open AI','Click AI in the top bar. The redesigned panel has a header with Clear chat and Close icons, a scrollable chat log, quick prompt chips, and a multiline composer with Paste and Send.'], 
+    ['Composer controls','Type in the composer and press Enter to send, or Shift+Enter for a new line (the box grows up to 120px). Paste appends clipboard text (uses the browser Clipboard API where allowed; otherwise press Ctrl/Cmd+V). Send shows animated thinking dots while waiting.'],
+    ['Message display and actions','AI answers render as formatted chat bubbles with headings, bold text, bullet/numbered lists, inline code, code blocks and links, plus a timestamp. Hover or focus a message for Copy, Forward and (on the latest AI answer) Regenerate. Copy puts the raw answer on the clipboard. Forward opens a menu: Copy text, Send to Director Coach (moves the message into the Director idea box and opens Director), and Share... when the browser supports Web Share. Regenerate re-asks the same prompt and replaces the answer in place.'],
+    ['Stop generation','While an answer is generating, the Send button becomes Stop. Click Stop to cancel the request; the bubble shows "Stopped generating." and the chat stays usable.'],
+    ['Chat history and project awareness','The chat is saved in this browser (localStorage) and restored when you reopen the AI panel; Clear chat erases it. Each request includes a live project snapshot (canvas size, FPS, frame count/current frame, current scene, tool, layers, procedural flag) so the AI can answer status questions. Local quick answer: ask "What\'s in my current project?" or click Project status.'],
+    ['Clear chat','Click the + icon in the AI header to start a new chat (clears the log/saved history and shows the welcome message). Disabled while an answer is generating.'],
+    ['What AI can do','Explains features, tells you where to click, runs a live Project review (QA), runs safe predefined actions (rig presets, camera shake/flash, FPS, playback, motion paths, etc.), applies one-sentence scene recipes, and explains procedural scene-script / rig-spec previews and their dock.'],
+    ['Project review (QA)','Ask "Review my project" or click the QA review chip for an instant local report (no API needed): snapshot (canvas, FPS, frames, duration, scenes, layers, rigs), what looks good, issues to fix (short timeline, FPS extremes, missing/unkeyed rig, hidden/locked layers, missing camera keys or impact FX, playback running, read-only procedural scene) and suggested next steps. Run it again after edits.'],
+    ['Scene recipes','Examples: "smash a popup", "kick the desktop window", "punch a popup", "make it more dramatic" / "add impact fx". A smash recipe adds the popup or window target, a 16-frame kick/punch rig animation, camera shake, impact flash and (on a raster layer) a debris burst; the dramatic recipe adds shake + flash + debris. Recipes are blocked in read-only procedural previews.'],
+    ['What AI cannot do','It cannot generate arbitrary drawings/images from text and cannot run arbitrary code. It uses safe predefined app actions. It cannot import files for you; use Open project.'],
     ['AI key (Groq)','Online AI asks for your Groq API key per visitor/tab. Key is used for the request and cleared on API errors. If deployment has server-side GROQ_API_KEY, that may be used as fallback.'],
-    ['AI troubleshooting','If opened as file://, online AI will fail; use `vercel dev` or deployed HTTPS URL. If model/key fails, re-enter key.'],
-    ['Director Coach button','Opens Director panel (scene planning/checklist overlay).'],
-    ['Director workflow','Write a scene idea (action/shot), click Generate Director Plan, then follow steps. Use Skip Step / Hide Guide Overlay as needed. Load Sample Plan gives an offline example.'],
-    ['Director input rule','Director expects a scene idea, not a question. Question-like input is redirected to AI chat.'],
-    ['Director status/notes/suggestions','Panel shows plan status, notes, suggestions (can be added), and step checklist with active/completed/skipped states.']
+    ['AI troubleshooting','If opened as file://, online AI will fail; use `vercel dev` or deployed URL. If model/key fails, re-enter key. Copy/Paste/Share fall back to manual selection or clipboard shortcuts when browser permissions block them.'],
+    ['Director Coach button','Opens the redesigned AI Director panel (scene planning with progress bar, scene score, suggestions and a step checklist overlay).'],
+    ['Director workflow','Write a scene idea (action/shot) or click a starter chip (Jump + popup smash / Toolbar bounce / Desktop dash), click Generate Director Plan (or Ctrl/Cmd+Enter in the idea box), then follow steps. If online generation fails (offline, no key, invalid reply) a local quick plan is loaded from your idea keywords so you can keep working. Load Sample Plan gives an offline example.'],
+    ['Director input rule','Director expects a scene idea, not a question. Question-like input is redirected to AI chat (with the question pre-filled and sent).'],
+    ['Director step controls','Checklist items show time + required tool/pose/motion chips; click (or press Enter on) a step to jump the playhead to its time. Prep Step jumps to the step time, selects the Move tool for Move steps, presets the required pose/motion for the check and sets the motion-path dropdown, then you click the highlighted action button (+Rig, Desktop window, Impact FX or Stamp prop) if the step has one and click the red target. Previous reopens the prior step; Skip Step skips; Restart clears all progress; Hide/Show Guide Overlay toggles the red target, ghost pose and path overlay.'],
+    ['Director feedback and persistence','Each completed step shows a green confirmation ring and advances the progress bar; a mismatched canvas click explains exactly what is missing (tool, pose, motion, playhead time, distance to target, or clicking +Rig first for hero steps). Selections reset between steps so each action is deliberate. The current plan and progress (completed/skipped, current step) are saved in this browser (localStorage) and restored on reload.'],
+    ['Director status/notes/suggestions','Panel header shows plan status (sample / local quick plan labels included); the overview shows the scene score pill and progress count/percent; suggestion cards can be added into the plan; the step checklist shows active/completed/skipped states with a highlighted current step.']
+  ]},
+  {t:'Scene scripts, rig specs and procedural scenes',items:[
+    ['What is a procedural scene?','An imported JSON description (not drawn frames) that the app renders on demand. Examples: a scene-script film spec (project_id / total_steps / fps / acts / captions / follower_keyframes / comments / flash_times_sec / audio_cues / style), a static rig-spec (canvas + joints + render_order), or an animated rig spec (canvas + local_walk_cycle_keyframes_24f or timeline_keyframes, fps, optional environment/camera/props/walk_mechanics/interpolation). Open the file with Open project.'],
+    ['Scene-script film preview','The spec becomes one scene named after project_id / animation_id with a single "Scene Script" layer and one frame per step (total_steps / total_frames / duration_seconds × fps). Playback and export render the parented hero, HUD follower pill, acts/backgrounds, captions, comments, flash frames, camera shake, floor/stairs/props and title cards from the spec. FPS comes from the spec (fps / frame_rate / step_sec) and is locked.'],
+    ['Scene-script dock (below timeline)','Appears only while a procedural scene is active. Header shows title, current Act label, Speed buttons (0.5× / 1× / 2× / 4× by default from playback_speeds; changing speed mid-playback keeps the clock continuous), Restart (jumps to step 0), and one button per Act (jumps to that act start).'],
+    ['PRINT SPEED strip','A horizontal strip of one thumbnail per second of film time with the follower count at that second; thumbnails are drawn lazily and refreshed when fonts load. Click a thumbnail (or use the mouse wheel over the strip) to jump to that second. The readout shows step / total, time / duration, current second and live follower count; the active second and act auto-highlight and auto-scroll during playback.'],
+    ['Rig-spec previews','A static rig spec (joints + render_order) opens as one static art frame in a single "Stickman" layer. An animated rig spec (local_walk_cycle_keyframes_24f or timeline_keyframes) opens as a procedural scene with one frame per timeline frame at the spec fps, rendered with the layered environment, camera, birds, particles, props/phone/stand, outlines and bezier easing. Both are read-only previews.'],
+    ['Read-only guard on procedural scenes','Drawing, editing, frame/layer/camera/timeline/range operations, rig/pose edits, stamps, debris, shatter, smear, trail, backdrops, paste, rotation/spin, FPS presets and similar mutations are blocked with a notice ("This is a procedural scene preview (read-only)..."). You can still play/scrub/view, copy the scene (the copy keeps the scene script), save the project, and export clip/film/PNG/spritesheet. Use New or New at size to start a drawable project.'],
+    ['Scene-script audio cues','If the spec has audio_cues, cues fire during playback and are synthesized/scheduled through the FX audio bus. Exports (fast clip, film, realtime recorder) include the same cues and honor the FX volume, mute and pan controls. Cue definitions accept time_sec / step / sec, or a step_range with every_steps_before_55s / every_steps_after_55s, plus type and freq_hz.'],
+    ['Saving and copying script scenes','Save project writes the original spec back as the scene\'s sceneScript (frames are not baked), so reopening restores the procedural preview and dock. Copy scene duplicates the script scene and keeps it live. Autosave pauses for procedural previews so it does not overwrite a working project.'],
+    ['Limits of procedural previews','Procedural scenes cannot be painted over, keyframed, or converted to raster frames. They have one render layer; edit the source JSON and reopen it to change timing, acts, captions, cues or rigs. Scene-script rendering is a separate code path from normal frame compositing, so normal editing tools do not modify it.']
   ]},
   {t:'Saving, exporting, and file behavior',items:[
     ['Autosave','The app autosaves in browser storage (local) when possible. This is convenience, not a replacement for file saves.'],
-    ['Save project (.flipbook.json)','Best for full editable backup/sharing. Includes project structure (scenes, frames, layers, rigs, camera, props, etc.).'],
-    ['Open project','Loads a saved .flipbook.json project.'],
+    ['Save project (.flipbook.json)','Best for full editable backup/sharing. Includes project structure (scenes, frames, layers, rigs, camera, props, etc.) and stores imported scene-script specs as sceneScript so procedural scenes survive save/open.'],
+    ['Open project','Loads a saved .flipbook.json project. Also accepts external scene-script JSON and rig-spec JSON (see the procedural-scenes section).'],
     ['Frame PNG','Single frame image export. Good for thumbnails or quick sharing.'],
     ['Spritesheet','One image containing a frame range in a grid. Good for game engines/pipelines.'],
     ['PNG Seq (ZIP)','One PNG per frame in a ZIP. Good for external video editors/compositors.'],
-    ['Export clip / Export film','Video export. Clip = current scene range. Film = all scenes in sequence. Video frames are sampled continuously at scene FPS (fractional timeline interpolation included), with total duration and audio timing preserved. Audio support depends on browser/export path.'],
+    ['Export clip / Export film','Video export. Clip = current scene range. Film = all scenes in sequence. Video frames are sampled continuously at scene FPS (fractional timeline interpolation included), with total duration and audio timing preserved. Procedural scene-script scenes are rendered from their script and their audio cues are mixed through the FX bus. Audio support depends on browser/export path.'],
     ['Alpha exports','Use Alpha checkbox for transparent PNG/Spritesheet/PNG Seq. Video export does not use the same transparent-alpha workflow.']
   ]},
   {t:'Keyboard shortcuts and tips',items:[
@@ -385,12 +405,12 @@ const USER_MANUAL_SECTIONS=[
   ]},
   {t:'Troubleshooting and known limits',items:[
     ['AI says local file / CORS / 404','Open via deployed URL or run locally with `vercel dev` so `/api/chat` exists.'],
-    ['Director returns invalid plan / 502','Retry with a clear scene idea (not a question). Check Groq key/model availability. If needed, use AI chat for guidance.'],
+    ['Director returns invalid plan / 502','Retry with a clear scene idea (not a question). If online fails the app now loads a local quick plan from your idea keywords (labelled "Local quick plan"); check Groq key/model availability for AI-generated plans. Use AI chat for guidance.'],
     ['Video export fails','Browser codec support varies. Try another browser, shorter range, or use PNG Seq/Spritesheet.'],
     ['No sound in export/playback','Make sure audio files are imported and browser allows playback. Some exports depend on supported recorder/encoder paths.'],
     ['Saved project missing some media','Use Save project for full project JSON; also keep original imported media files when possible.'],
     ['Manual is master reference (IMPORTANT)','Whenever any UI/feature changes, update `USER_MANUAL_SECTIONS` in `js/app/08-frames-manual-boot.js` (and bump `USER_MANUAL_VERSION`) in the same change. Keep `index.html` and `Flipbook Studio.html` synced.'],
-    ['Current limits','No full bone/mesh IK rig, no full Animate-style Movie Clip/Graphic/Button symbol authoring system (nested-cycle editing/symbol-instance foundations exist), no 3D/parallax camera, no full shape boolean/paint-bucket workflow, no node compositor, no arbitrary AI image generation, and shape tween/physics are still basic. Vector paths now support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap).']
+    ['Current limits','No full bone/mesh IK rig, no full Animate-style Movie Clip/Graphic/Button symbol authoring system (nested-cycle editing/symbol-instance foundations exist), no 3D/parallax camera, no full shape boolean/paint-bucket workflow, no node compositor, no arbitrary AI image generation, and shape tween/physics are still basic. Vector paths now support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap). Imported scene-script and rig-spec scenes are read-only procedural previews: edit the JSON and reopen rather than editing frames in the studio.']
   ]}
 ];
 function openManual(){

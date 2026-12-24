@@ -5,6 +5,7 @@
 - Keep `index.html` and `Flipbook Studio.html` in sync.
 - Keep the project Vercel-friendly (static frontend + `api/` serverless functions).
 - Do not commit secrets. Use `.env.example` as a template.
+- When UI/behavior changes, update the in-app manual (`js/app/08-frames-manual-boot.js`), `MASTER FLIPBOOK ANIMATION STUDIO.md`, and the AI knowledge (`js/ai-assistant.js` + `api/chat.js`).
 
 ## Local checks
 
