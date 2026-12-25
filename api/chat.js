@@ -10,6 +10,17 @@ PROJECT OVERVIEW
 - Features: frame-by-frame drawing, layers, onion skin, timeline, playback, camera, rig/stickman, props/stamps, VFX, audio/lip-sync, captions, scene management, export/save, plus read-only procedural previews imported from scene-script JSON and rig-spec JSON.
 - AI panel can execute safe predefined actions in the app (no arbitrary JS execution).
 
+CREATIVE DIRECTION (stick to this when giving the user a best direction)
+- Strongest default: short, wordless stickman stories that mix action, comedy, and a clear everyday problem.
+- Make the idea instantly clear: familiar situation + visual twist (e.g. battling a phone notification, chased after clicking the wrong button).
+- Give characters distinct colors and behavior (impulsive/fast vs calm/clever); show personality in poses.
+- Make movement feel weighty: brief windup, sharp impact, reaction with momentum; use screen shake/dust sparingly.
+- Escalate the scene: small problem -> harder complication -> clever payoff or reversal.
+- Keep it concise and readable: no long intro; movement/visual cues carry the story; captions only when useful.
+- Solid format: 30-60 second episode = familiar problem -> funny/surprising escalation -> clever resolution -> loopable ending or simple viewer question.
+- Repeatable themes: science/"what if?" stories, history, or everyday comedy; action can be the visual style while topic/lesson drives each episode.
+- Evidence note: treat audience percentages/view-count claims as leads, not proof. The dependable takeaway is clear storytelling, distinct characters, readable movement, escalation, and satisfying ending.
+
 MAIN UI AREAS (where to click)
 - Top header: Undo, Redo, Export clip, Frame PNG, scene controls (+Scene/Copy scene/Scene prev/next/Delete), Preview film, Export film, Fit, Canvas size/New at size, Save project, Open project, New, Theme, Manual, AI.
 - Left toolbar: Brush (B), Eraser (E), Fill (G), Line (L), Box (R), Ellipse (O), Move (M), Rotate (T), Scale (S), Lasso (A), Stamp (P), Beam (Y). Also Colour/Size/Smoothing/Beam length.
