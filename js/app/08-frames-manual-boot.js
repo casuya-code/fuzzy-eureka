@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-24.92';
+const USER_MANUAL_VERSION='2026-12-24.93';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -337,7 +337,7 @@ const USER_MANUAL_SECTIONS=[
     ['Effect clips list','Shows frame-placed sound effects. Use + Effect here / - Effect in timeline.'],
     ['Lip-sync shapes (Shut/Small/Mid/Wide)','On a mouth layer/frame, capture mouth shapes; then Apply to range using dialogue audio and sensitivity. Clear shapes resets saved mouth shapes.'],
     ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead. Click to scrub; the waveform shows current time/frame. Alt+click sets From frame, Shift+click sets To frame (range highlight updates). Drag near the From/To range edge on the waveform to move that range endpoint. Use Set In / Set Out to set range endpoints at the current frame, or Clear range. The From/To frame range is highlighted on the waveform when set. Dialogue fade in/out markers are shown as dashed lines when set. Caption ranges, flash frame ticks, and camera keyframe ticks are shown as read-only markers.'],
-    ['Per-track audio mixer (Solo / Fade / Trim)','Audio Waveform panel has a mixer row for each track (D = Dialogue, M = Music, FX). Solo plays only soloed tracks (when any Solo is on, non-soloed tracks are silent; a Mute checkbox on a track still silences it). Fade in/out (seconds) ramps that track clip up from silence at its start and down at its end. Trim in/out (seconds) cuts that much audio from the start/end of the track file (delays still shift the trimmed clip in the scene). Values are saved per scene, copied with Duplicate scene, and applied in live playback and fast export. Fade/Trim apply to each track audio file; FX timeline clips follow FX Solo/Mute/volume and scene-wide Fade in/out.'],
+    ['Per-track audio mixer (Solo / Fade / Trim)','Audio Waveform panel has a mixer row for each track (D = Dialogue, M = Music, FX). Solo plays only soloed tracks (when any Solo is on, non-soloed tracks are silent; a Mute checkbox on a track still silences it). Fade in/out (seconds) ramps that track clip up from silence at its start and down at its end. Trim in/out (seconds) cuts that much audio from the start/end of the track file (delays still shift the trimmed clip in the scene). Values are saved per scene, copied with Duplicate scene, and applied in live playback and fast export. Fade/Trim apply to each track audio file; FX timeline clips follow FX Solo/Mute/volume and scene-wide Fade in/out. Waveform also shows draggable per-track trim/fade handle markers (basic).'],
     ['Mute / pan / scene fade','Mute checkboxes mute Dialogue/Music/FX. Pan sliders set stereo pan per track. Scene-wide Fade in/out (s) applies to the whole mix in playback and fast export; per-track fade/trim lives in the mixer rows above.']
   ]},
   {t:'Vector shapes and SVG export (Phase 1A)',items:[

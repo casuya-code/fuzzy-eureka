@@ -1659,10 +1659,42 @@ async function drawWave(){
   const rfa=rfEl&&rfEl.value?Math.min((s?.frames||[]).length,Math.max(1,Math.round(+rfEl.value)))-1:-1;
   const rtb=rtEl&&rtEl.value?Math.min((s?.frames||[]).length,Math.max(1,Math.round(+rtEl.value)))-1:-1;
   if(rfa>=0||rtb>=0){ const a=rfa>=0?rfa:0; const b=rtb>=0?rtb:((s?.frames||[]).length-1); const x0=xForSec(tOf(a)); const x1=xForSec(tOf(b)+(((s?.frames||[])[b]?.h||1)/fps)); g.fillStyle='rgba(125,249,255,0.08)'; g.fillRect(x0,0,Math.max(1,x1-x0),Hc); g.strokeStyle='rgba(125,249,255,0.35)'; g.strokeRect(x0+0.5,0.5,Math.max(1,x1-x0)-1,Hc-1); }
-  // fade markers (dialogue)
+  // fade markers (dialogue) + per-track fade/trim handles (7.2 scoped)
   const afIn = +s?.afIn||0, afOut=+s?.afOut||0;
   if(afIn>0){ const x=xForSec(Math.min(totalDur,afIn)); g.strokeStyle='rgba(255,220,120,.8)'; g.setLineDash([3,3]); g.beginPath(); g.moveTo(x+0.5,0); g.lineTo(x+0.5,Hc); g.stroke(); g.setLineDash([]); }
   if(afOut>0){ const x=xForSec(Math.max(0,totalDur-afOut)); g.strokeStyle='rgba(255,160,120,.8)'; g.setLineDash([3,3]); g.beginPath(); g.moveTo(x+0.5,0); g.lineTo(x+0.5,Hc); g.stroke(); g.setLineDash([]); }
+  // per-track trim/fade handles (D/M/F) - visual + draggable
+  try{
+    const amix = (window.AvaAudioMix?window.AvaAudioMix.normAmix(s?.amix):((s?.amix)||{}));
+    const rows=[{k:'d',y:2,h:12,color:'#4fb0ff',delay:+(s?.d1||0)},{k:'m',y:16,h:12,color:'#7ee787',delay:+(s?.d2||0)},{k:'f',y:30,h:12,color:'#ffb86b',delay:+(s?.d3||0)}];
+    window.__waveHandles=[];
+    for(const r of rows){
+      const t=amix[r.k]||{fi:0,fo:0,ti:0,to:0};
+      const xTi=xForSec(Math.max(0,r.delay + (+t.ti||0)));
+      const xFi=xForSec(Math.max(0,r.delay + (+t.ti||0) + (+t.fi||0)));
+      // end markers are relative to totalDur minus trimOut/fadeOut (approx visual aid)
+      const xTo=xForSec(Math.max(0,totalDur - (+t.to||0)));
+      const xFo=xForSec(Math.max(0,totalDur - (+t.to||0) - (+t.fo||0)));
+      g.strokeStyle=r.color; g.globalAlpha=0.55; g.setLineDash([2,2]);
+      g.beginPath(); g.moveTo(xTi+0.5,r.y); g.lineTo(xTi+0.5,r.y+r.h); g.stroke();
+      g.beginPath(); g.moveTo(xTo+0.5,r.y); g.lineTo(xTo+0.5,r.y+r.h); g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha=0.9;
+      g.fillStyle=r.color;
+      // trim handles (triangles)
+      g.beginPath(); g.moveTo(xTi+0.5,r.y); g.lineTo(xTi+4.5,r.y+4); g.lineTo(xTi+0.5,r.y+8); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(xTo+0.5,r.y); g.lineTo(xTo-4.5,r.y+4); g.lineTo(xTo+0.5,r.y+8); g.closePath(); g.fill();
+      // fade handles (small diamonds)
+      const drawDia=(x,y)=>{ g.beginPath(); g.moveTo(x,y-3); g.lineTo(x+3,y); g.lineTo(x,y+3); g.lineTo(x-3,y); g.closePath(); g.fill(); };
+      if((+t.fi||0)>0){ drawDia(xFi,r.y+r.h-2); }
+      if((+t.fo||0)>0){ drawDia(xFo,r.y+r.h-2); }
+      g.globalAlpha=1;
+      window.__waveHandles.push({k:r.k,kind:'ti',x:xTi,y:r.y+4});
+      window.__waveHandles.push({k:r.k,kind:'to',x:xTo,y:r.y+4});
+      window.__waveHandles.push({k:r.k,kind:'fi',x:xFi,y:r.y+r.h-2});
+      window.__waveHandles.push({k:r.k,kind:'fo',x:xFo,y:r.y+r.h-2});
+    }
+  }catch(_){ }
   // caption/flash/camera markers (read-only visual aids)
   const framesArr = (s?.frames||[]);
   const capsArr = Array.isArray(s?.caps)?s.caps:[];
