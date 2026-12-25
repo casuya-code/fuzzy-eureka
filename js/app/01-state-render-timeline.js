@@ -209,11 +209,18 @@ function compose(fr,c,opts={}){
     if(!gf.v) return true;
     return _groupHidden(mm.group, depth+1);
   };
+  const _soloVisible = (idx, depth)=>{
+    if(depth>8) return false;
+    const mm=LM[idx]; if(!mm) return false;
+    if(mm.solo) return true;
+    if(mm.group==null) return false;
+    return _soloVisible(mm.group, depth+1);
+  };
   LM.forEach((m,i)=>{
     if(_onlyLayer!=null && i!==_onlyLayer) return;
     if(!m.v||m.type==='folder')return;
     if(_groupHidden(i,0)) return;
-    if(_anySolo && !m.solo) return;
+    if(_anySolo && !_soloVisible(i,0)) return;
     if(m.guide && opts && opts.export) return;
     if(m.maskRole) return;
     c.save();
