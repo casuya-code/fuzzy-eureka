@@ -231,11 +231,33 @@ function drawBase(target,m,i,fr,ox,oy){
   }
   if(window.__upgradeVecBase)window.__upgradeVecBase(target,m,fr,i,ox,oy);
 }
-function drawMask(target,li,fr){
+function drawMask(target,li,fr,depth){
+  depth = (+depth||0); if(depth>4) return false;
   const m=LM[li];if(!m||!m.v)return false;
   const [ox,oy]=window.__upgradeSceneParentOffset?window.__upgradeSceneParentOffset(li,fr,m):[0,0];
-  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose,{_li:li});drawRigProp(target,pose);target.restore();return true}return false}
-  const q=m.s&&m.sc?m.sc:fr.c[li];if(!q)return false;target.save();if(q._t)target.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else{if(ox||oy)target.translate(ox,oy);target.drawImage(q,0,0)}target.restore();return true;
+  const masks = (typeof window.__layerMasks==='function') ? window.__layerMasks(m) : ((m.mask!=null)?[m.mask]:[]);
+  const nested = masks.filter(mi=>mi!=null && LM[mi] && mi!==li);
+  const needsTmp = nested.length>0 || (m.o!=null && m.o<1) || (+m.blur||0)>0 || (m.sat!=null && m.sat!==100) || (+m.hue||0)!==0 || (m.bri!=null && m.bri!==100) || (m.con!=null && m.con!==100) || !!m.inv;
+  const dst = needsTmp ? mk().getContext('2d') : target;
+  let drew=false;
+  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){dst.save();if(ox||oy)dst.translate(ox,oy);drawRig(dst,pose,{_li:li});drawRigProp(dst,pose);dst.restore();drew=true}}
+  else {
+    const q=m.s&&m.sc?m.sc:fr.c[li];if(q){dst.save();if(q._t)dst.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else{if(ox||oy)dst.translate(ox,oy);dst.drawImage(q,0,0)}dst.restore();drew=true;}
+  }
+  if(!drew) return false;
+  if(nested.length){
+    for(const mi of nested){ dst.save(); dst.globalCompositeOperation='destination-in'; drawMask(dst,mi,fr,depth+1); dst.restore(); }
+  }
+  if(needsTmp){
+    target.save();
+    target.globalAlpha = (m.o==null?1:+m.o);
+    const blur=+m.blur||0, sat=(m.sat==null?100:+m.sat), hue=(+m.hue||0), bri=(m.bri==null?100:+m.bri), con=(m.con==null?100:+m.con), inv=m.inv?1:0;
+    if(blur>0||sat!==100||hue!==0||bri!==100||con!==100||inv) target.filter=`blur(${blur}px) saturate(${sat}%) hue-rotate(${hue}deg) brightness(${bri}%) contrast(${con}%) invert(${inv})`;
+    target.drawImage(dst.canvas,0,0);
+    target.filter='none';
+    target.restore();
+  }
+  return true;
 }
 function sceneDrawLayer(target,c,m,i,fr,ox,oy){
   const fi=window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr));
