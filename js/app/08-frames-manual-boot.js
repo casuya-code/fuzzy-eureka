@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-24.97';
+const USER_MANUAL_VERSION='2026-12-25.98';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -426,7 +426,7 @@ const USER_MANUAL_SECTIONS=[
     ['No sound in export/playback','Make sure audio files are imported and browser allows playback. Some exports depend on supported recorder/encoder paths.'],
     ['Saved project missing some media','Use Save project for full project JSON; also keep original imported media files when possible.'],
     ['Manual is master reference (IMPORTANT)','Whenever any UI/feature changes, update `USER_MANUAL_SECTIONS` in `js/app/08-frames-manual-boot.js` (and bump `USER_MANUAL_VERSION`) in the same change. Keep `index.html` and `Flipbook Studio.html` synced.'],
-    ['Current limits','No full bone/mesh IK rig, no full Animate-style Movie Clip/Graphic/Button symbol authoring system (nested-cycle editing/symbol-instance foundations exist), no 3D/parallax camera, no full shape boolean/paint-bucket workflow, no node compositor, no arbitrary AI image generation, and shape tween/physics are still basic. Vector paths now support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap). Imported scene-script and rig-spec scenes are read-only procedural previews: edit the JSON and reopen rather than editing frames in the studio.']
+    ['Current limits','No full Animate parity yet (see docs/ANIMATE_PARITY_NEXT_PLAN.md for the ordered remaining queue). Not implemented: general bone/mesh IK rig with constraints/weights, full Movie Clip/Graphic/Button symbol system with vector-preserving definitions (current symbols capture raster frames; instances, transforms, loop/speed/start/opacity/blend and edit-in-place exist), 3D camera/full 3D transforms (basic layer Depth parallax and pan/zoom/angle camera keys exist), per-layer filter stacks (basic layer FX sliders/presets exist), full shape tween topology remapping (same-topology morph + point hints exist), node compositor, interactive runtime/actions/components (Export HTML is flattened playback only), PSD/AI/GIF/SWF/FLA import/export, audio recording/DAW continuous scrub. Shape booleans/contour fill, editable vector paths/fills/gradients, SVG import and frame/sequence export, editable text objects/text-to-vector, layer folders/masks, per-track audio mixer, and PNG/spritesheet/PNG-sequence/SVG/WebM/MP4 exports exist. Imported scene-script and rig-spec procedural scenes remain read-only previews: edit the JSON and reopen rather than editing frames in the studio.']
   ]}
 ];
 function openManual(){

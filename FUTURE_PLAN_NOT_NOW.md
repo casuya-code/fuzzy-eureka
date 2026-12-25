@@ -31,6 +31,7 @@
 > - Capture UX polish (progress bar, max duration guardrails, clearer low-confidence warnings, undo label polish).
 > - Background removal feature (Phase 3) not started.
 > - Automated/browser tests for capture flow (where possible) + real-device QA checklist.
+> - **Tracking (2026-12-25):** items above are queue 48 and background removal is queue 49 in [`docs/ANIMATE_PARITY_NEXT_PLAN.md`](docs/ANIMATE_PARITY_NEXT_PLAN.md). Phase 2 reference video/image pose extraction works through the uploaded video/image sources; general manual rotoscoping overlay is not part of this MVP.
 
 ---
 

@@ -6,7 +6,9 @@
 
 > **Naming and claims:** "Adobe Animate" and "Flash" are Adobe trademarks. The product target is an **Animate-class** studio; we do not ship Adobe branding, copied UI trade dress, or unsupported "better than Adobe Animate" claims. Compatibility work (for example importing `.fla`/`.xfl` or exporting `.swf`) must be described honestly as partial compatibility until verified.
 
-> **Scope freeze (2026-12-22):** The following are intentionally out of scope for this build and should not be tracked in future status updates/roadmaps: dedicated tag filter/search panels and comment threading; full label track lanes (simple inline tag chips and colored strips are accepted); vector boolean/contour/advanced pen tools; mesh rigging and multi-track motion graphs; interactive runtime export/interop beyond MP4, GIF, PNG sequence, and JSON project save/load; symbols/library depth; editable text objects; filter stacks. Focus remains on polishing the core original 2D frame-by-frame + stickman workflow (drawing/posing, timeline scrubbing, onion skinning, audio waveforms, smooth MP4 export) with 100% original branding.
+> **Scope freeze superseded (2026-12-25):** The 2026-12-22 freeze below is no longer active. The owner expanded scope to the full Animate-class plan; all remaining work from this roadmap is consolidated in dependency order in [`docs/ANIMATE_PARITY_NEXT_PLAN.md`](ANIMATE_PARITY_NEXT_PLAN.md) (v3, queue 1-57). Phase headings below are historical labels; see the next-plan for the verified done catalog and ordered remaining queue.
+>
+> _Historical freeze (superseded):_ dedicated tag filter/search panels and comment threading; full label track lanes (simple inline tag chips and colored strips are accepted); vector boolean/contour/advanced pen tools; mesh rigging and multi-track motion graphs; interactive runtime export/interop beyond MP4, GIF, PNG sequence, and JSON project save/load; symbols/library depth; editable text objects; filter stacks.
 
 ---
 
@@ -102,7 +104,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 ## 4. Phased plan
 
-### Phase 0 — Foundation and migration (Planned)
+### Phase 0 - Foundation and migration (Partial; queue 1-2)
 
 - Project format v3 with explicit schema/version, migration from v1/v2, validation on open, and clear error messages.
 - Separate project-level library/assets from scene-level data in `pack`/`packAsync`/`unpack`.
@@ -112,9 +114,9 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** old demo projects open and round-trip with no data loss; new fields survive save/open; existing Playwright checks pass.
 
-### Phase 1 — Vector and shape core (In progress)
+### Phase 1 - Vector and shape core (Partial; queue 15-21)
 
-**1A — Filled vector shapes, gradients, fill tool, transform-aware vectors, SVG export (In progress)**
+**1A - Filled vector shapes, gradients, fill tool, transform-aware vectors, SVG export (Mostly done; pending vector Playwright script = queue 21)**
 - Shape data: optional `closed`, `fill` (solid or linear/radial gradient), `fillOpacity`, `strokeOpacity`.
 - Vector renderer supports fill + stroke, preserves existing stroke-only paths.
 - Fill tool fills topmost closed vector shape under pointer; falls back to raster fill when no vector shape is hit.
@@ -135,7 +137,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** filled/gradient shapes render identically in preview, thumbnails, SVG and video; vector transforms follow timeline; boolean edits are undoable and lossless; round-trip tests pass.
 
-### Phase 2 — Symbols, library, and nested timelines (Planned)
+### Phase 2 - Symbols, library, and nested timelines (Partial; queue 3-7)
 
 - Real `SymbolDefinition` model and project library panel: folders, rename, duplicate, delete, instance counts.
 - Symbol types: Graphic, Movie Clip, Button (button behaviors arrive with runtime).
@@ -146,7 +148,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** editing a symbol updates multiple instances in preview/export; nested vector content remains editable; library round-trips through save/open; old nested-cycle projects load.
 
-### Phase 3 — Timeline and animation workstations (Planned)
+### Phase 3 - Timeline and animation workstations (Partial; queue 8-14)
 
 - Animate-style layer model: normal, folder, mask, guide, motion-guide layers; layer locking/visibility, nested layer groups.
 - Frame model: keyframe/blank keyframe, frame labels/comments, frame picker, multi-frame selection, edit-multiple-frames mode.
@@ -156,7 +158,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** a multi-layer character/shot can be authored using folders, labels, masks, motion/shape tweens and editable paths; timeline operations preserve timing and undo/redo.
 
-### Phase 4 — Rigging and deformation (Planned)
+### Phase 4 - Rigging and deformation (Partial; queue 22-27)
 
 - General bone tool: arbitrary skeleton hierarchy, parent/child chains, length/rotation limits, IK/FK modes.
 - Mesh deform and envelope deformation, weighted binding of vector/raster assets to bones.
@@ -165,7 +167,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** a multi-bone character with a weighted vector/raster mesh animates via IK/FK; pose keys interpolate and export correctly.
 
-### Phase 5 — Compositing, text, camera and 3D (Planned)
+### Phase 5 - Compositing, text, camera and 3D (Partial; queue 28-33)
 
 - Filter stack: drop shadow, blur, glow, bevel, gradient glow, adjust color; vector/raster parity.
 - Color effects: brightness, tint, alpha, advanced color transforms; blend modes parity.
@@ -175,7 +177,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** filters/color effects and 3D/camera settings reproduce in export; text objects remain editable and embed fonts.
 
-### Phase 6 — Audio production (Planned)
+### Phase 6 - Audio production (Partial; queue 14, 34-37)
 
 - Event/Start/Stop/Stream sync modes on timeline sound layers.
 - Waveform timeline display per layer, gain envelopes/fades, trim/offset, per-clip properties.
@@ -185,7 +187,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** audio stays in sync with holds/tweens on export; waveform and envelope edits round-trip.
 
-### Phase 7 — Import, export, publishing, and interactive runtime (Planned)
+### Phase 7 - Import, export, publishing, and interactive runtime (Partial; queue 43-52)
 
 - Import: SVG (editable), PSD/AI layered handoff where feasible, audio/video/fonts; keep imported assets in library.
 - Export: SVG/sequence, animated GIF, alpha video, WebM/MP4, image sequences, spritesheets, HTML5 Canvas/WebGL interactive package.
@@ -194,7 +196,7 @@ Vector layers must use the same transform/timeline path as raster layers. New fe
 
 **Acceptance:** a scene can be published as a self-contained interactive HTML5 package with buttons, timeline control, and synced audio; SVG/GIF/video exports verified in browser tests.
 
-### Phase 8 — Desktop shell, UX, extensibility, performance (Planned)
+### Phase 8 - Desktop shell, UX, extensibility, performance (Partial groundwork; queue 42, 53-57)
 
 - Optional desktop shell (Tauri/Electron) with native file associations, multi-document workflow, automatic backup, crash recovery.
 - Professional panels: library, color/gradients, align/distribute, transform, properties, publish settings, workspace layouts.
@@ -248,7 +250,7 @@ A release is "Animate-class" only when all of these are true and verified:
 - [x] Vector layers respect layer transform/timeline matrix and preserve co-located raster pixels.
 - [x] Side panel controls for fill type/colors/apply/clear and SVG frame/sequence export.
 - [x] `scripts/test_shape_engine.js` Node tests.
-- [ ] `scripts/test_vector_shapes.py` Playwright tests (render, fill tool, undo, transform, SVG, round-trip). *(smoke done inline; dedicated script still to add)*
+- [ ] `scripts/test_vector_shapes.py` Playwright tests (render, fill tool, undo, transform, SVG, round-trip). *(smoke done inline; dedicated script still to add - tracked as queue item 21 in `docs/ANIMATE_PARITY_NEXT_PLAN.md`)*
 - [x] Manual entries updated; `index.html` / `Flipbook Studio.html` kept in sync.
 
 ---
@@ -342,3 +344,4 @@ A release is "Animate-class" only when all of these are true and verified:
 | 2026-12-22 | Camera key on-stage drag (Move tool, limited) | `js/app/04-input-history-tools.js`, `js/app/08-frames-manual-boot.js` | PASS: `npm run check` (28 JS files, HTML sync OK), `node scripts/test_timeline_engine.js`, `node scripts/test_shape_engine.js`, `node scripts/test_audio_mix.js`, `python scripts/test_deep_parity.py`, `python scripts/test_animate_upgrades.py`, `python scripts/test_roundtrip.py`, Playwright smoke (`smoke_camera_drag.py` 3 checks: drag camera key dot to new position, undo restores position, no page errors). Limits: only when Move tool active on a non-rig layer and pointer is within 10px of a camera key dot; no dedicated camera tool, no drag of camera frame box/zoom/rotation, no multi-key selection; can take precedence over layer move when clicking directly on a key dot; no full Animate-class parity claimed. |
 | 2026-12-22 | Frame label/note UI surfaced (existing model) | `index.html`, `Flipbook Studio.html`, `js/app/08-frames-manual-boot.js` | PASS: `npm run check` (28 JS files, HTML sync OK), `node scripts/test_timeline_engine.js`, `node scripts/test_shape_engine.js`, `node scripts/test_audio_mix.js`, `python scripts/test_deep_parity.py`, `python scripts/test_animate_upgrades.py`, `python scripts/test_roundtrip.py`, Playwright smoke (`smoke_frame_label.py` 7 checks: label/comment stored per frame, unlabeled frame empty, jump to next/prev labeled frame wraps, input reflects jumped frame, no page errors). Notes: JS model/sync/setupFrameMeta already existed; this slice added missing timeline-bar controls (Label, color, ◀L/L▶, Note) and manual entry. Limits: basic label/comment/color only; no frame-tag panel, no label-colored timeline strips, no search/filter; no full Animate-class parity claimed. |
 | 2026-12-22 | Frame tags panel + label-colored timeline strips | `index.html`, `Flipbook Studio.html`, `js/app/01-state-render-timeline.js`, `css/app.css`, `js/app/08-frames-manual-boot.js` | PASS: `npm run check` (28 JS files, HTML sync OK), `node scripts/test_timeline_engine.js`, `node scripts/test_shape_engine.js`, `node scripts/test_audio_mix.js`, `python scripts/test_deep_parity.py`, `python scripts/test_animate_upgrades.py`, `python scripts/test_roundtrip.py`, Playwright smoke (`smoke_frame_tags.py` 7 checks: labeled class, colored border strip, label chip text/color, tag panel shows labeled frames, clicking tag jumps, no page errors). Notes: built on existing frame label/comment/color model and setupFrameMeta/sync support. Limits: inline tag chip list (no dedicated filter/search/management panel), simple colored border+chip strip (not full label track lanes); no full Animate-class parity claimed. |
+| 2026-12-25 | All-MD plan reconciliation (docs audit) | Done | Audited `docs/ANIMATE_PARITY_NEXT_PLAN.md`, this roadmap, `FUTURE_PLAN_NOT_NOW.md`, `docs/ANIMATION_UPGRADES.md`, `MASTER FLIPBOOK ANIMATION STUDIO.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md` against code/manual. Rewrote the next-plan as v3 with verified shipped catalog, source reconciliation, OSS inspiration coverage, and one ordered remaining queue (1-57) covering every unimplemented item (incl. roadmap extras, pose-capture leftovers, background removal, upgrade-audit limits). Superseded the old scope freeze; updated phase status labels/checklist pointer; manual current-limits text refreshed. No app behavior changed; no parity claim. Tests: `npm run check`. |
