@@ -222,4 +222,55 @@ assert.deepStrictEqual(stopsForCtx[1], [1, 'rgba(0,255,0,0.5)']);
 const gsvgA = SH.gradientToSVG({ type: 'linear', x0: 0, y0: 0, x1: 10, y1: 0, stops: [{ o: 0, c: '#ff0000', a: 0.25 }, { o: 1, c: '#0000ff', a: 1 }] }, 'ga');
 assert(gsvgA.includes('stop-opacity="0.25"') && !gsvgA.includes('stop-opacity="1"'), gsvgA);
 
+// vector boolean ops (basic): union / subtract / intersect + holes
+function rectShape(x, y, w, h, fill) {
+  const corner = (px, py) => [px, py, 0.6, 0, 0, 0, 0, 'corner'];
+  return {
+    p: [corner(x, y), corner(x + w, y), corner(x + w, y + h), corner(x, y + h)],
+    closed: true, c: '#000', w: 2, fill: { type: 'solid', color: fill || '#f00' }
+  };
+}
+const rectA = rectShape(0, 0, 10, 10, '#111');
+const rectB = rectShape(5, 5, 10, 10, '#222');
+const uni = SH.booleanShapes([rectA, rectB], 'union');
+assert.strictEqual(uni.ok, true);
+assert.strictEqual(uni.shapes.length, 1);
+assert.strictEqual(uni.shapes[0].p.length, 8);
+assert.strictEqual(uni.shapes[0].fill.color, '#111');
+const inter = SH.booleanShapes([rectA, rectB], 'intersect');
+assert.strictEqual(inter.ok, true);
+assert.strictEqual(inter.shapes.length, 1);
+assert.strictEqual(inter.shapes[0].p.length, 4);
+const sub = SH.booleanShapes([rectA, rectB], 'subtract');
+assert.strictEqual(sub.ok, true);
+assert.strictEqual(sub.shapes.length, 1);
+assert.strictEqual(sub.shapes[0].p.length, 6);
+// subtract fully-contained shape creates a hole
+const holeRes = SH.booleanShapes([rectShape(0, 0, 20, 20), rectShape(5, 5, 10, 10)], 'subtract');
+assert.strictEqual(holeRes.ok, true);
+assert.strictEqual(holeRes.shapes.length, 1);
+assert.strictEqual((holeRes.shapes[0].holes || []).length, 1);
+assert.strictEqual(SH.hitTestShapes(holeRes.shapes, 10, 10), -1);
+assert.strictEqual(SH.hitTestShapes(holeRes.shapes, 2, 2), 0);
+const holePath = SH.shapeToSVGPath(holeRes.shapes[0]);
+assert.strictEqual(holePath.split('M').length - 1, 2);
+assert(SH.shapeToSVG(holeRes.shapes[0], {}).includes('fill-rule="evenodd"'));
+const holeCtxCalls = [];
+const holeCtx = {
+  save() {}, restore() {}, beginPath() {}, moveTo(x, y) { holeCtxCalls.push(['M', x, y]); },
+  lineTo(x, y) { holeCtxCalls.push(['L', x, y]); }, bezierCurveTo() {}, closePath() {},
+  fill(rule) { holeCtxCalls.push(['fill', rule]); }, stroke() {}
+};
+SH.drawShape(holeCtx, holeRes.shapes[0]);
+assert(holeCtxCalls.some(c => c[0] === 'fill' && c[1] === 'evenodd'));
+// disjoint intersect => empty ok result
+const emptyRes = SH.booleanShapes([rectShape(0, 0, 5, 5), rectShape(10, 10, 5, 5)], 'intersect');
+assert.strictEqual(emptyRes.ok, true);
+assert.strictEqual(emptyRes.shapes.length, 0);
+assert.strictEqual(emptyRes.empty, true);
+// validation errors
+assert.strictEqual(SH.booleanShapes([rectA], 'union').ok, false);
+assert.strictEqual(SH.booleanShapes([rectA, { p: [[0, 0], [5, 5]], closed: false }], 'union').ok, false);
+assert.strictEqual(SH.booleanShapes([rectA, rectB], 'bogus').ok, false);
+
 console.log('shape-engine tests OK');
