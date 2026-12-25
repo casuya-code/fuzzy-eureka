@@ -161,9 +161,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Guide exists (export-hidden). Add mask-layer type and explicit masked layer relationship UI.
    - Touch: `js/app/01-state-render-timeline.js`, `js/app/10-scene-objects.js`.
 
-3. **Motion guide path (basic)**
-   - Attach layer motion to guide path; convert path to motion span.
-   - Touch: `js/app/03-motion-tween.js`, `js/app/15-timeline-engine.js`.
+3. **Motion guide path (basic)** - DONE (2026-12-25, scoped)
+   - Motion path Apply can follow the selected vector stroke as a guide path (existing) and now has an **Orient** option (+ Angle? offset) to rotate the layer to the path tangent while moving (basic). Works for preset paths and selected-vector guide paths; creates timeline transform keys/spans.
+   - Touch: `js/app/03-motion-tween.js`, `index.html` / `Flipbook Studio.html`.
+   - Limits: orientation uses tangent sampling (not full Animate motion-guide layer parenting), no per-segment ease along path, no auto-orient constraint UI beyond checkbox/offset.
 
 4. **Shape tween v2 (limited but real)**
    - Same-topology point morph; explicit "compatible shapes" rule; optional shape hints (paired points).

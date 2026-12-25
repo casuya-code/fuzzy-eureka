@@ -131,7 +131,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-24.68';
+const USER_MANUAL_VERSION='2026-12-24.69';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -296,9 +296,9 @@ const USER_MANUAL_SECTIONS=[
     ['Camera easing','Interpolation style between camera keys (Linear, Ease in-out, Ease out, Step, Custom cubic). Custom cubic uses P1/P2 bezier control points for Animate-style easing curves.'],
     ['Easing preview','Small graph showing selected camera easing curve.'],
     ['Layer Transform Keyframes (Set/Remove/Clear All)','Stores transform keyframes for a layer so motion can be interpolated. "Frames" and easing affect generated interpolation. Use ◀ Key / Key ▶ to jump between transform keyframes on the active layer.'],
-    ['Motion path dropdown','Choose AvA motion path preset (arc, bounce, dash, settle, whip, ricochet, orbit, figure8, jitter) or "Selected vector path" to follow the currently selected vector stroke. Apply uses the selected tween easing for timing.'],
+    ['Motion path dropdown','Choose AvA motion path preset (arc, bounce, dash, settle, whip, ricochet, orbit, figure8, jitter) or "Selected vector path" to follow the currently selected vector stroke (guide path). Apply uses the selected tween easing for timing.'],
     ['Motion path Frames','Number of frames used when applying a motion path.'],
-    ['Apply Path','Applies selected motion path to active raster layer (creates a timeline motion span with keys). Best after positioning the layer/object for the move.'],
+    ['Apply Path','Applies selected motion path to active raster layer (creates a timeline motion span with keys). Best after positioning the layer/object for the move. Enable Orient to rotate the layer to follow the path direction (basic tangent orientation); Angle? adds an extra rotation offset. For Selected vector path, use a visible vector stroke on the active layer as the guide path.'],
     ['Tween active layer','Creates an eased timeline motion span (Move X/Y, Rotate, Scale) over N frames for the active raster layer; rig layers get pose keys. Easing supports Linear/Ease in-out/Ease out/Custom cubic (P1,P2). Good for simple motion.']
   ]},
   {t:'Right panel: rigging, poses, and VFX',items:[
