@@ -20,6 +20,18 @@
   }
   function shapePoints(s) { return (s && Array.isArray(s.p)) ? s.p : []; }
 
+  /* Optional hole rings for compound/boolean shapes: s.holes = [[[x,y],...], ...].
+     Holes are flattened straight-segment rings cut out of the outer path (even-odd fill). */
+  function shapeHoleRings(s) {
+    if (!s || !Array.isArray(s.holes) || !s.holes.length) return [];
+    const out = [];
+    for (let i = 0; i < s.holes.length; i++) {
+      const ring = s.holes[i];
+      if (Array.isArray(ring) && ring.length >= 3) out.push(ring);
+    }
+    return out;
+  }
+
   /* Per-node stroke width multipliers: s.widths[i] scales the base stroke width at node i.
      Missing/invalid entries fall back to 1 (uniform). Clamped to 0.05..3. */
   function widthAtNode(s, i) {
@@ -112,6 +124,15 @@
       const h1 = handleOut(a, b), h2 = handleIn(b, a);
       ctx.bezierCurveTo(a[0] + h1.x, a[1] + h1.y, b[0] + h2.x, b[1] + h2.y, b[0], b[1]);
       ctx.closePath();
+    }
+    if (closed) {
+      const holes = shapeHoleRings(s);
+      for (let h = 0; h < holes.length; h++) {
+        const r = holes[h];
+        ctx.moveTo(+r[0][0], +r[0][1]);
+        for (let j = 1; j < r.length; j++) ctx.lineTo(+r[j][0], +r[j][1]);
+        ctx.closePath();
+      }
     }
   }
 
@@ -300,7 +321,7 @@
     if (fill && p.length > 1 && !wire) {
       ctx.save();
       ctx.globalAlpha = baseAlpha * clamp01(s.fillA == null ? 1 : s.fillA);
-      if (applyFillStyle(ctx, fill)) { traceShape(ctx, s, true); ctx.fill(); }
+      if (applyFillStyle(ctx, fill)) { traceShape(ctx, s, true); if (shapeHoleRings(s).length) ctx.fill('evenodd'); else ctx.fill(); }
       ctx.restore();
     }
     if (hasStroke || wire) {
@@ -390,7 +411,12 @@
       const fill = normalizeFill(s.fill);
       if (!s.closed && !fill) continue;
       const poly = flattenShape(s, 10);
-      if (poly.length >= 3 && pointInPolygon(poly, x, y)) return i;
+      if (poly.length >= 3 && pointInPolygon(poly, x, y)) {
+        const holes = shapeHoleRings(s);
+        let inHole = false;
+        for (let h = 0; h < holes.length; h++) { if (pointInPolygon(holes[h], x, y)) { inHole = true; break; } }
+        if (!inHole) return i;
+      }
     }
     return -1;
   }
@@ -409,6 +435,15 @@
       const a = p[p.length - 1], b = p[0];
       const h1 = handleOut(a, b), h2 = handleIn(b, a);
       d += ' C' + fmt(a[0] + h1.x) + ' ' + fmt(a[1] + h1.y) + ' ' + fmt(b[0] + h2.x) + ' ' + fmt(b[1] + h2.y) + ' ' + fmt(b[0]) + ' ' + fmt(b[1]) + ' Z';
+    }
+    if (s.closed) {
+      const holes = shapeHoleRings(s);
+      for (let h = 0; h < holes.length; h++) {
+        const r = holes[h];
+        d += ' M' + fmt(r[0][0]) + ' ' + fmt(r[0][1]);
+        for (let j = 1; j < r.length; j++) d += ' L' + fmt(r[j][0]) + ' ' + fmt(r[j][1]);
+        d += ' Z';
+      }
     }
     return d;
   }
@@ -438,6 +473,7 @@
       else if (typeof opts.registerGradient === 'function') attrs.push('fill="url(#' + escapeXml(opts.registerGradient(fill)) + ')"');
       else attrs.push('fill="#3e9fe8"');
       if (s.fillA != null && clamp01(s.fillA) < 1) attrs.push('fill-opacity="' + fmt(clamp01(s.fillA)) + '"');
+      if (shapeHoleRings(s).length) attrs.push('fill-rule="evenodd"');
     } else {
       attrs.push('fill="none"');
     }
@@ -713,6 +749,153 @@
     return normalizeFill({ type: 'radial', cx: ux, cy: uy, r0: 0, r1: ur, stops: stops });
   }
 
+  /* ---------------- Vector boolean ops (basic) ----------------
+     Uses vendored polygon-clipping on flattened closed paths (curves become straight segments).
+     Result shapes keep the fill/stroke of the base (first) shape and support holes via s.holes. */
+  function getBooleanClipper() {
+    if (root && root.polygonClipping) return root.polygonClipping;
+    if (typeof require === 'function') {
+      try { return require('../vendor-polygon-clipping.js'); } catch (_) {}
+    }
+    return null;
+  }
+  function cleanRing(ring) {
+    const out = [];
+    if (!Array.isArray(ring)) return out;
+    for (let i = 0; i < ring.length; i++) {
+      const pt = ring[i];
+      if (!pt) continue;
+      const x = +pt[0], y = +pt[1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (out.length) {
+        const prev = out[out.length - 1];
+        if (Math.abs(prev[0] - x) < 1e-9 && Math.abs(prev[1] - y) < 1e-9) continue;
+      }
+      out.push([x, y]);
+    }
+    if (out.length > 1) {
+      const a = out[0], b = out[out.length - 1];
+      if (Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9) out.pop();
+    }
+    return out;
+  }
+  function simplifyRingRDP(ring, eps) {
+    const n = ring ? ring.length : 0;
+    if (n <= 4 || !(eps > 0)) return ring;
+    const pts = ring.concat([ring[0]]);
+    const keep = new Array(pts.length);
+    keep[0] = true; keep[pts.length - 1] = true;
+    const stack = [[0, pts.length - 1]];
+    const eps2 = eps * eps;
+    while (stack.length) {
+      const seg = stack.pop();
+      const a = seg[0], b = seg[1];
+      if (b - a < 2) continue;
+      const ax = pts[a][0], ay = pts[a][1], bx = pts[b][0], by = pts[b][1];
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      let best = -1, bestD = -1;
+      for (let i = a + 1; i < b; i++) {
+        const px = pts[i][0], py = pts[i][1];
+        let d;
+        if (len2 < 1e-12) d = (px - ax) * (px - ax) + (py - ay) * (py - ay);
+        else {
+          let t = ((px - ax) * dx + (py - ay) * dy) / len2;
+          t = Math.max(0, Math.min(1, t));
+          const qx = ax + dx * t, qy = ay + dy * t;
+          d = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+        }
+        if (d > bestD) { bestD = d; best = i; }
+      }
+      if (best > 0 && bestD > eps2) {
+        keep[best] = true;
+        stack.push([a, best]);
+        stack.push([best, b]);
+      }
+    }
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) { if (keep[i]) out.push(ring[i]); }
+    return out;
+  }
+  function boolGeometryForShape(s, steps) {
+    const p = shapePoints(s);
+    if (!s || !s.closed || p.length < 3) return null;
+    const outer = cleanRing(flattenShape(s, steps));
+    if (outer.length < 3) return null;
+    const geom = [outer];
+    const holes = shapeHoleRings(s);
+    for (let h = 0; h < holes.length; h++) {
+      const hr = cleanRing(holes[h]);
+      if (hr.length >= 3) geom.push(hr);
+    }
+    return geom;
+  }
+  function ringToCornerNodes(ring) {
+    const nodes = [];
+    for (let i = 0; i < ring.length; i++) nodes.push([ring[i][0], ring[i][1], 0.6, 0, 0, 0, 0, 'corner']);
+    return nodes;
+  }
+  function cloneStyleValue(v) {
+    if (v == null || typeof v !== 'object') return v;
+    try { return JSON.parse(JSON.stringify(v)); } catch (_) { return v; }
+  }
+  function booleanShapes(shapes, op, opts) {
+    const clip = getBooleanClipper();
+    if (!clip) return { ok: false, shapes: [], error: 'Boolean library not loaded' };
+    op = String(op || '').toLowerCase();
+    if (op === 'intersection') op = 'intersect';
+    if (op === 'difference') op = 'subtract';
+    if (op !== 'union' && op !== 'subtract' && op !== 'intersect') return { ok: false, shapes: [], error: 'Unknown boolean operation' };
+    const list = Array.isArray(shapes) ? shapes.filter(Boolean) : [];
+    if (list.length < 2) return { ok: false, shapes: [], error: 'Select at least two closed vector shapes' };
+    const steps = Math.max(4, Math.min(64, Math.round(+(opts && opts.steps) || 20)));
+    const geoms = [];
+    for (let i = 0; i < list.length; i++) {
+      const g = boolGeometryForShape(list[i], steps);
+      if (!g) return { ok: false, shapes: [], error: 'Boolean needs closed vector shapes with 3+ points' };
+      geoms.push(g);
+    }
+    let res;
+    try {
+      if (op === 'union') res = clip.union.apply(clip, geoms);
+      else if (op === 'intersect') res = clip.intersection.apply(clip, geoms);
+      else res = clip.difference.apply(clip, geoms);
+    } catch (e) {
+      return { ok: false, shapes: [], error: 'Boolean failed: ' + (e && e.message ? e.message : 'geometry error') };
+    }
+    const base = list[0];
+    const out = [];
+    try {
+      if (Array.isArray(res)) {
+        for (let pi = 0; pi < res.length; pi++) {
+          const rings = res[pi];
+          if (!Array.isArray(rings) || !rings.length) continue;
+          const outer = cleanRing(simplifyRingRDP(cleanRing(rings[0]), 0.02));
+          if (outer.length < 3) continue;
+          const holes = [];
+          for (let ri = 1; ri < rings.length; ri++) {
+            const hr = cleanRing(simplifyRingRDP(cleanRing(rings[ri]), 0.02));
+            if (hr.length >= 3) holes.push(hr);
+          }
+          const ns = { p: ringToCornerNodes(outer), closed: true };
+          if (holes.length) ns.holes = holes;
+          if (base.fill != null) ns.fill = cloneStyleValue(base.fill);
+          if (base.fillA != null) ns.fillA = base.fillA;
+          if (base.c != null) ns.c = base.c;
+          if (base.w != null) ns.w = base.w;
+          if (base.sA != null) ns.sA = base.sA;
+          if (base.cap != null) ns.cap = base.cap;
+          if (base.join != null) ns.join = base.join;
+          out.push(ns);
+        }
+      }
+    } catch (e) {
+      return { ok: false, shapes: [], error: 'Boolean result parse failed' };
+    }
+    if (!out.length) return { ok: true, shapes: [], empty: true };
+    return { ok: true, shapes: out };
+  }
+
   const api = {
     clamp01: clamp01,
     fmt: fmt,
@@ -721,6 +904,8 @@
     handleOut: handleOut,
     traceShape: traceShape,
     flattenShape: flattenShape,
+    shapeHoleRings: shapeHoleRings,
+    booleanShapes: booleanShapes,
     widthAtNode: widthAtNode,
     shapeWidthProfile: shapeWidthProfile,
     hasWidthProfile: hasWidthProfile,
@@ -1277,6 +1462,41 @@
     } catch (e) { console.error(e); flashMsg('Could not copy path'); return false; }
     return true;
   }
+  function booleanSelectedShapes(op) {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
+    const list = vlistFor(cur.f, cur.l, false);
+    const ss = selectedVectorShapeList();
+    if (!list.length || !ss.length) { flashMsg('Select at least two closed vector shapes (Shift-click shapes)'); return false; }
+    const idxs = [];
+    for (let i = 0; i < list.length; i++) { if (ss.indexOf(list[i]) >= 0) idxs.push(i); }
+    idxs.sort(function (a, b) { return a - b; });
+    if (idxs.length < 2) { flashMsg('Select at least two closed vector shapes (Shift-click shapes)'); return false; }
+    const picked = idxs.map(function (i) { return list[i]; });
+    const res = SH.booleanShapes(picked, op, { steps: 20 });
+    if (!res.ok) { flashMsg(res.error || 'Boolean failed'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    const insAt = idxs[0];
+    for (let k = idxs.length - 1; k >= 0; k--) list.splice(idxs[k], 1);
+    for (let r = 0; r < res.shapes.length; r++) list.splice(insAt + r, 0, res.shapes[r]);
+    if (typeof PATH !== 'undefined') {
+      PATH.sels = [];
+      PATH.node = -1;
+      PATH.sel = res.shapes.length ? insAt : Math.min(insAt, list.length - 1);
+    }
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
+    if (typeof window.__syncVecStopsUI === 'function') window.__syncVecStopsUI();
+    syncVecWidthUI();
+    if (typeof render === 'function') render();
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    const label = op === 'union' ? 'Union' : (op === 'subtract' ? 'Subtract' : 'Intersect');
+    if (!res.shapes.length) flashMsg(label + ': result is empty (selected shapes removed)');
+    else flashMsg(label + ': ' + res.shapes.length + ' shape' + (res.shapes.length > 1 ? 's' : '') + ' created');
+    return true;
+  }
+  window.__booleanSelectedShapes = booleanSelectedShapes;
   function simplifySelectedShape() {
     if (window.__procBlock && window.__procBlock()) return false;
     if (typeof cur === 'undefined' || typeof pre === 'function' && pre()) return false;
@@ -2279,6 +2499,8 @@
       '<div class="rigRow" style="margin-top:4px"><label>Width profile<select id="vsWidthProfile" style="width:96px"><option value="uniform">Uniform</option><option value="startThin">Start thin</option><option value="endThin">End thin</option><option value="bothThin">Both thin</option><option value="pressure">Pressure</option></select></label><button id="vsWidthApply">Apply profile</button></div>' +
       '<div class="rigRow"><label>Node<select id="vsWidthNode" style="width:54px"></select></label><label>Width<input type="range" id="vsWidthMul" min="0.05" max="3" step="0.05" value="1" style="width:106px"><span id="vsWidthVal" style="display:inline-block;min-width:30px">1.00</span></label><button id="vsWidthReset">Reset widths</button><button id="vsWidthRev">Reverse</button><button id="vsWidthSmooth">Smooth</button></div>' +
       '<div class="rigRow"><button id="vsWidthCopy">Copy widths</button><button id="vsWidthPaste">Paste widths</button><button id="vsWidthAll">All = node</button><button id="vsSimplify" title="Simplify selected vector path points (keeps shape, removes small jitters)">Simplify</button></div>' +
+      '<div class="rigRow" style="margin-top:4px"><button id="vsUnion" title="Union of selected closed vector shapes">Union</button><button id="vsSubtract" title="Subtract the other selected shapes from the lowest selected shape">Subtract</button><button id="vsIntersect" title="Intersect selected closed vector shapes">Intersect</button></div>' +
+      '<div style="color:var(--mu);font-size:11px">Boolean ops flatten curves to straight edges. Subtract cuts the other selected shapes out of the lowest selected shape. Results support holes.</div>' +
       '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsShapeTween">Shape tween range</button><span style="color:var(--mu);font-size:11px">same-topology vector shapes</span></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Shape ease<select id="vsShapeEase" style="width:88px"><option value="linear">Linear</option><option value="easeIn">Ease in</option><option value="easeOut">Ease out</option><option value="easeInOut">Ease in-out</option></select></label><label>Hint<select id="vsHintFrom" style="width:52px"></select>→<select id="vsHintTo" style="width:52px"></select></label><button id="vsHintAdd">Add hint</button><button id="vsHintClear">Clear hints</button></div>' +
       '<div id="vsHintInfo" style="color:var(--mu);font-size:11px">Hints: none — on the From frame select the start shape, pair nodes, Add hint, then Shape tween range.</div>';
@@ -2314,6 +2536,9 @@
     bind('vsWidthPaste', pasteSelectedWidths);
     bind('vsWidthAll', setAllWidthsFromSelectedNode);
     bind('vsSimplify', simplifySelectedShape);
+    bind('vsUnion', function () { booleanSelectedShapes('union'); });
+    bind('vsSubtract', function () { booleanSelectedShapes('subtract'); });
+    bind('vsIntersect', function () { booleanSelectedShapes('intersect'); });
     if ($('vsWidthNode')) {
       $('vsWidthNode').onchange = function () {
         const node = Math.max(0, Math.floor(+$('vsWidthNode').value || 0));

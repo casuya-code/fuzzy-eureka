@@ -128,10 +128,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Drag linear/radial endpoints/radius on stage; snap/grid aware.
    - Touch: `js/app/16-shape-engine.js`, `js/app/04-input-history-tools.js`.
 
-4. **Shape boolean/merge (basic)**
-   - Start with limited-scope vector union/subtract/intersect for simple closed paths, or tessellated fallback with explicit "basic" labeling.
-   - Prefer robust limited-scope implementation over broken general boolean.
-   - Touch: new `js/app/17-vector-boolean.js`, UI in shape panel.
+4. **Shape boolean/merge (basic)** - DONE (2026-12-25, scoped)
+   - Implemented Union / Subtract / Intersect in the Vector shapes panel using vendored `js/vendor-polygon-clipping.js` (polygon-clipping) on flattened closed paths; pure helper `AvaShapes.booleanShapes` + `booleanSelectedShapes` browser action.
+   - Results replace the selected shapes (lowest selected = style base and Subtract base), curves are flattened to straight-segment corner nodes (small RDP tolerance), holes are preserved via `s.holes` and rendered/SVG-exported with even-odd fill, excluded from hit-testing and vector Fill. Undo restores originals. Empty results remove the selected shapes.
+   - Limits: not bezier-accurate boolean geometry; holes are straight-segment rings not individually node-editable yet; no SVG compound-path import to holes.
 
 5. **Paint bucket gap closing + contour fill**
    - Gap-size option and closed-region detection for vector strokes.
@@ -286,4 +286,5 @@ Safety: no `eval` for user scripts; whitelist actions.
 ## Status note (2026-12-24 pass)
 - Implemented/verified this pass: 1.1 symbol model normalization + symbols alias round-trip; 1.3 symbol edit-in-place breadcrumb/Exit/cancel + open-from-instance + save guard; 1.4 instance property panel polish (Speed/Start frame/Blend wiring); 2.2 pressure/taper-in brush dynamics; 2.3 brush presets; 9.1 palette save/clear; 9.3 onion prev/next + keyframes-only; 4.2 mask-relationship UI hardening; raster Flip H/V; waveform From/To range highlight; Popup smash + Dialogue starter templates; basic shape-tween point-order/reverse alignment heuristic.
 - Already present in codebase (verify before re-implementing): smoothing slider/rope stabilizer, symbol-instance render-by-reference + nested save update, folder group/collapse/visibility-lock propagation basics, mask role/binding, motion editor panel, spritesheet/PNG-sequence export + import sequence, onion mode/alpha/tint, vector multi-select and vector path/transform/gradient handle editing (js/app/13-vector-path-editor.js), audio mixer panel (solo/fade/trim) UI presence.
-- Still open (real gaps): deeper symbol timeline/override parity, vector boolean/gap-close/SVG fidelity, shape tween v2, motion guide path, editable text object, filter stack, 2.5D depth, runtime/actions export, GIF export, richer audio waveform interaction/export envelopes, perf/desktop packaging.
+- Update (2026-12-25): basic vector boolean ops implemented (Union/Subtract/Intersect with flattened edges and hole support in render/hit-test/SVG export) - see item 4 above. Also earlier pass added true glyph-outline text-to-vector, waveform trim/marker editing, deeper vector/SVG export helpers, and flattened HTML runtime export.
+- Still open (real gaps): deeper symbol timeline/override parity, bezier-accurate/compound-import vector booleans, paint-bucket gap closing, general SVG import fidelity, shape tween v2, motion guide path, filter stack, interactive runtime/actions export, GIF export, richer audio waveform interaction/export envelopes, perf/desktop packaging.
