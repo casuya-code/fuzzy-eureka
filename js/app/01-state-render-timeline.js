@@ -1,4 +1,16 @@
 let W=960,H=540;const cv=document.getElementById('cv'),cx=cv.getContext('2d'),$=id=>document.getElementById(id);
+
+window.__layerAncestorLocked = (li)=>{
+  let _g = (LM[li]&&LM[li].group!=null)?LM[li].group:null, _c=0;
+  while(_g!=null && LM[_g] && LM[_g].type==='folder' && _c++<8){ if(LM[_g].lock) return _g; _g = LM[_g].group; }
+  return -1;
+};
+window.__isLayerLocked = (li)=> !!(LM[li] && (LM[li].lock || window.__layerAncestorLocked(li) !== -1));
+window.__isLayerHiddenByGroup = (li)=>{
+  let _g=(LM[li]&&LM[li].group!=null)?LM[li].group:null,_c=0;
+  while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){ if(!LM[_g].v || LM[_g].open===false) return true; _g=LM[_g].group; }
+  return false;
+};
 const directorCoach=window.AvADirectorCoach?new window.AvADirectorCoach():null;
 window._avaDirectorCoach=directorCoach;
 let directorTool='',directorPose='',directorMotion='';
@@ -538,7 +550,8 @@ function buildLY(){
   meta.style.cssText='font-size:9px;color:var(--mu);padding:0 2px;white-space:nowrap;'+(meta.textContent?'':'display:none;');
   const o=document.createElement('input');o.type='range';o.min=5;o.max=100;o.value=m.o*100;o.onclick=ev=>ev.stopPropagation();o.oninput=()=>{if(window.__procBlock&&window.__procBlock()){o.value=String(Math.round((m.o==null?1:m.o)*100));return}m.o=o.value/100;render();frames.forEach((_,k)=>thumb(k))};
   const hb=document.createElement('button');hb.textContent=m.type==='rig'?'R':(m.type==='folder'?(m.open===false?'\u25b8':'\u25be'):(m.type==='symbol'?'I':(m.type==='mask'?'K':'H')));hb.title=m.type==='rig'?'Rig layer':(m.type==='folder'?'Folder (click to collapse/expand label)':(m.type==='symbol'?'Symbol instance layer':(m.type==='mask'?'Mask layer (hold/frame behavior)':'Hold: show this drawing in every frame')));hb.className=(m.s||(m.type==='folder'&&m.open===false))?'on':'';hb.onclick=ev=>{ev.stopPropagation();if(m.type==='rig'){cur.l=i;buildLY();syncRigUI();return} if(window.__procBlock&&window.__procBlock())return; if(m.type==='folder'){m.open=m.open===false;buildLY();save();return;} toggleHold(i)};
-  const lk=document.createElement('button');lk.textContent=m.lock?'🔒':'🔓';lk.title=m.lock?'Unlock layer':'Lock layer (prevents accidental edits)';lk.className=m.lock?'on':'';lk.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.lock=!m.lock;buildLY();save();};
+  const _inhLock = !m.lock && (window.__isLayerLocked ? window.__isLayerLocked(i) : false);
+  const lk=document.createElement('button');lk.textContent=(m.lock||_inhLock)?'??':'??';lk.title=m.lock?'Unlock layer':(_inhLock?'Locked by parent folder (unlock folder)':'Lock layer (prevents accidental edits)');lk.className=(m.lock||_inhLock)?'on':'';lk.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;if(_inhLock){flash('Parent folder is locked');return;}m.lock=!m.lock;buildLY();save();};
   const so=document.createElement('button');so.textContent='S';so.title=m.solo?'Unsolo layer':'Solo layer';so.className=m.solo?'on':'';so.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.solo=!m.solo;buildLY();render();save();};
   const gd=document.createElement('button');gd.textContent='G';gd.title=m.guide?'Guide layer (hidden in export)':'Mark as guide layer (hidden in export)';gd.className=m.guide?'on':'';gd.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.guide=!m.guide;buildLY();render();save();};
   const mkb=document.createElement('button');mkb.textContent='M';mkb.title=m.maskRole?'Mask source layer (used by masked layers, not drawn). Click to unmark.':'Mark as mask source layer (used by masked layers, not drawn)';mkb.className=m.maskRole?'on':'';mkb.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.maskRole=!m.maskRole; if(m.maskRole){ if(!m.type||m.type==='raster') m.type='mask'; } else if(m.type==='mask'){ m.type='raster'; } buildLY();render();save();};
@@ -551,7 +564,15 @@ function buildLY(){
     // drag mask-source onto target => mask target by source; drag normal onto mask-source => mask dragged by source
     if(srcM.maskRole && !dstM.maskRole){ if(window.__addLayerMask) window.__addLayerMask(dstM, src); else dstM.mask=src; srcM.maskRole=true; buildLY(); render(); save(); flash('Layer '+(i+1)+' masked by L'+(src+1)); return; }
     if(dstM.maskRole && !srcM.maskRole){ if(window.__addLayerMask) window.__addLayerMask(srcM, i); else srcM.mask=i; dstM.maskRole=true; buildLY(); render(); save(); flash('Layer '+(src+1)+' masked by L'+(i+1)); return; }
-    flash('Drag a mask-source layer onto a target layer to link mask');
+    // drag layer onto folder => assign to folder (nesting). drag folder onto folder => nest with cycle guard.
+    if(dstM.type==='folder' && src!==i){
+      // cycle guard
+      let g=i, c=0, bad=false; while(g!=null && LM[g] && c++<20){ if(g===src){ bad=true; break; } g=LM[g].group; }
+      if(bad){ flash('Cannot nest folder into its own descendant'); return; }
+      if(srcM.group===i){ delete srcM.group; buildLY(); save(); flash((srcM.type==='folder'?'Folder':'Layer')+' removed from folder'); return; }
+      srcM.group = i; buildLY(); save(); flash((srcM.type==='folder'?'Folder':'Layer')+' moved into folder '+(dstM.n||('L'+(i+1)))); return;
+    }
+    flash('Drag a mask-source layer onto a target to mask it, or drag a layer onto a folder to nest it');
   };
   d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,lk,n,meta,hb,so,gd,mkb,linkM,o);L.append(d)});
   syncRigUI();
