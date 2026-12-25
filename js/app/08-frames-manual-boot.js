@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-24.69';
+const USER_MANUAL_VERSION='2026-12-24.91';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],

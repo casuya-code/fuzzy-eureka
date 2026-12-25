@@ -208,7 +208,8 @@ Touch: `js/app/01-state-render-timeline.js`, `js/app/04-input-history-tools.js`,
 
 ### 7) Audio production
 **Slices**
-1. **Per-track mute/solo/volume/pan** (persisted).
+1. **Per-track mute/solo/volume/pan** (persisted). - PARTIAL (2026-12-25, scoped)
+   - Mixer panel already supports solo/fade/trim with persistence/export mix; main volume/mute/pan controls now also refresh live mix gains and persist consistently with solo state.
 2. **Fade in/out + trim handles** (scene model + playback + export mix).
 3. **Waveform interaction** (scrub/select region/markers) - build on existing waveform.
 4. **Sample-accurate export mix** alignment and per-track envelopes in offline render.
