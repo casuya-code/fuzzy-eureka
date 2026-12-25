@@ -196,6 +196,22 @@ $('parClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;co
 window.__layerMasks = (m)=>{ if(!m) return []; if(Array.isArray(m.masks)) return m.masks.filter(x=>x!=null); return (m.mask!=null)?[m.mask]:[]; };
 window.__setLayerMasks = (m, arr)=>{ const a=[...new Set((arr||[]).map(x=>+x).filter(x=>Number.isFinite(x)&&x>=0))]; if(a.length){ m.masks=a; m.mask=a[0]; } else { delete m.masks; delete m.mask; } };
 window.__addLayerMask = (m, idx)=>{ if(!m) return; const a=window.__layerMasks(m); const n=+idx; if(!Number.isFinite(n)||n<0) return; if(!a.includes(n)) a.push(n); window.__setLayerMasks(m,a); };
+window.__renderMaskStackUI = ()=>{
+  const host = document.getElementById('maskStack'); if(!host) return;
+  const m = (typeof LM!=='undefined' && LM[cur.l]) ? LM[cur.l] : null;
+  const masks = (m && window.__layerMasks) ? window.__layerMasks(m) : [];
+  host.innerHTML='';
+  if(!m || !masks.length) return;
+  masks.forEach((mi, pos)=>{
+    const row=document.createElement('div'); row.style.cssText='display:flex;gap:4px;align-items:center;font-size:11px;color:var(--mu)';
+    const name = (LM[mi] ? ('L'+(mi+1)+' '+(LM[mi].n||'')) : ('L'+(mi+1)+' (missing)'));
+    const label=document.createElement('span'); label.textContent=(pos+1)+'. '+name; label.style.flex='1'; label.style.overflow='hidden'; label.style.textOverflow='ellipsis'; label.style.whiteSpace='nowrap';
+    const up=document.createElement('button'); up.type='button'; up.textContent='?'; up.title='Move mask up'; up.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const a=window.__layerMasks(m).slice(); if(pos<=0) return; [a[pos-1],a[pos]]=[a[pos],a[pos-1]]; window.__setLayerMasks(m,a); sync(); if(window.__renderMaskStackUI)window.__renderMaskStackUI(); buildLY(); render(); save(); };
+    const dn=document.createElement('button'); dn.type='button'; dn.textContent='?'; dn.title='Move mask down'; dn.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const a=window.__layerMasks(m).slice(); if(pos>=a.length-1) return; [a[pos+1],a[pos]]=[a[pos],a[pos+1]]; window.__setLayerMasks(m,a); sync(); if(window.__renderMaskStackUI)window.__renderMaskStackUI(); buildLY(); render(); save(); };
+    const rm=document.createElement('button'); rm.type='button'; rm.textContent='x'; rm.title='Remove this mask'; rm.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const a=window.__layerMasks(m).slice(); a.splice(pos,1); window.__setLayerMasks(m,a); sync(); if(window.__renderMaskStackUI)window.__renderMaskStackUI(); buildLY(); render(); save(); };
+    row.append(label,up,dn,rm); host.appendChild(row);
+  });
+};
 $('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer'); window.__addLayerMask(m,+v); const src=LM[+v]; if(src && src!==m) src.maskRole=true; sync();buildLY();render();save();flash('Mask added')};
 $('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;window.__setLayerMasks(m,[]);sync();buildLY();render();save();flash('Live mask cleared')};
 $('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
