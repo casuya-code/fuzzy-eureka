@@ -2180,21 +2180,25 @@
       const s=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
       const tr=s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
       const keys=(tr && Array.isArray(tr.keyframes)) ? tr.keyframes.filter(function(k){ const f=+k.f; return Number.isFinite(f) && f>=a && f<=b; }) : [];
-      if(!keys.length){ notify('No keys in range '+(a+1)+'-'+(b+1)+' for this layer'); return; }
-      _copiedKeyRange = { start:a, end:b, items: keys.map(function(k){ return { off:(+k.f)-a, key: JSON.parse(JSON.stringify(k)) }; }) };
-      notify('Copied '+keys.length+' key(s) from range '+(a+1)+'-'+(b+1));
+      const spans=(tr && Array.isArray(tr.spans)) ? tr.spans.filter(function(sp){ const f0=+sp.from,f1=+sp.to; return Number.isFinite(f0)&&Number.isFinite(f1)&&f1>=a&&f0<=b; }) : [];
+      if(!keys.length && !spans.length){ notify('No keys/spans in range '+(a+1)+'-'+(b+1)+' for this layer'); return; }
+      _copiedKeyRange = { start:a, end:b,
+        items: keys.map(function(k){ return { off:(+k.f)-a, key: JSON.parse(JSON.stringify(k)) }; }),
+        spans: spans.map(function(sp){ return { offFrom:(+sp.from)-a, offTo:(+sp.to)-a, span: JSON.parse(JSON.stringify(sp)) }; })
+      };
+      notify('Copied '+keys.length+' key(s)'+(spans.length?(' + '+spans.length+' span(s)'):'')+' from range '+(a+1)+'-'+(b+1));
     };
     const keysPasteRangeBtn = el('meKeysPasteRange');
     if (keysPasteRangeBtn) keysPasteRangeBtn.onclick = function () {
       if (!canTimelineEdit()) return;
       if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys'); return; }
-      if(!_copiedKeyRange || !Array.isArray(_copiedKeyRange.items) || !_copiedKeyRange.items.length){ notify('Copy range keys first'); return; }
+      if(!_copiedKeyRange || ((!_copiedKeyRange.items||!_copiedKeyRange.items.length) && (!_copiedKeyRange.spans||!_copiedKeyRange.spans.length))){ notify('Copy range keys first'); return; }
       const base = cur.f;
       const maxF = (typeof frames!=='undefined' && frames && frames.length) ? (frames.length-1) : base;
       const r = runTimelineEdit('Paste timeline key range', function(){
         const s=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
         if(!s) return;
-        _copiedKeyRange.items.forEach(function(it){
+        (_copiedKeyRange.items||[]).forEach(function(it){
           const f = base + (+it.off||0);
           if(f<0 || f>maxF) return;
           const copy = it.key || {};
@@ -2206,8 +2210,19 @@
             window.AvaTimeline.setLayerTransformKey(s, cur.l, f, matrix, copy.ease || 'linear');
           }
         });
+        (_copiedKeyRange.spans||[]).forEach(function(it){
+          const from = base + (+it.offFrom||0);
+          const to = base + (+it.offTo||0);
+          if(to<0 || from>maxF) return;
+          const sp = it.span || {};
+          const kind = sp.kind || 'motion';
+          const ease = sp.ease || 'linear';
+          if(window.AvaTimeline && window.AvaTimeline.setLayerSpan){
+            window.AvaTimeline.setLayerSpan(s, cur.l, Math.max(0,from), Math.min(maxF,to), kind, ease);
+          }
+        });
       });
-      if(r && r.changed){ if(typeof sync==='function') sync(); if(typeof render==='function') render(); refreshMotionEditor(); notify('Pasted '+_copiedKeyRange.items.length+' key(s) starting at frame '+(base+1)); }
+      if(r && r.changed){ if(typeof sync==='function') sync(); if(typeof render==='function') render(); refreshMotionEditor(); notify('Pasted '+((_copiedKeyRange.items||[]).length)+' key(s)'+(((_copiedKeyRange.spans||[]).length)?(' + '+_copiedKeyRange.spans.length+' span(s)'):'')+' starting at frame '+(base+1)); }
     };
     const cv = el('meGraph');
     if (cv) {
