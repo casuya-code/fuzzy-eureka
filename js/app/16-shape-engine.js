@@ -2531,11 +2531,25 @@
     const out = [];
     const defs = parseSVGGradientDefs(doc);
     const svgRoot = doc.documentElement;
-    const vb = String((svgRoot && svgRoot.getAttribute('viewBox')) || '').trim().split(/[\s,]+/).map(Number);
-    const rootW = parseStyleNum(svgRoot && svgRoot.getAttribute('width'), 0) || (vb.length === 4 && vb[2] > 0 ? vb[2] : 0);
-    const rootH = parseStyleNum(svgRoot && svgRoot.getAttribute('height'), 0) || (vb.length === 4 && vb[3] > 0 ? vb[3] : 0);
-    const viewport = { w: rootW || 100, h: rootH || 100 };
-    const nodes = Array.from(doc.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line'));
+    const vbRaw = String((svgRoot && svgRoot.getAttribute('viewBox')) || '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+    const hasVB = vbRaw.length === 4 && vbRaw[2] > 0 && vbRaw[3] > 0;
+    const vb = hasVB ? { x: vbRaw[0], y: vbRaw[1], w: vbRaw[2], h: vbRaw[3] } : null;
+    const rootW = parseStyleNum(svgRoot && svgRoot.getAttribute('width'), 0) || (vb ? vb.w : 0);
+    const rootH = parseStyleNum(svgRoot && svgRoot.getAttribute('height'), 0) || (vb ? vb.h : 0);
+    const viewport = { w: rootW || (vb ? vb.w : 100), h: rootH || (vb ? vb.h : 100) };
+    const svgRootMat = (function(){
+      let m=[1,0,0,1,0,0];
+      if (vb) {
+        const sx = viewport.w / vb.w;
+        const sy = viewport.h / vb.h;
+        // basic preserveAspectRatio: xMidYMid meet
+        const s = Math.min(sx, sy);
+        const tx = (viewport.w - vb.w * s) / 2 - vb.x * s;
+        const ty = (viewport.h - vb.h * s) / 2 - vb.y * s;
+        m = [s,0,0,s,tx,ty];
+      }
+      return m;
+    })();
     const warnings = [];
     try {
       const textCount = doc.querySelectorAll('text,tspan').length;
@@ -2544,13 +2558,82 @@
       const unsupported = [];
       if (textCount) unsupported.push('text (' + textCount + ')');
       if (imageCount) unsupported.push('images (' + imageCount + ')');
-      if (useCount) unsupported.push('use/instances (' + useCount + ')');
+      // <use> gets basic local resolution below; keep warning only if unresolved remains.
       if (unsupported.length) warnings.push('SVG import skipped unsupported elements: ' + unsupported.join(', ') + '. Convert text to outlines in your SVG editor for editable paths.');
       const clipCount = doc.querySelectorAll('clipPath,mask,pattern,filter').length;
       if (clipCount) warnings.push('SVG import ignored clip/mask/pattern/filter features (' + clipCount + ' element(s)).');
     } catch (_) {}
     out.__warnings = warnings;
     const INHERIT = ['fill', 'stroke', 'stroke-width', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'display', 'visibility'];
+
+    function getById(id){ try { return doc.getElementById(id) || doc.querySelector('[id="'+CSS.escape(id)+'"]'); } catch(_) { return doc.getElementById(id); } }
+    function isShapeTag(tag){ return ['path','rect','circle','ellipse','polygon','polyline','line'].includes(tag); }
+    function parseHref(el){
+      if (!el || !el.getAttribute) return '';
+      return String(el.getAttribute('href') || el.getAttribute('xlink:href') || '').trim();
+    }
+    function nodeTransform(node){
+      const t = node && node.getAttribute && node.getAttribute('transform');
+      return t ? parseSVGTransform(t) : [1,0,0,1,0,0];
+    }
+    function matMul(A,B){ return [A[0]*B[0]+A[2]*B[1], A[1]*B[0]+A[3]*B[1], A[0]*B[2]+A[2]*B[3], A[1]*B[2]+A[3]*B[3], A[0]*B[4]+A[2]*B[5]+A[4], A[1]*B[4]+A[3]*B[5]+A[5]]; }
+
+    const nodes = [];
+    function pushShapeNode(el, inheritedMat, extraStyle){ nodes.push({el:el, mat:inheritedMat, extraStyle:extraStyle||null}); }
+    function walk(node, inheritedMat, depth, extraStyle){
+      if (!node || !node.tagName || depth > 20) return;
+      const tag = String(node.tagName||'').toLowerCase();
+      if (tag === 'defs' || tag === 'clippath' || tag === 'mask' || tag === 'pattern') return;
+      if (tag === 'symbol' && !extraStyle) return; // symbols only rendered via <use>
+      const local = matMul(inheritedMat, nodeTransform(node));
+      if (tag === 'use') {
+        const href = parseHref(node);
+        const refId = href.startsWith('#') ? href.slice(1) : '';
+        const ref = refId ? getById(refId) : null;
+        const x = parseStyleNum(node.getAttribute('x'), 0);
+        const y = parseStyleNum(node.getAttribute('y'), 0);
+        const useMat = (x || y) ? matMul(local, [1,0,0,1,x,y]) : local;
+        if (ref) {
+          const rtag = String(ref.tagName||'').toLowerCase();
+          if (isShapeTag(rtag)) {
+            // apply <use> presentation attrs as overrides on the referenced shape
+            pushShapeNode(ref, useMat, node);
+          } else if (rtag === 'symbol' || rtag === 'g' || rtag === 'svg' || rtag === 'a') {
+            const kids = Array.from(ref.children || []);
+            for (let i=0;i<kids.length;i++) walk(kids[i], useMat, depth + 1, node); // pass use as style override context
+          } else {
+            walk(ref, useMat, depth + 1, node);
+          }
+        } else if (href) {
+          out.__warnings.push('SVG import could not resolve <use> reference ' + href + ' (local defs/symbols only).');
+        }
+        return;
+      }
+      if (isShapeTag(tag)) { pushShapeNode(node, local, extraStyle || null); return; }
+      if (tag === 'g' || tag === 'svg' || tag === 'a' || tag === 'symbol') {
+        // nested svg viewBox (basic)
+        let childMat = local;
+        if (tag === 'svg' && node !== svgRoot) {
+          const vb2raw = String(node.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+          const w2 = parseStyleNum(node.getAttribute('width'), 0);
+          const h2 = parseStyleNum(node.getAttribute('height'), 0);
+          const x2 = parseStyleNum(node.getAttribute('x'), 0);
+          const y2 = parseStyleNum(node.getAttribute('y'), 0);
+          if (x2 || y2) childMat = matMul(childMat, [1,0,0,1,x2,y2]);
+          if (vb2raw.length===4 && vb2raw[2]>0 && vb2raw[3]>0 && w2>0 && h2>0) {
+            const sx = w2 / vb2raw[2], sy = h2 / vb2raw[3];
+            const s = Math.min(sx, sy);
+            const tx = (w2 - vb2raw[2]*s)/2 - vb2raw[0]*s;
+            const ty = (h2 - vb2raw[3]*s)/2 - vb2raw[1]*s;
+            childMat = matMul(childMat, [s,0,0,s,tx,ty]);
+          }
+        }
+        const kids = Array.from(node.children || []);
+        for (let i=0;i<kids.length;i++) walk(kids[i], childMat, depth+1, extraStyle || null);
+      }
+    }
+    const roots = Array.from((svgRoot && svgRoot.children) ? svgRoot.children : []);
+    for (let i=0;i<roots.length;i++) walk(roots[i], svgRootMat, 0, null);
 
     function computedProps(el) {
       const chain = [];
@@ -2651,27 +2734,22 @@
       }
     }
 
-    function cumulativeTransform(el){
-      const mats=[];
-      let curEl=el;
-      while(curEl && curEl.getAttribute){
-        const t=curEl.getAttribute('transform');
-        if(t) mats.push(parseSVGTransform(t));
-        curEl = curEl.parentNode;
-        if(curEl && curEl.tagName && String(curEl.tagName).toLowerCase()==='svg') { const t2=curEl.getAttribute && curEl.getAttribute('transform'); if(t2) mats.push(parseSVGTransform(t2)); break; }
+    function mergeProps(base, over) {
+      if (!over) return base;
+      const m = Object.assign({}, base);
+      for (const k of INHERIT) {
+        const v = over[k];
+        if (v !== undefined && String(v).trim() !== '') m[k] = v;
       }
-      // apply from root to child
-      let outM=[1,0,0,1,0,0];
-      for(let i=mats.length-1;i>=0;i--){
-        const A=outM,B=mats[i];
-        outM=[A[0]*B[0]+A[2]*B[1], A[1]*B[0]+A[3]*B[1], A[0]*B[2]+A[2]*B[3], A[1]*B[2]+A[3]*B[3], A[0]*B[4]+A[2]*B[5]+A[4], A[1]*B[4]+A[3]*B[5]+A[5]];
-      }
-      return outM;
+      return m;
     }
-    for (const el of nodes) {
+
+    for (const item of nodes) {
+      const el = item.el;
       const tag = el.tagName.toLowerCase();
-      const mat = cumulativeTransform(el);
-      const props = computedProps(el);
+      const mat = item.mat || [1,0,0,1,0,0];
+      let props = computedProps(el);
+      if (item.extraStyle) props = mergeProps(props, computedProps(item.extraStyle));
       if (tag === 'path') addShape(el.getAttribute('d'), el, mat, props);
       else if (tag === 'rect') {
         const x=parseStyleNum(el.getAttribute('x'),0), y=parseStyleNum(el.getAttribute('y'),0), w=parseStyleNum(el.getAttribute('width'),0), h=parseStyleNum(el.getAttribute('height'),0);
@@ -2696,6 +2774,7 @@
         }
       }
     }
+    if (out.__warnings && out.__warnings.length > 4) out.__warnings = out.__warnings.slice(0, 4);
     return out;
   }
   window.__importSVGText = importSVGText;
