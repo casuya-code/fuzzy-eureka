@@ -177,7 +177,8 @@
       out.push({
         f: +k.f,
         props: cleanProps(k.props || {}),
-        ease: k.ease != null ? k.ease : undefined
+        ease: k.ease != null ? k.ease : undefined,
+        propEase: (k.propEase && typeof k.propEase==='object') ? Object.assign({}, k.propEase) : undefined
       });
     }
     out.sort(function (a, b) { return a.f - b.f; });
@@ -207,6 +208,177 @@
     }
     return key && key.ease != null ? key.ease : 'linear';
   }
+  function lerpPropsWithPropEase(a, b, u, ease, propEase){
+    var out = Object.assign({}, a || {});
+    var keys = Object.keys(b || {});
+    var pe = (propEase && typeof propEase==='object') ? propEase : null;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var av = (a && Number.isFinite(+a[k])) ? +a[k] : (DEFAULT_PROPS[k] != null ? DEFAULT_PROPS[k] : 0);
+      var bv = (b && Number.isFinite(+b[k])) ? +b[k] : av;
+      var e = pe && pe[k] != null ? evalEase(u, pe[k]) : evalEase(u, ease);
+      out[k] = av + (bv - av) * e;
+    }
+    return out;
+  }
+
+  var TWEEN_ROTATE_MODES = ['shortest', 'cw', 'ccw', 'none'];
+
+  function clonePlain(v) {
+    if (v == null) return v;
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+  }
+
+  function cleanTweenPath(path) {
+    if (!Array.isArray(path)) return [];
+    var out = [];
+    for (var i = 0; i < path.length; i++) {
+      var p = path[i];
+      if (!p || !Number.isFinite(+p.x) || !Number.isFinite(+p.y)) continue;
+      var q = { x: +p.x, y: +p.y };
+      if (p.hIn && Number.isFinite(+p.hIn.x) && Number.isFinite(+p.hIn.y)) q.hIn = { x: +p.hIn.x, y: +p.hIn.y };
+      if (p.hOut && Number.isFinite(+p.hOut.x) && Number.isFinite(+p.hOut.y)) q.hOut = { x: +p.hOut.x, y: +p.hOut.y };
+      if (p.ease != null) q.ease = clonePlain(p.ease);
+      out.push(q);
+    }
+    return out;
+  }
+
+  /* Normalize a tween object config stored on an explicit span (span.tween). */
+  function cleanTweenConfig(tw) {
+    if (!tw || typeof tw !== 'object') return null;
+    var out = {};
+    if (typeof tw.rotateDir === 'string' && TWEEN_ROTATE_MODES.indexOf(tw.rotateDir) >= 0) out.rotateDir = tw.rotateDir;
+    if (tw.orient) out.orient = true;
+    if (Number.isFinite(+tw.orientOffset) && +tw.orientOffset !== 0) out.orientOffset = +tw.orientOffset;
+    if (Array.isArray(tw.path)) {
+      var pts = cleanTweenPath(tw.path);
+      if (pts.length >= 2) out.path = pts;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
+  /* Cubic control points for path segment i. Explicit hOut/hIn offsets win;
+     otherwise Catmull-Rom tangents give a smooth path (straight for 2 points). */
+  function tweenSegmentControls(points, i) {
+    if (!Array.isArray(points)) return null;
+    var n = points.length;
+    if (i < 0 || i >= n - 1) return null;
+    var p0 = points[i], p1 = points[i + 1];
+    if (!p0 || !p1) return null;
+    var prev = points[Math.max(0, i - 1)] || p0;
+    var next = points[Math.min(n - 1, i + 2)] || p1;
+    var c1, c2;
+    if (p0.hOut && Number.isFinite(+p0.hOut.x) && Number.isFinite(+p0.hOut.y)) c1 = { x: p0.x + +p0.hOut.x, y: p0.y + +p0.hOut.y };
+    else c1 = { x: p0.x + (p1.x - prev.x) / 6, y: p0.y + (p1.y - prev.y) / 6 };
+    if (p1.hIn && Number.isFinite(+p1.hIn.x) && Number.isFinite(+p1.hIn.y)) c2 = { x: p1.x + +p1.hIn.x, y: p1.y + +p1.hIn.y };
+    else c2 = { x: p1.x - (next.x - p0.x) / 6, y: p1.y - (next.y - p0.y) / 6 };
+    return { p0: { x: +p0.x, y: +p0.y }, c1: c1, c2: c2, p1: { x: +p1.x, y: +p1.y } };
+  }
+
+  /* Sample a tween path at progress u (0..1). Per-point outgoing ease applies inside its segment. */
+  function sampleTweenPath(path, u) {
+    var pts = Array.isArray(path) ? path : [];
+    if (!pts.length) return null;
+    if (pts.length === 1) return { x: +pts[0].x || 0, y: +pts[0].y || 0, ang: 0, seg: 0, t: 0, segCount: 0 };
+    var segCount = pts.length - 1;
+    var uu = clamp01(+u);
+    var x = uu * segCount;
+    var si = Math.floor(x);
+    if (si >= segCount) { si = segCount - 1; x = segCount; }
+    var local = x - si;
+    var p0 = pts[si];
+    var segEase = p0 ? p0.ease : null;
+    var lt = segEase != null ? evalEase(clamp01(local), segEase) : clamp01(local);
+    if (uu >= 1) { si = segCount - 1; lt = 1; }
+    if (uu <= 0) { si = 0; lt = 0; }
+    var ctrl = tweenSegmentControls(pts, si);
+    if (!ctrl) return null;
+    var mt = 1 - lt;
+    var b0 = mt * mt * mt, b1 = 3 * mt * mt * lt, b2 = 3 * mt * lt * lt, b3 = lt * lt * lt;
+    var px = b0 * ctrl.p0.x + b1 * ctrl.c1.x + b2 * ctrl.c2.x + b3 * ctrl.p1.x;
+    var py = b0 * ctrl.p0.y + b1 * ctrl.c1.y + b2 * ctrl.c2.y + b3 * ctrl.p1.y;
+    var dx = 3 * mt * mt * (ctrl.c1.x - ctrl.p0.x) + 6 * mt * lt * (ctrl.c2.x - ctrl.c1.x) + 3 * lt * lt * (ctrl.p1.x - ctrl.c2.x);
+    var dy = 3 * mt * mt * (ctrl.c1.y - ctrl.p0.y) + 6 * mt * lt * (ctrl.c2.y - ctrl.c1.y) + 3 * lt * lt * (ctrl.p1.y - ctrl.c2.y);
+    if (Math.hypot(dx, dy) < 1e-9) { dx = ctrl.p1.x - ctrl.p0.x; dy = ctrl.p1.y - ctrl.p0.y; }
+    return { x: px, y: py, ang: Math.atan2(dy, dx), seg: si, t: lt, segCount: segCount };
+  }
+
+  /* Accumulated tangent rotation from the path start to progress u (handles loops). */
+  function tweenPathTangentDelta(path, u, steps) {
+    var n = Math.max(4, steps || 24);
+    var uu = clamp01(+u);
+    var first = sampleTweenPath(path, 0);
+    if (!first) return 0;
+    var prev = first.ang, acc = 0;
+    for (var i = 1; i <= n; i++) {
+      var s = sampleTweenPath(path, uu * (i / n));
+      if (!s) continue;
+      var d = s.ang - prev;
+      acc += Math.atan2(Math.sin(d), Math.cos(d));
+      prev = s.ang;
+    }
+    return acc;
+  }
+
+  /* Classic tween rotation helper: shortest / cw / ccw / none. */
+  function interpRotDir(a, b, t, mode) {
+    a = +a || 0; b = +b || 0;
+    var tau = Math.PI * 2;
+    var d = b - a;
+    if (mode === 'none') return a;
+    if (mode === 'cw') { d = ((d % tau) + tau) % tau; return a + d * t; }
+    if (mode === 'ccw') { d = -((((-d) % tau) + tau) % tau); return a + d * t; }
+    d = (((d + Math.PI) % tau) + tau) % tau - Math.PI;
+    return a + d * t;
+  }
+
+  /* Apply classic tween control fields (rotation direction, path position, orient to path)
+     to an already-eased sampled props object. */
+  function applyTweenToSample(props, kaProps, kbProps, u, e, tw) {
+    var out = props || {};
+    if (!tw || typeof tw !== 'object') return out;
+    var a = kaProps || {}, b = kbProps || {};
+    if (tw.rotateDir && a.rot != null && b.rot != null) {
+      if (tw.rotateDir === 'none') out.rot = +a.rot || 0;
+      else out.rot = interpRotDir(a.rot, b.rot, e, tw.rotateDir);
+    }
+    var pts = cleanTweenPath(tw.path);
+    if (pts.length >= 2) {
+      var pt = sampleTweenPath(pts, e);
+      if (pt) {
+        out.x = pt.x; out.y = pt.y;
+        if (tw.orient) {
+          var baseRot = (a.rot != null) ? +a.rot : 0;
+          out.rot = baseRot + tweenPathTangentDelta(pts, e, 24) + ((+tw.orientOffset || 0) * Math.PI / 180);
+        }
+      }
+    }
+    return out;
+  }
+
+  /* Insert a path point near (x,y). Returns {path, index}; index -1 when outside threshold. */
+  function insertTweenPathPoint(path, x, y, threshold) {
+    var pts = cleanTweenPath(path);
+    if (pts.length < 2) { pts.push({ x: +x, y: +y }); return { path: pts, index: pts.length - 1 }; }
+    var segCount = pts.length - 1;
+    var best = null;
+    var steps = 24;
+    for (var si = 0; si < segCount; si++) {
+      for (var k = 0; k <= steps; k++) {
+        var prog = (si + k / steps) / segCount;
+        var s = sampleTweenPath(pts, prog);
+        if (!s) continue;
+        var d = Math.hypot(s.x - x, s.y - y);
+        if (!best || d < best.d) best = { d: d, si: si };
+      }
+    }
+    if (!best) return { path: pts, index: -1 };
+    if (threshold != null && best.d > threshold) return { path: pts, index: -1 };
+    var np = { x: +x, y: +y };
+    pts.splice(best.si + 1, 0, np);
+    return { path: pts, index: best.si + 1 };
+  }
 
   function sampleLayerTrack(track, tFloat) {
     if (!track) return null;
@@ -231,9 +403,12 @@
           var kb = lastKeyAtOrBefore(keys, to);
           if (!ka || !kb) break;
           var u = clamp01((t - from) / (to - from));
-          var e = evalEase(u, easeFromSpanOrKey(sp, keys));
+          var ease = easeFromSpanOrKey(sp, keys);
+          var e = evalEase(u, ease);
+          var props = (ka.propEase && typeof ka.propEase==='object') ? lerpPropsWithPropEase(ka.props, kb.props, u, ease, ka.propEase) : lerpProps(ka.props, kb.props, e);
+          if (sp.tween) props = applyTweenToSample(props, ka.props, kb.props, u, e, cleanTweenConfig(sp.tween));
           return {
-            props: lerpProps(ka.props, kb.props, e),
+            props: props,
             span: i,
             from: from,
             to: to,
@@ -263,8 +438,9 @@
     var uu = clamp01((t - prev.f) / (next.f - prev.f));
     var ease = prev.ease != null ? prev.ease : (next.ease != null ? next.ease : 'linear');
     var ee = evalEase(uu, ease);
+    var props = (prev.propEase && typeof prev.propEase==='object') ? lerpPropsWithPropEase(prev.props, next.props, uu, ease, prev.propEase) : lerpProps(prev.props, next.props, ee);
     return {
-      props: lerpProps(prev.props, next.props, ee),
+      props: props,
       from: prev.f,
       to: next.f,
       raw: uu,
@@ -407,6 +583,7 @@
     var key = { f: +f, props: cleanProps(props) };
     if (ease != null) key.ease = ease;
     else if (prev && prev.ease != null) key.ease = prev.ease;
+    if (prev && prev.propEase && typeof prev.propEase === 'object') key.propEase = Object.assign({}, prev.propEase);
     var replaced = false;
     for (var i = 0; i < tr.keyframes.length; i++) {
       if (+tr.keyframes[i].f === +f) { tr.keyframes[i] = key; replaced = true; break; }
@@ -444,20 +621,38 @@
     return true;
   }
 
-  function setLayerSpan(scene, layerId, from, to, kind, ease) {
+  function setLayerSpan(scene, layerId, from, to, kind, ease, tween) {
     if (!scene) return null;
     if (!scene.layerTimeline || typeof scene.layerTimeline !== 'object') scene.layerTimeline = {};
     var tr = ensureTrack(scene.layerTimeline, layerId);
     if (!Array.isArray(tr.spans)) tr.spans = [];
+    var a = +from, b = +to;
+    if (b < a) { var t=a; a=b; b=t; }
+    a = Math.max(0, Math.round(a));
+    b = Math.max(0, Math.round(b));
+    if (b <= a) return null;
+    var kindNorm = SPAN_KINDS.indexOf(kind) >= 0 ? kind : 'motion';
+    var existingTween = null;
+    for (var ei = 0; ei < tr.spans.length; ei++) {
+      var ex = tr.spans[ei]; if (!ex) continue;
+      if (+ex.from === a && +ex.to === b && (ex.kind||'motion') === kindNorm && ex.tween) { existingTween = clonePlain(ex.tween); break; }
+    }
     var span = {
-      from: +from,
-      to: +to,
-      kind: SPAN_KINDS.indexOf(kind) >= 0 ? kind : 'motion'
+      from: a,
+      to: b,
+      kind: kindNorm
     };
     if (ease != null) span.ease = ease;
-    tr.spans = tr.spans.filter(function (s) { return !(+s.from === +from && +s.to === +to); });
+    var tw = cleanTweenConfig(tween) || existingTween;
+    if (tw) span.tween = tw;
+    // Conflict tuning: remove overlapping/duplicate spans so the new span is deterministic.
+    tr.spans = tr.spans.filter(function (s) {
+      if (!s) return false;
+      var sf=+s.from, st=+s.to;
+      return !(Math.max(sf,a) < Math.min(st,b));
+    });
     tr.spans.push(span);
-    tr.spans.sort(function (a, b) { return (+a.from) - (+b.from); });
+    tr.spans.sort(function (a, b) { return (+a.from) - (+b.from) || (+a.to)-(+b.to); });
     return span;
   }
 
@@ -473,6 +668,22 @@
     if (tr.spans.length === before) return false;
     if (!tr.spans.length) delete tr.spans; // no spans left -> back to implicit auto spans
     return true;
+  }
+
+  function remapLayerSpanEndpoints(scene, layerId, frameMap) {
+    var tr = getLayerTrack(scene, layerId);
+    if (!tr || !Array.isArray(tr.spans) || !tr.spans.length) return false;
+    var changed = false;
+    for (var i=0;i<tr.spans.length;i++){
+      var sp = tr.spans[i]; if(!sp) continue;
+      var from = +sp.from, to = +sp.to;
+      if (frameMap && frameMap.has(from)) { sp.from = +frameMap.get(from); changed = true; }
+      if (frameMap && frameMap.has(to)) { sp.to = +frameMap.get(to); changed = true; }
+      if (+sp.from > +sp.to) { var t=sp.from; sp.from=sp.to; sp.to=t; changed=true; }
+      if (+sp.from === +sp.to) { tr.spans.splice(i,1); i--; changed=true; }
+    }
+    if (!tr.spans.length) delete tr.spans;
+    return changed;
   }
 
   function removeLayerSpansAt(scene, layerId, f) {
@@ -814,6 +1025,72 @@
     return true;
   }
 
+  /* Reorder frames using an explicit permutation of old frame indices
+     (newOrder[pos] === oldIndex). Keys, spans, camera keys, FX/flash markers and
+     captions are remapped so they stay attached to their frames. */
+  function reorderFrames(scene, order) {
+    if (!scene || !Array.isArray(order) || !order.length) return false;
+    var n = order.length;
+    var map = {};
+    for (var i = 0; i < n; i++) {
+      var o = Math.round(+order[i]);
+      if (!Number.isFinite(o) || o < 0 || o >= n || Object.prototype.hasOwnProperty.call(map, o)) return false;
+      map[o] = i;
+    }
+    function mapF(f) {
+      f = Math.round(+f);
+      return Object.prototype.hasOwnProperty.call(map, f) ? map[f] : f;
+    }
+    eachLayerTrack(scene, function (tr) {
+      if (Array.isArray(tr.keyframes)) {
+        for (var ki = 0; ki < tr.keyframes.length; ki++) {
+          var k = tr.keyframes[ki];
+          if (k && Number.isFinite(+k.f)) k.f = mapF(+k.f);
+        }
+        sortKeysByF(tr.keyframes);
+      }
+      if (Array.isArray(tr.spans)) {
+        for (var si = 0; si < tr.spans.length; si++) {
+          var sp = tr.spans[si];
+          if (!sp) continue;
+          var a = mapF(+sp.from), b = mapF(+sp.to);
+          sp.from = Math.min(a, b);
+          sp.to = Math.max(a, b);
+        }
+        tr.spans.sort(function (p, q) { return (+p.from) - (+q.from) || (+p.to) - (+q.to); });
+      }
+    });
+    var cam = sceneCamera(scene);
+    for (var ci = 0; ci < cam.length; ci++) {
+      if (cam[ci] && Number.isFinite(+cam[ci].f)) cam[ci].f = mapF(+cam[ci].f);
+    }
+    sortKeysByF(cam);
+    if (Array.isArray(scene.fx)) {
+      for (var fi = 0; fi < scene.fx.length; fi++) {
+        if (scene.fx[fi] && Number.isFinite(+scene.fx[fi].f)) scene.fx[fi].f = mapF(+scene.fx[fi].f);
+      }
+      scene.fx.sort(function (p, q) { return (+p.f) - (+q.f); });
+    }
+    if (Array.isArray(scene.flashes)) {
+      for (var li = 0; li < scene.flashes.length; li++) {
+        if (scene.flashes[li] && Number.isFinite(+scene.flashes[li].f)) scene.flashes[li].f = mapF(+scene.flashes[li].f);
+      }
+      scene.flashes.sort(function (p, q) { return (+p.f) - (+q.f); });
+    }
+    if (Array.isArray(scene.caps)) {
+      for (var pi = 0; pi < scene.caps.length; pi++) {
+        var c = scene.caps[pi];
+        if (!c) continue;
+        if (Number.isFinite(+c.a) && Number.isFinite(+c.b)) {
+          var na = mapF(+c.a), nb = mapF(+c.b);
+          c.a = Math.min(na, nb);
+          c.b = Math.max(na, nb);
+        }
+      }
+    }
+    return true;
+  }
+
   function normalizeScene(scene) {
     if (!scene) return scene;
     if (!scene.layerTimeline || typeof scene.layerTimeline !== 'object') scene.layerTimeline = {};
@@ -862,13 +1139,20 @@
     setLayerSpan: setLayerSpan,
     removeLayerSpan: removeLayerSpan,
     removeLayerSpansAt: removeLayerSpansAt,
+    remapLayerSpanEndpoints: remapLayerSpanEndpoints,
     setLayerSpansMode: setLayerSpansMode,
     clearLayerTrack: clearLayerTrack,
+    cleanTweenConfig: cleanTweenConfig,
+    sampleTweenPath: sampleTweenPath,
+    insertTweenPathPoint: insertTweenPathPoint,
+    interpRotDir: interpRotDir,
+    applyTweenToSample: applyTweenToSample,
     insertFrames: insertFrames,
     insertFrameRange: insertFramesAt,
     deleteFrame: deleteFrame,
     deleteFrameRange: deleteFrameRange,
     swapFrames: swapFrames,
+    reorderFrames: reorderFrames,
     normalizeScene: normalizeScene
   };
 
@@ -1014,7 +1298,7 @@
   function timelineRig() {
     try {
       if (typeof isRig === 'function' && isRig(cur.l)) return true;
-      return !!(LM && LM[cur.l] && LM[cur.l].type === 'rig');
+      return !!(LM && LM[cur.l] && (LM[cur.l].type==='rig'||LM[cur.l].type==='bone'));
     } catch (e) { return false; }
   }
   function canTimelineEdit() {
@@ -1198,7 +1482,7 @@
       }
       fm.tk.classList.toggle('on', hasTk);
       if (hasTk) { notes.push('legacy layer key'); any = true; }
-      const isRigLayer = !!(LM[cur.l] && (LM[cur.l].type === 'rig' || (typeof isRig === 'function' && isRig(cur.l))));
+      const isRigLayer = !!(LM[cur.l] && ((LM[cur.l].type==='rig'||LM[cur.l].type==='bone') || (typeof isRig === 'function' && isRig(cur.l))));
       const hasRigKey = isRigLayer && !!(frames[i] && frames[i].rig && frames[i].rig[cur.l]);
       if (fm.rg) fm.rg.classList.toggle('on', hasRigKey);
       if (hasRigKey) { notes.push('rig pose key'); any = true; }
@@ -1257,6 +1541,7 @@
     const frameChanged = _tlSeenFrame !== cur.f || _tlSeenLayer !== cur.l || _tlSeenFrames !== frames.length;
     refreshSpanInputs(frameChanged);
     _tlSeenFrame = cur.f; _tlSeenLayer = cur.l; _tlSeenFrames = frames.length;
+    try{ syncTweenControlsFromSpan(explicitSpanCovering(tr, cur.f) || selectedSpanFromInputs()); }catch(_){ }
   }
 
   function refreshTimelineUI() {
@@ -1449,6 +1734,21 @@
     if (eg) { eg.style.opacity = editable ? '1' : '0.45'; eg.style.pointerEvents = editable ? 'auto' : 'none'; }
     const cp = el('meEaseCopy'); if (cp) cp.disabled = !editable;
     const ps = el('meEasePaste'); if (ps) ps.disabled = !editable;
+    const pc = el('mePropEaseClr'); if (pc) pc.disabled = !editable;
+    const pca = el('mePropEaseClrAll'); if (pca) pca.disabled = !editable;
+    const pcall = el('meCurveAll'); if (pcall) pcall.disabled = !editable;
+    const pcl = el('mePropCurveList');
+    if (pcl) {
+      const seg = meCurrentSegment();
+      const pe = (seg && seg.a && seg.a.propEase && typeof seg.a.propEase==='object') ? seg.a.propEase : null;
+      const keys = pe ? Object.keys(pe).filter(k=>pe[k]!=null) : [];
+      const curProp = motionSelectedProp();
+      const opts = ['<option value="">(none)</option>'].concat(keys.map(k=>'<option value="'+k+'">'+k+(k===curProp?' *':'')+'</option>'));
+      const nextHtml = opts.join('');
+      if (pcl.innerHTML !== nextHtml) pcl.innerHTML = nextHtml;
+      pcl.value = keys.includes(curProp) ? curProp : '';
+      pcl.disabled = !editable;
+    }
     drawEaseGraph();
   }
   function setMotionEaseControls(ease) {
@@ -1744,7 +2044,9 @@
           const kf = +k.f;
           return 'F' + (kf + 1) + '=' + meFmt(prop, meRawToDisp(prop, meValueAtFrame(tr, prop, kf)), true);
         }).join(' \u00b7 ');
-        info.textContent = curTxt + ' \u00b7 ' + keys.length + (keys.length > 1 ? ' keys \u00b7 ' : ' key \u00b7 ') + shown + (keys.length > 8 ? ' \u00b7 \u2026' : '');
+        const seg = meCurrentSegment();
+        const hasPropEase = !!(seg && seg.a && seg.a.propEase && typeof seg.a.propEase==='object' && seg.a.propEase[prop]!=null);
+        info.textContent = curTxt + ' \u00b7 ' + keys.length + (keys.length > 1 ? ' keys \u00b7 ' : ' key \u00b7 ') + shown + (keys.length > 8 ? ' \u00b7 \u2026' : '') + (hasPropEase ? ' \u00b7 prop-curve:'+prop : ' \u00b7 shared ease');
       }
     }
   }
@@ -1850,6 +2152,27 @@
     }
     ctx.save();
     ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+    // Multi-prop overlay (normalized per property) when enabled
+    const showAll = !!(el('meAllProps') && el('meAllProps').checked);
+    if(showAll){
+      const colors = {x:'#7dd3fc', y:'#86efac', rot:'#fda4af', scaleX:'#fcd34d', scaleY:'#fb923c', opacity:'#c4b5fd'};
+      ME_PROPS.forEach(mp=>{
+        if(mp.k===prop) return;
+        const vals=[];
+        for(let f=0; f<n; f++) vals.push(meRawToDisp(mp.k, meValueAtFrame(tr, mp.k, f)));
+        let mn=Math.min.apply(null, vals), mx=Math.max.apply(null, vals);
+        let sp=mx-mn; if(sp<1e-6){ const pad=Math.max(Math.abs(mx)*0.15, mp.k==='opacity'?0.1:1); mn-=pad; mx+=pad; sp=mx-mn||1; }
+        mn-=sp*0.12; mx+=sp*0.12; sp=mx-mn||1;
+        ctx.save(); ctx.strokeStyle=(colors[mp.k]||'#9fb3c8'); ctx.globalAlpha=0.28; ctx.lineWidth=1; ctx.setLineDash([4,3]); ctx.beginPath();
+        let pen=false; for(let i=0;i<vals.length;i++){ const x=frameToX(i); const y=y1-((vals[i]-mn)/sp)*(y1-y0); if(!pen){ctx.moveTo(x,y); pen=true;} else ctx.lineTo(x,y); }
+        ctx.stroke(); ctx.setLineDash([]);
+        const ly=y1-((vals[vals.length-1]-mn)/sp)*(y1-y0); ctx.globalAlpha=0.75; ctx.fillStyle=(colors[mp.k]||'#9fb3c8'); ctx.font='9px "Cascadia Mono", ui-monospace, monospace'; ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillText(mp.k, x1+2, Math.max(y0+6, Math.min(y1-6, ly)));
+        ctx.restore();
+      });
+      ctx.save(); ctx.font='9px "Cascadia Mono", ui-monospace, monospace'; ctx.textBaseline='top'; let lx=x0+4, ly=y0+4;
+      ME_PROPS.forEach(mp=>{ const c=colors[mp.k]||'#9fb3c8'; ctx.fillStyle=c; ctx.globalAlpha=(mp.k===prop?1:0.7); ctx.fillText(mp.k+(mp.k===prop?'*':''), lx, ly); lx += ctx.measureText(mp.k+'*  ').width + 8; });
+      ctx.restore();
+    }
     const buildCurvePath = function () {
       ctx.beginPath();
       let pen = false;
@@ -1910,6 +2233,46 @@
       ctx.fillText('segment bezier (ease)', Math.min(w-150, Math.max(x0+4, (ch.p1.x+ch.p2.x)/2 - 40)), y0+4);
       ctx.restore();
     }
+    // Span boundary/body handles (graph-side span editing)
+    try{
+      const sS = timelineScene(); const trS = sS ? window.AvaTimeline.getLayerTrack(sS, cur.l) : null;
+      const spansS = (trS && Array.isArray(trS.spans)) ? trS.spans : [];
+      spansS.forEach(sp=>{
+        if(!sp) return;
+        const aF=+sp.from||0, bF=+sp.to||0;
+        const xA = x0 + ((aF - 0) / Math.max(1,n-1)) * (x1-x0);
+        const xB = x0 + ((bF - 0) / Math.max(1,n-1)) * (x1-x0);
+        const left=Math.min(xA,xB), right=Math.max(xA,xB);
+        ctx.save();
+        ctx.fillStyle='rgba(255,180,120,.08)'; ctx.fillRect(left,y0,Math.max(1,right-left),y1-y0);
+        ctx.strokeStyle='rgba(255,180,120,.22)'; ctx.strokeRect(left+0.5,y0+0.5,Math.max(1,right-left)-1,y1-y0-1);
+        [ {x:xA}, {x:xB} ].forEach(ep=>{
+          ctx.strokeStyle='rgba(255,180,120,.55)'; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(ep.x,y0); ctx.lineTo(ep.x,y1); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle='rgba(255,180,120,.9)'; ctx.fillRect(ep.x-3,y0+2,6,6);
+        });
+        ctx.restore();
+      });
+      // span-create preview
+      if(_meDrag && _meDrag.mode==='spanCreate'){
+        const aF=Math.min(+_meDrag.startFrame||0,+_meDrag.curFrame||0), bF=Math.max(+_meDrag.startFrame||0,+_meDrag.curFrame||0);
+        const xA=x0+((aF-0)/Math.max(1,n-1))*(x1-x0), xB=x0+((bF-0)/Math.max(1,n-1))*(x1-x0);
+        ctx.save(); ctx.fillStyle='rgba(120,220,255,.10)'; ctx.strokeStyle='rgba(120,220,255,.75)'; ctx.setLineDash([4,3]);
+        ctx.fillRect(Math.min(xA,xB),y0,Math.max(2,Math.abs(xB-xA)),y1-y0); ctx.strokeRect(Math.min(xA,xB)+0.5,y0+0.5,Math.max(2,Math.abs(xB-xA)),y1-y0);
+        ctx.setLineDash([]); ctx.fillStyle='rgba(180,240,255,.95)'; ctx.font='10px "Cascadia Mono", ui-monospace, monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
+        ctx.fillText('new span '+(aF+1)+'-'+(bF+1), Math.min(xA,xB)+4, y0+4);
+        ctx.restore();
+      }
+      // selected-key box-transform handles (visual)
+      const selPts = (pts||[]).filter(p=>_meSel && _meSel.has(p.f));
+      if(selPts.length>1){
+        let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+        selPts.forEach(p=>{ if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x; if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y; });
+        ctx.save(); ctx.strokeStyle='rgba(140,255,190,.7)'; ctx.setLineDash([2,2]); ctx.strokeRect(minX-6,minY-6,(maxX-minX)+12,(maxY-minY)+12); ctx.setLineDash([]);
+        ctx.fillStyle='rgba(140,255,190,.95)';
+        [[minX-6,minY-6],[maxX+6,minY-6],[minX-6,maxY+6],[maxX+6,maxY+6]].forEach(pt=>{ ctx.fillRect(pt[0]-3,pt[1]-3,6,6); });
+        ctx.restore();
+      }
+    }catch(_){ }
     if (_meBox) {
       const bx0=Math.min(_meBox.x0,_meBox.x1), bx1=Math.max(_meBox.x0,_meBox.x1), by0=Math.min(_meBox.y0,_meBox.y1), by1=Math.max(_meBox.y0,_meBox.y1);
       ctx.save(); ctx.strokeStyle='rgba(125,249,255,.9)'; ctx.fillStyle='rgba(125,249,255,.12)'; ctx.lineWidth=1;
@@ -1982,8 +2345,10 @@
     if (!a || !b) return null;
     return {a,b,tr};
   }
-  function meSegmentEase(seg){
+  function meSegmentEase(seg, prop){
     if(!seg) return 'linear';
+    // prefer per-property curve on key when present
+    if(prop && seg.a && seg.a.propEase && typeof seg.a.propEase==='object' && seg.a.propEase[prop]!=null) return seg.a.propEase[prop];
     // prefer span starting at a.f
     if(seg.tr && Array.isArray(seg.tr.spans)){
       const sp = seg.tr.spans.find(x=>x && +x.from===+seg.a.f && +x.to===+seg.b.f);
@@ -1993,7 +2358,7 @@
   }
   function meCurveHandles(g, prop, seg){
     if(!g || !seg) return null;
-    const c = easeToControl(meSegmentEase(seg));
+    const c = easeToControl(meSegmentEase(seg, prop));
     const f0=+seg.a.f, f1=+seg.b.f; if(!(f1>f0)) return null;
     const v0 = meRawToDisp(prop, meValueAtFrame(seg.tr, prop, f0));
     const v1 = meRawToDisp(prop, meValueAtFrame(seg.tr, prop, f1));
@@ -2083,8 +2448,114 @@
         }
       }
     }
-    // box select on empty area
-    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || !ev.altKey) {
+    // Direct overlay curve picking: click near another property's overlay curve to select it for editing
+    if (el('meAllProps') && el('meAllProps').checked) {
+      const colorsProps = ME_PROPS.filter(mp=>mp.k!==prop);
+      let best=null;
+      for (let pi=0; pi<colorsProps.length; pi++){
+        const mp=colorsProps[pi];
+        const vals=[]; for(let f=0; f<g.n; f++) vals.push(meRawToDisp(mp.k, meValueAtFrame(tr, mp.k, f)));
+        let mn=Math.min.apply(null, vals), mx=Math.max.apply(null, vals); let sp=mx-mn; if(sp<1e-6){ const pad=Math.max(Math.abs(mx)*0.15, mp.k==='opacity'?0.1:1); mn-=pad; mx+=pad; sp=mx-mn||1; } mn-=sp*0.12; mx+=sp*0.12; sp=mx-mn||1;
+        for(let i=0;i<vals.length;i++){
+          const x = g.x0 + ((i - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+          const y = g.y1 - ((vals[i]-mn)/sp)*(g.y1-g.y0);
+          const d = Math.hypot(pos.x-x,pos.y-y);
+          if(d < 8 && (!best || d < best.d)) best={prop:mp.k,d};
+        }
+      }
+      if(best){
+        const propSel = el('meProp');
+        if(propSel){ propSel.value = best.prop; refreshMotionEditor(); drawMotionGraph(); }
+        if (ev.preventDefault) ev.preventDefault();
+        return;
+      }
+    }
+    // graph-side span selection/editing: click a segment to select its span in timeline controls
+    {
+      const fiClick = motionFrameFromX(g, pos.x);
+      const s0 = timelineScene();
+      const tr0 = s0 ? window.AvaTimeline.getLayerTrack(s0, cur.l) : null;
+      const spans = (tr0 && Array.isArray(tr0.spans)) ? tr0.spans : [];
+      let spanHit = null;
+      for (let i=0;i<spans.length;i++){ const sp=spans[i]; if(!sp) continue; const a=+sp.from, b=+sp.to; if(fiClick>=Math.min(a,b) && fiClick<=Math.max(a,b)){ spanHit=sp; break; } }
+      if(spanHit){
+        const fromEl=el('tlSpanFrom'), toEl=el('tlSpanTo'), kindEl=el('tlSpanKind');
+        if(fromEl) fromEl.value = String((+spanHit.from||0)+1);
+        if(toEl) toEl.value = String((+spanHit.to||0)+1);
+        if(kindEl && spanHit.kind) kindEl.value = String(spanHit.kind);
+        if(spanHit.ease!=null) setMotionEaseControls(spanHit.ease);
+        syncMotionEaseUI();
+        if (typeof notify==='function') notify('Span selected: '+((+spanHit.from||0)+1)+'-'+((+spanHit.to||0)+1));
+      } else {
+        // no explicit span: if there is a key-segment, prefill span controls from keys
+        const keys = meTrackKeys(tr0);
+        for(let i=0;i<keys.length-1;i++){ const a=+keys[i].f, b=+keys[i+1].f; if(fiClick>=a && fiClick<=b){ const fromEl=el('tlSpanFrom'), toEl=el('tlSpanTo'); if(fromEl) fromEl.value=String(a+1); if(toEl) toEl.value=String(b+1); break; } }
+      }
+      // keep playhead move behavior unless user is box-selecting with shift
+      if(!(ev.shiftKey)){
+        const fi = fiClick;
+        if (fi !== cur.f) timelineGoFrame(fi + 1);
+      }
+    }
+    // Box-transform handles for selected keys (direct handle manipulation)
+    {
+      const selPts = (g.points||[]).filter(p=>_meSel && _meSel.has(p.f));
+      if(selPts.length>1){
+        let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minF=Infinity,maxF=-Infinity,minV=Infinity,maxV=-Infinity;
+        selPts.forEach(p=>{ if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x; if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y; if(p.f<minF)minF=p.f; if(p.f>maxF)maxF=p.f; if(p.val<minV)minV=p.val; if(p.val>maxV)maxV=p.val; });
+        const pad=6;
+        const handles=[
+          {id:'tl',x:minX-pad,y:minY-pad,mode:'both',ax:maxF,ay:minV},
+          {id:'tr',x:maxX+pad,y:minY-pad,mode:'both',ax:minF,ay:minV},
+          {id:'bl',x:minX-pad,y:maxY+pad,mode:'both',ax:maxF,ay:maxV},
+          {id:'br',x:maxX+pad,y:maxY+pad,mode:'both',ax:minF,ay:maxV},
+          {id:'tm',x:(minX+maxX)/2,y:minY-pad,mode:'value',ax:0,ay:minV},
+          {id:'bm',x:(minX+maxX)/2,y:maxY+pad,mode:'value',ax:0,ay:maxV},
+          {id:'ml',x:minX-pad,y:(minY+maxY)/2,mode:'time',ax:maxF,ay:0},
+          {id:'mr',x:maxX+pad,y:(minY+maxY)/2,mode:'time',ax:minF,ay:0},
+        ];
+        for(const h of handles){
+          if(Math.hypot(pos.x-h.x,pos.y-h.y) <= 7){
+            const startVals={}; selPts.forEach(p=>{ startVals[p.f]=p.val; });
+            _meDrag={mode:'boxHandle', pointerId:ev.pointerId, handle:h.id, hmode:h.mode, startPos:pos, startX:ev.clientX, startY:ev.clientY, minF,maxF,minV,maxV,anchorF:h.ax,anchorV:h.ay, sel:selPts.map(p=>p.f), startVals, prop, moved:false, before:captureTimeline()};
+            const cv = el('meGraph'); if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+            if (ev.preventDefault) ev.preventDefault();
+            return;
+          }
+        }
+      }
+    }
+    // graph-side span boundary/body drag (edit span from/to directly)
+    {
+      const sS = timelineScene();
+      const trS = sS ? window.AvaTimeline.getLayerTrack(sS, cur.l) : null;
+      const spansS = (trS && Array.isArray(trS.spans)) ? trS.spans : [];
+      for(let i=0;i<spansS.length;i++){
+        const sp=spansS[i]; if(!sp) continue;
+        const aF=+sp.from||0, bF=+sp.to||0;
+        const xA = g.x0 + ((aF - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+        const xB = g.x0 + ((bF - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+        const edge = (Math.abs(pos.x-xA)<=6) ? 'from' : (Math.abs(pos.x-xB)<=6 ? 'to' : null);
+        const inBody = pos.x > Math.min(xA,xB)+8 && pos.x < Math.max(xA,xB)-8 && pos.y>=g.y0 && pos.y<=g.y1;
+        if((edge || inBody) && motionEditorEditable()){
+          const keysInSpan = (trS && Array.isArray(trS.keyframes)) ? trS.keyframes.filter(k=>{ const f=+k.f; return Number.isFinite(f) && f>=Math.min(aF,bF) && f<=Math.max(aF,bF); }).map(k=>({f:+k.f, copy:JSON.parse(JSON.stringify(k))})) : [];
+          _meDrag = { mode: edge ? 'spanEdge' : 'spanBody', pointerId:ev.pointerId, spanIndex:i, edge:edge, startFrom:aF, startTo:bF, startFrame:motionFrameFromX(g,pos.x), startX:ev.clientX, startPos:pos, moved:false, before:captureTimeline(), keysInSpan };
+          const cv = el('meGraph'); if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+          if (ev.preventDefault) ev.preventDefault();
+          return;
+        }
+      }
+    }
+    // Ctrl-drag on empty area: create/edit span range directly on graph
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && motionEditorEditable()) {
+      const f0 = motionFrameFromX(g, pos.x);
+      _meDrag = { mode:'spanCreate', pointerId: ev.pointerId, startFrame:f0, curFrame:f0, startPos:pos, moved:false, before:captureTimeline() };
+      const cv = el('meGraph'); if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    // box select on empty area (shift adds/toggles, alt also starts box)
+    if (ev.shiftKey || ev.altKey) {
       _meBox = { pointerId: ev.pointerId, x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y, additive: !!ev.shiftKey };
       const cv = el('meGraph');
       if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
@@ -2092,14 +2563,220 @@
       drawMotionGraph();
       return;
     }
-    const fi = motionFrameFromX(g, pos.x);
-    if (fi !== cur.f) timelineGoFrame(fi + 1);
   }
   function onMotionGraphPointerMove(ev) {
     if (_meBox && ev.pointerId === _meBox.pointerId) {
       const pos = motionGraphPos(ev); if (!pos) return;
       _meBox.x1 = pos.x; _meBox.y1 = pos.y;
       drawMotionGraph();
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='boxHandle' && ev.pointerId === _meDrag.pointerId) {
+      const g = _meGeom; const pos = motionGraphPos(ev); if(!g||!pos) return;
+      const d=_meDrag; const s=timelineScene(); const tr=s?window.AvaTimeline.getLayerTrack(s,cur.l):null; if(!tr||!Array.isArray(tr.keyframes)) return;
+      const sel = Array.isArray(d.sel)?d.sel.slice().sort((a,b)=>a-b):[];
+      if(sel.length<2) return;
+      const minF=d.minF, maxF=d.maxF, minV=d.minV, maxV=d.maxV;
+      const spanF=Math.max(1,maxF-minF); const spanV=Math.max(1e-6,maxV-minV);
+      // compute scale factors from pointer relative to anchor
+      const anchorX = g.x0 + (((+d.anchorF||0) - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+      const anchorY = g.y1 - (((+d.anchorV)-g.min)/Math.max(1e-9,(g.max-g.min))) * (g.y1-g.y0);
+      const startDx = (d.startPos?.x||0) - anchorX;
+      const startDy = (d.startPos?.y||0) - anchorY;
+      const curDx = pos.x - anchorX;
+      const curDy = pos.y - anchorY;
+      let sx = (Math.abs(startDx) < 4) ? 1 : (curDx / startDx);
+      let sy = (Math.abs(startDy) < 4) ? 1 : (curDy / startDy);
+      sx = Math.max(0.1, Math.min(10, sx));
+      sy = Math.max(0.1, Math.min(10, sy));
+      if(d.hmode==='time') sy = 1;
+      if(d.hmode==='value') sx = 1;
+      // apply value scaling first (uses original frame ids)
+      if(d.hmode!=='time'){
+        sel.forEach(ff=>{
+          const base = (d.startVals && Number.isFinite(d.startVals[ff])) ? d.startVals[ff] : minV;
+          let nv = d.anchorV + (base - d.anchorV) * sy;
+          if(d.prop==='opacity') nv = Math.max(0, Math.min(1, nv));
+          applyMotionKeyValueRaw(ff, d.prop, meDispToRaw(d.prop, nv));
+        });
+      }
+      // apply time scaling by remapping frames
+      if(d.hmode!=='value'){
+        const targets = sel.map(f=>{
+          const nf = d.anchorF + (f - d.anchorF) * sx;
+          return Math.max(0, Math.min((typeof frames!=='undefined'&&frames&&frames.length)?(frames.length-1):9999, Math.round(nf)));
+        });
+        const uniq = new Set(targets);
+        const occupied = new Set(tr.keyframes.map(k=>+k.f));
+        sel.forEach(f=>occupied.delete(f));
+        let ok = (uniq.size===targets.length);
+        if(ok) for(const nf of targets){ if(occupied.has(nf)) { ok=false; break; } }
+        if(ok){
+          const moving = sel.map((f,i)=>({f, nf:targets[i], key: tr.keyframes.find(k=>+k.f===f)})).filter(x=>x.key);
+          moving.sort((a,b)=> (sx>=1 ? b.f-a.f : a.f-b.f));
+          const remap = new Map();
+          moving.forEach(m=>{ if(m.nf!==m.f && !tr.keyframes.some(k=>+k.f===m.nf)){ remap.set(m.f, m.nf); m.key.f = m.nf; } else { remap.set(m.f, m.f); } });
+          try{ if(window.AvaTimeline && typeof window.AvaTimeline.remapLayerSpanEndpoints==='function') window.AvaTimeline.remapLayerSpanEndpoints(s, cur.l, remap); else if(typeof remapLayerSpanEndpoints==='function') remapLayerSpanEndpoints(s, cur.l, remap); }catch(_){ }
+          const newVals={};
+          Object.keys(d.startVals||{}).forEach(k=>{ const nk = remap.has(+k)?remap.get(+k):+k; newVals[nk]=d.startVals[k]; });
+          d.startVals = newVals;
+          _meSel = new Set(moving.map(m=>+m.key.f));
+          d.sel = moving.map(m=>+m.key.f);
+          d.minF = Math.min.apply(null,d.sel); d.maxF = Math.max.apply(null,d.sel);
+        }
+      }
+      d.moved=true;
+      commitTimelineScene(); if(typeof sync==='function') sync(); refreshMotionEditor();
+      if(ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='boxHandle' && ev.pointerId === _meDrag.pointerId) {
+      const cv = el('meGraph'); if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      if (_meDrag.moved) { commitTimelineScene(); if (typeof sync === 'function') sync(); refreshMotionEditor(); }
+      _meDrag = null;
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='spanCreate' && ev.pointerId === _meDrag.pointerId) {
+      const g = _meGeom; const pos = motionGraphPos(ev); if(!g||!pos) return;
+      let nf = motionFrameFromX(g, pos.x);
+      // snap to nearby keyframe for polish
+      try {
+        const sS=timelineScene(); const trS=sS?window.AvaTimeline.getLayerTrack(sS,cur.l):null; const keys=meTrackKeys(trS);
+        let best=nf, bd=2;
+        keys.forEach(k=>{ const d=Math.abs((+k.f)-nf); if(d<bd){ bd=d; best=+k.f; } });
+        nf = best;
+      } catch(_){ }
+      _meDrag.curFrame = nf;
+      _meDrag.moved = Math.abs((_meDrag.curFrame||0)-(_meDrag.startFrame||0)) > 0 || Math.abs(pos.x-(_meDrag.startPos?.x||0))>4;
+      drawMotionGraph();
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='boxHandle' && ev.pointerId === _meDrag.pointerId) {
+      const g = _meGeom; const pos = motionGraphPos(ev); if(!g||!pos) return;
+      const d=_meDrag; const s=timelineScene(); const tr=s?window.AvaTimeline.getLayerTrack(s,cur.l):null; if(!tr||!Array.isArray(tr.keyframes)) return;
+      const sel = Array.isArray(d.sel)?d.sel.slice().sort((a,b)=>a-b):[];
+      if(sel.length<2) return;
+      const minF=d.minF, maxF=d.maxF, minV=d.minV, maxV=d.maxV;
+      const spanF=Math.max(1,maxF-minF); const spanV=Math.max(1e-6,maxV-minV);
+      // compute scale factors from pointer relative to anchor
+      const anchorX = g.x0 + (((+d.anchorF||0) - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+      const anchorY = g.y1 - (((+d.anchorV)-g.min)/Math.max(1e-9,(g.max-g.min))) * (g.y1-g.y0);
+      const startDx = (d.startPos?.x||0) - anchorX;
+      const startDy = (d.startPos?.y||0) - anchorY;
+      const curDx = pos.x - anchorX;
+      const curDy = pos.y - anchorY;
+      let sx = (Math.abs(startDx) < 4) ? 1 : (curDx / startDx);
+      let sy = (Math.abs(startDy) < 4) ? 1 : (curDy / startDy);
+      sx = Math.max(0.1, Math.min(10, sx));
+      sy = Math.max(0.1, Math.min(10, sy));
+      if(d.hmode==='time') sy = 1;
+      if(d.hmode==='value') sx = 1;
+      // apply value scaling first (uses original frame ids)
+      if(d.hmode!=='time'){
+        sel.forEach(ff=>{
+          const base = (d.startVals && Number.isFinite(d.startVals[ff])) ? d.startVals[ff] : minV;
+          let nv = d.anchorV + (base - d.anchorV) * sy;
+          if(d.prop==='opacity') nv = Math.max(0, Math.min(1, nv));
+          applyMotionKeyValueRaw(ff, d.prop, meDispToRaw(d.prop, nv));
+        });
+      }
+      // apply time scaling by remapping frames
+      if(d.hmode!=='value'){
+        const targets = sel.map(f=>{
+          const nf = d.anchorF + (f - d.anchorF) * sx;
+          return Math.max(0, Math.min((typeof frames!=='undefined'&&frames&&frames.length)?(frames.length-1):9999, Math.round(nf)));
+        });
+        const uniq = new Set(targets);
+        const occupied = new Set(tr.keyframes.map(k=>+k.f));
+        sel.forEach(f=>occupied.delete(f));
+        let ok = (uniq.size===targets.length);
+        if(ok) for(const nf of targets){ if(occupied.has(nf)) { ok=false; break; } }
+        if(ok){
+          const moving = sel.map((f,i)=>({f, nf:targets[i], key: tr.keyframes.find(k=>+k.f===f)})).filter(x=>x.key);
+          moving.sort((a,b)=> (sx>=1 ? b.f-a.f : a.f-b.f));
+          const remap = new Map();
+          moving.forEach(m=>{ if(m.nf!==m.f && !tr.keyframes.some(k=>+k.f===m.nf)){ remap.set(m.f, m.nf); m.key.f = m.nf; } else { remap.set(m.f, m.f); } });
+          try{ if(window.AvaTimeline && typeof window.AvaTimeline.remapLayerSpanEndpoints==='function') window.AvaTimeline.remapLayerSpanEndpoints(s, cur.l, remap); else if(typeof remapLayerSpanEndpoints==='function') remapLayerSpanEndpoints(s, cur.l, remap); }catch(_){ }
+          const newVals={};
+          Object.keys(d.startVals||{}).forEach(k=>{ const nk = remap.has(+k)?remap.get(+k):+k; newVals[nk]=d.startVals[k]; });
+          d.startVals = newVals;
+          _meSel = new Set(moving.map(m=>+m.key.f));
+          d.sel = moving.map(m=>+m.key.f);
+          d.minF = Math.min.apply(null,d.sel); d.maxF = Math.max.apply(null,d.sel);
+        }
+      }
+      d.moved=true;
+      commitTimelineScene(); if(typeof sync==='function') sync(); refreshMotionEditor();
+      if(ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='boxHandle' && ev.pointerId === _meDrag.pointerId) {
+      const cv = el('meGraph'); if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      if (_meDrag.moved) { commitTimelineScene(); if (typeof sync === 'function') sync(); refreshMotionEditor(); }
+      _meDrag = null;
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='spanCreate' && ev.pointerId === _meDrag.pointerId) {
+      const cv = el('meGraph'); if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      const maxF = (typeof frames!=='undefined'&&frames&&frames.length)?(frames.length-1):9999;
+      const a = Math.max(0, Math.min(maxF, Math.min(+_meDrag.startFrame||0, +_meDrag.curFrame||0)));
+      const b = Math.max(0, Math.min(maxF, Math.max(+_meDrag.startFrame||0, +_meDrag.curFrame||0)));
+      if (b > a && canTimelineEdit()) {
+        const kind = (el('tlSpanKind') && el('tlSpanKind').value) || 'motion';
+        const ease = selectedMotionEase();
+        const sS = timelineScene();
+        const m0 = (typeof currentLayerMatrix==='function') ? currentLayerMatrix(cur.l, a) : [1,0,0,1,0,0];
+        const m1 = (typeof currentLayerMatrix==='function') ? currentLayerMatrix(cur.l, b) : [1,0,0,1,0,0];
+        runTimelineEdit('Create span (graph)', function(){
+          if (window.AvaTimeline && typeof window.AvaTimeline.ensureLayerTransformKey==='function') {
+            window.AvaTimeline.ensureLayerTransformKey(sS, cur.l, a, m0, ease);
+            window.AvaTimeline.ensureLayerTransformKey(sS, cur.l, b, m1, ease);
+          }
+          if (window.AvaTimeline && typeof window.AvaTimeline.setLayerSpan === 'function') {
+            window.AvaTimeline.setLayerSpan(sS, cur.l, a, b, kind, ease);
+            return true;
+          }
+          return false;
+        });
+        const fromEl=el('tlSpanFrom'), toEl=el('tlSpanTo'); if(fromEl) fromEl.value=String(a+1); if(toEl) toEl.value=String(b+1);
+        if(typeof notify==='function') notify('Span created: '+(a+1)+'-'+(b+1)+' ('+kind+', endpoint keys ensured)');
+      }
+      _meDrag = null;
+      drawMotionGraph();
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && (_meDrag.mode==='spanEdge' || _meDrag.mode==='spanBody') && ev.pointerId === _meDrag.pointerId) {
+      const g = _meGeom; const pos = motionGraphPos(ev);
+      if (!g || !pos) return;
+      const s = timelineScene();
+      const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const spans = (tr && Array.isArray(tr.spans)) ? tr.spans : [];
+      const sp = spans[_meDrag.spanIndex];
+      if (sp) {
+        const nf = motionFrameFromX(g, pos.x);
+        if(_meDrag.mode==='spanBody'){
+          const delta = nf - (+_meDrag.startFrame||0);
+          const len = Math.max(1,(+_meDrag.startTo||0)-(+_meDrag.startFrom||0));
+          let from = Math.max(0,(+_meDrag.startFrom||0)+delta);
+          let to = from + len;
+          const maxF = (typeof frames!=='undefined'&&frames&&frames.length)?(frames.length-1):9999;
+          if(to>maxF){ to=maxF; from=Math.max(0,to-len); }
+          sp.from=from; sp.to=to;
+          _meDrag._lastFrom = from; _meDrag._lastTo = to;
+        } else {
+          if(_meDrag.edge==='from') sp.from = Math.max(0, Math.min((+sp.to||1)-1, nf));
+          else sp.to = Math.max((+sp.from||0)+1, nf);
+        }
+        _meDrag.moved = true;
+        commitTimelineScene();
+        if (typeof sync === 'function') sync();
+        refreshMotionEditor();
+      }
       if (ev.preventDefault) ev.preventDefault();
       return;
     }
@@ -2126,7 +2803,11 @@
         }
         const tr = window.AvaTimeline.getLayerTrack(s, cur.l);
         const k = tr && Array.isArray(tr.keyframes) ? tr.keyframes.find(x=>+x.f===ch.f0) : null;
-        if (k) k.ease = ease;
+        if (k) {
+          k.ease = ease;
+          if(!k.propEase || typeof k.propEase!=='object') k.propEase = {};
+          k.propEase[cd.prop] = ease; // per-property curve (separate from shared key ease)
+        }
         commitTimelineScene();
         setMotionEaseControls(ease);
         syncMotionEaseUI();
@@ -2153,20 +2834,33 @@
           const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
           const sel = Array.isArray(_meDrag.sel) && _meDrag.sel.length ? _meDrag.sel.slice().sort((a,b)=>a-b) : [_meDrag.f];
           const maxF = (typeof frames!=='undefined' && frames && frames.length) ? (frames.length-1) : 9999;
-          const targets = sel.map(f=>f+delta);
+          let targets;
+          if(ev.altKey && sel.length>1){
+            const center=(sel[0]+sel[sel.length-1])/2;
+            const baseSpan=Math.max(1,(sel[sel.length-1]-sel[0])/2);
+            const factor=Math.max(0.1,(baseSpan+delta)/baseSpan);
+            targets = sel.map(f=>Math.round(center + (f-center)*factor));
+          } else {
+            targets = sel.map(f=>f+delta);
+          }
           const inBounds = targets.every(f=>f>=0 && f<=maxF);
           const occupied = targets.some(tf => { const ex = meKeyAt(tr, tf); return ex && sel.indexOf(+ex.f)===-1; });
           if (inBounds && !occupied) {
             const copies = sel.map(f=>{ const k=meKeyAt(tr,f); return k?JSON.parse(JSON.stringify(k)):null; }).filter(Boolean);
             if (copies.length === sel.length) {
               sel.forEach(f=>window.AvaTimeline.removeLayerKey(s, cur.l, f));
+              const remap = new Map();
               copies.forEach((copy,idx)=>{
+                const oldF = +sel[idx];
                 const tf = targets[idx];
+                remap.set(oldF, tf);
                 copy.f = tf;
                 const matrix = window.AvaTimeline.propsToMatrix(copy.props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
                 const nk = window.AvaTimeline.setLayerTransformKey(s, cur.l, tf, matrix, copy.ease || 'linear');
                 if (nk && copy.props) nk.props = Object.assign({}, copy.props);
+                if (nk && copy.propEase && typeof copy.propEase==='object') nk.propEase = Object.assign({}, copy.propEase);
               });
+              try{ if(window.AvaTimeline && typeof window.AvaTimeline.remapLayerSpanEndpoints==='function') window.AvaTimeline.remapLayerSpanEndpoints(s, cur.l, remap); }catch(_){ }
               _meSel = new Set(targets);
               _meDrag.sel = targets;
               _meDrag.f = nf;
@@ -2190,9 +2884,16 @@
     _meDrag.moved = true;
     _meDrag.lastDisp = newDisp;
     const sel = Array.isArray(_meDrag.sel) && _meDrag.sel.length ? _meDrag.sel : [_meDrag.f];
+    const vals = sel.map(ff => (_meDrag.startVals && Number.isFinite(_meDrag.startVals[ff])) ? _meDrag.startVals[ff] : _meDrag.startDisp);
+    const vMin = Math.min.apply(null, vals);
+    const vMax = Math.max.apply(null, vals);
+    const vCenter = (vMin + vMax) / 2;
+    const scaleMode = !!ev.altKey && sel.length > 1;
+    const vRange = Math.max(1e-6, vMax - vMin);
+    const scale = scaleMode ? Math.max(0.05, 1 + (dispDelta / Math.max(0.5, vRange))) : 1;
     sel.forEach(function(ff){
       const baseDisp = (_meDrag.startVals && Number.isFinite(_meDrag.startVals[ff])) ? _meDrag.startVals[ff] : (_meDrag.startDisp);
-      let v = baseDisp + dispDelta;
+      let v = scaleMode ? (vCenter + (baseDisp - vCenter) * scale) : (baseDisp + dispDelta);
       if (_meDrag.prop === 'opacity') v = Math.max(0, Math.min(1, v));
       const raw = meDispToRaw(_meDrag.prop, v);
       applyMotionKeyValueRaw(ff, _meDrag.prop, raw);
@@ -2202,6 +2903,97 @@
     if (ev.preventDefault) ev.preventDefault();
   }
   function onMotionGraphPointerUp(ev) {
+    if (_meDrag && _meDrag.mode==='boxHandle' && ev.pointerId === _meDrag.pointerId) {
+      const cv = el('meGraph'); if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      if (_meDrag.moved) { commitTimelineScene(); if (typeof sync === 'function') sync(); refreshMotionEditor(); }
+      _meDrag = null;
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && _meDrag.mode==='spanCreate' && ev.pointerId === _meDrag.pointerId) {
+      const cv = el('meGraph'); if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      const maxF = (typeof frames!=='undefined'&&frames&&frames.length)?(frames.length-1):9999;
+      const a = Math.max(0, Math.min(maxF, Math.min(+_meDrag.startFrame||0, +_meDrag.curFrame||0)));
+      const b = Math.max(0, Math.min(maxF, Math.max(+_meDrag.startFrame||0, +_meDrag.curFrame||0)));
+      if (b > a && canTimelineEdit()) {
+        const kind = (el('tlSpanKind') && el('tlSpanKind').value) || 'motion';
+        const ease = selectedMotionEase();
+        const sS = timelineScene();
+        const m0 = (typeof currentLayerMatrix==='function') ? currentLayerMatrix(cur.l, a) : [1,0,0,1,0,0];
+        const m1 = (typeof currentLayerMatrix==='function') ? currentLayerMatrix(cur.l, b) : [1,0,0,1,0,0];
+        runTimelineEdit('Create span (graph)', function(){
+          if (window.AvaTimeline && typeof window.AvaTimeline.ensureLayerTransformKey==='function') {
+            window.AvaTimeline.ensureLayerTransformKey(sS, cur.l, a, m0, ease);
+            window.AvaTimeline.ensureLayerTransformKey(sS, cur.l, b, m1, ease);
+          }
+          if (window.AvaTimeline && typeof window.AvaTimeline.setLayerSpan === 'function') {
+            window.AvaTimeline.setLayerSpan(sS, cur.l, a, b, kind, ease);
+            return true;
+          }
+          return false;
+        });
+        const fromEl=el('tlSpanFrom'), toEl=el('tlSpanTo'); if(fromEl) fromEl.value=String(a+1); if(toEl) toEl.value=String(b+1);
+        if(typeof notify==='function') notify('Span created: '+(a+1)+'-'+(b+1)+' ('+kind+', endpoint keys ensured)');
+      }
+      _meDrag = null;
+      drawMotionGraph();
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meDrag && (_meDrag.mode==='spanEdge' || _meDrag.mode==='spanBody') && ev.pointerId === _meDrag.pointerId) {
+      const cv = el('meGraph'); if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      if (_meDrag.moved) {
+        // For span edge drag, ensure endpoint key exists at moved edge
+        if(_meDrag.mode==='spanEdge'){
+          const sS = timelineScene(); const trS = sS ? window.AvaTimeline.getLayerTrack(sS, cur.l) : null;
+          const spansS = (trS && Array.isArray(trS.spans)) ? trS.spans : [];
+          const sp = spansS[_meDrag.spanIndex];
+          if(sp && window.AvaTimeline && typeof window.AvaTimeline.ensureLayerTransformKey==='function'){
+            const fi = (_meDrag.edge==='from') ? (+sp.from||0) : (+sp.to||0);
+            const m = (typeof currentLayerMatrix==='function') ? currentLayerMatrix(cur.l, fi) : [1,0,0,1,0,0];
+            window.AvaTimeline.ensureLayerTransformKey(sS, cur.l, fi, m, sp.ease||'linear');
+          }
+        }
+        // For spanBody drag, also move keys that were inside the original span (deeper span-model integration)
+        if(_meDrag.mode==='spanBody'){
+          const sS = timelineScene(); const trS = sS ? window.AvaTimeline.getLayerTrack(sS, cur.l) : null;
+          const kin = Array.isArray(_meDrag.keysInSpan) ? _meDrag.keysInSpan : [];
+          const from = (+_meDrag._lastFrom!=null)?+_meDrag._lastFrom:(+_meDrag.startFrom||0);
+          const actualDelta = from - (+_meDrag.startFrom||0);
+          const maxF = (typeof frames!=='undefined'&&frames&&frames.length)?(frames.length-1):9999;
+          if(kin.length && trS && Array.isArray(trS.keyframes) && actualDelta!==0){
+            const targets = kin.map(k=>({oldF:+k.f, newF:Math.max(0, Math.min(maxF, +k.f + actualDelta)), copy:k.copy}));
+            const movingOld = new Set(targets.map(t=>t.oldF));
+            const occupied = new Set(trS.keyframes.map(k=>+k.f).filter(f=>!movingOld.has(f)));
+            const ok = targets.every(t=>!occupied.has(t.newF)) && (new Set(targets.map(t=>t.newF)).size===targets.length);
+            if(ok){
+              trS.keyframes = trS.keyframes.filter(k=>!movingOld.has(+k.f));
+              const remap = new Map();
+              targets.forEach(t=>{
+                remap.set(t.oldF,t.newF);
+                const copy = JSON.parse(JSON.stringify(t.copy));
+                copy.f = t.newF;
+                const matrix = window.AvaTimeline.propsToMatrix(copy.props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
+                const nk = window.AvaTimeline.setLayerTransformKey(sS, cur.l, t.newF, matrix, copy.ease || 'linear');
+                if (nk && copy.props) nk.props = Object.assign({}, copy.props);
+                if (nk && copy.propEase && typeof copy.propEase==='object') nk.propEase = Object.assign({}, copy.propEase);
+              });
+              try{ if(window.AvaTimeline && typeof window.AvaTimeline.remapLayerSpanEndpoints==='function') window.AvaTimeline.remapLayerSpanEndpoints(sS, cur.l, remap); }catch(_){ }
+            }
+          }
+        }
+        commitTimelineScene(); if (typeof sync === 'function') sync(); refreshMotionEditor();
+      }
+      else {
+        const sS = timelineScene(); const trS = sS ? window.AvaTimeline.getLayerTrack(sS, cur.l) : null;
+        const spansS = (trS && Array.isArray(trS.spans)) ? trS.spans : [];
+        const sp = spansS[_meDrag.spanIndex];
+        if(sp){ const fromEl=el('tlSpanFrom'), toEl=el('tlSpanTo'), kindEl=el('tlSpanKind'); if(fromEl) fromEl.value=String((+sp.from||0)+1); if(toEl) toEl.value=String((+sp.to||0)+1); if(kindEl&&sp.kind) kindEl.value=String(sp.kind); if(sp.ease!=null) setMotionEaseControls(sp.ease); syncMotionEaseUI(); }
+      }
+      _meDrag = null;
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
     if (_meBox && ev.pointerId === _meBox.pointerId) {
       const b = _meBox; _meBox = null;
       const cv = el('meGraph');
@@ -2225,12 +3017,10 @@
       if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
       if (d.moved) {
         commitTimelineScene();
-        pushTimelineHistory(d.before, captureTimeline(), 'Edit value curve segment');
-        notify('Value curve updated');
         if (typeof sync === 'function') sync();
-      } else {
-        drawMotionGraph();
+        refreshMotionEditor();
       }
+      if (ev.preventDefault) ev.preventDefault();
       return;
     }
     if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
@@ -2333,6 +3123,55 @@
       applyMotionEaseFromControls();
       drawEaseGraph();
     };
+    const curveAllBtn = el('meCurveAll');
+    if (curveAllBtn) curveAllBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      const s = timelineScene(); const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const prop = motionSelectedProp();
+      const seg = meCurrentSegment();
+      const k = (tr && Array.isArray(tr.keyframes)) ? (seg ? tr.keyframes.find(x=>+x.f===+seg.a.f) : tr.keyframes.find(x=>+x.f===+cur.f)) : null;
+      if(!k){ notify('No key/segment at current frame'); return; }
+      const src = selectedMotionEase();
+      if(!k.propEase || typeof k.propEase!=='object') k.propEase = {};
+      ME_PROPS.forEach(function(mp){ k.propEase[mp.k] = JSON.parse(JSON.stringify(src)); });
+      if(seg && seg.tr && Array.isArray(seg.tr.spans)){
+        const sp = seg.tr.spans.find(x=>x && +x.from===+seg.a.f && +x.to===+seg.b.f);
+        if(sp) sp.ease = JSON.parse(JSON.stringify(src));
+      }
+      commitTimelineScene(); if(typeof sync==='function') sync(); refreshMotionEditor(); notify('Applied '+prop+' ease to all props on this segment');
+    };
+    const propEaseClrBtn = el('mePropEaseClr');
+    if (propEaseClrBtn) propEaseClrBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      const s = timelineScene(); const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const prop = motionSelectedProp();
+      const seg = meCurrentSegment();
+      const k = (tr && Array.isArray(tr.keyframes)) ? (seg ? tr.keyframes.find(x=>+x.f===+seg.a.f) : tr.keyframes.find(x=>+x.f===+cur.f)) : null;
+      if(!k || !k.propEase || typeof k.propEase!=='object' || k.propEase[prop]==null){ notify('No per-property curve for '+prop+' on this key'); return; }
+      delete k.propEase[prop];
+      if(!Object.keys(k.propEase).length) delete k.propEase;
+      commitTimelineScene(); if(typeof sync==='function') sync(); refreshMotionEditor(); notify('Cleared '+prop+' curve (using shared ease)'); 
+    };
+    const propEaseClrAllBtn = el('mePropEaseClrAll');
+    if (propEaseClrAllBtn) propEaseClrAllBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      const s = timelineScene(); const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const seg = meCurrentSegment();
+      const k = (tr && Array.isArray(tr.keyframes)) ? (seg ? tr.keyframes.find(x=>+x.f===+seg.a.f) : tr.keyframes.find(x=>+x.f===+cur.f)) : null;
+      if(!k || !k.propEase || typeof k.propEase!=='object' || !Object.keys(k.propEase).length){ notify('No per-property curves on this key'); return; }
+      delete k.propEase;
+      commitTimelineScene(); if(typeof sync==='function') sync(); refreshMotionEditor(); notify('Cleared all per-property curves (using shared ease)');
+    };
+    const propCurveList = el('mePropCurveList');
+    if (propCurveList) propCurveList.onchange = function () {
+      const v = String(propCurveList.value||'');
+      if(!v) return;
+      const propSel = el('meProp');
+      if(propSel){ propSel.value = v; propSel.dispatchEvent(new Event('change')); }
+      else { refreshMotionEditor(); }
+    };
+    const meAllProps = el('meAllProps');
+    if (meAllProps) meAllProps.onchange = function(){ refreshMotionEditor(); };
     const keyCopyBtn = el('meKeyCopy');
     if (keyCopyBtn) keyCopyBtn.onclick = function () {
       if (!canTimelineEdit()) return;
@@ -2498,6 +3337,173 @@
     if (r.changed) { notify('Layer timeline cleared'); sync(); }
   }
 
+  function selectedTweenConfig(existing){
+    const rotEl = el('tlRot');
+    const orientEl = el('tlOrientPath');
+    const tw = (existing && typeof existing==='object') ? JSON.parse(JSON.stringify(existing)) : {};
+    const rot = rotEl ? rotEl.value : 'shortest';
+    if(rot && rot!=='shortest') tw.rotateDir = rot; else delete tw.rotateDir;
+    if(orientEl && orientEl.checked) tw.orient = true; else delete tw.orient;
+    if(existing && Array.isArray(existing.path) && existing.path.length>=2 && !tw.path) tw.path = JSON.parse(JSON.stringify(existing.path));
+    if(!Array.isArray(tw.path) || tw.path.length < 2) delete tw.path;
+    return (Object.keys(tw).length ? tw : null);
+  }
+  function selectedSpanFromInputs(){
+    const s = timelineScene();
+    if(!s || !window.AvaTimeline) return null;
+    const tr = window.AvaTimeline.getLayerTrack(s, cur.l);
+    if(!tr || !Array.isArray(tr.spans)) return null;
+    const from = Math.round(Number((el('tlSpanFrom')||{}).value)) - 1;
+    const to = Math.round(Number((el('tlSpanTo')||{}).value)) - 1;
+    for(let i=0;i<tr.spans.length;i++){ const sp=tr.spans[i]; if(sp && +sp.from===from && +sp.to===to) return sp; }
+    return explicitSpanCovering(tr, cur.f);
+  }
+  function syncTweenControlsFromSpan(sp){
+    const rotEl=el('tlRot'), orientEl=el('tlOrientPath'), pathBtn=el('tlPathToggle'), clrBtn=el('tlPathClear');
+    const tw = sp && sp.tween ? sp.tween : null;
+    if(rotEl) rotEl.value = (tw && tw.rotateDir) ? tw.rotateDir : 'shortest';
+    if(orientEl) orientEl.checked = !!(tw && tw.orient);
+    const hasPath = !!(tw && Array.isArray(tw.path) && tw.path.length>=2);
+    if(pathBtn){ pathBtn.textContent = (_tweenPathEdit.active && _tweenPathEdit.spanFrom===+(sp&&sp.from) && _tweenPathEdit.spanTo===+(sp&&sp.to)) ? 'Done path' : (hasPath?'Edit path':'Create path'); pathBtn.disabled = !sp; }
+    if(clrBtn) clrBtn.disabled = !hasPath;
+  }
+  function ensureSpanTweenPath(sp){
+    if(!sp) return null;
+    const s = timelineScene();
+    const from=+sp.from, to=+sp.to;
+    const m0 = (window.__currentLayerMatrix?window.__currentLayerMatrix(cur.l,from):currentLayerMatrix(cur.l,from)) || [1,0,0,1,0,0];
+    const m1 = (window.__currentLayerMatrix?window.__currentLayerMatrix(cur.l,to):currentLayerMatrix(cur.l,to)) || [1,0,0,1,0,0];
+    const p0={x:+m0[4]||0,y:+m0[5]||0};
+    const p1={x:+m1[4]||0,y:+m1[5]||0};
+    if(!sp.tween || typeof sp.tween!=='object') sp.tween={};
+    if(!Array.isArray(sp.tween.path) || sp.tween.path.length<2){
+      const mid={x:(p0.x+p1.x)/2, y:(p0.y+p1.y)/2 - Math.max(30, Math.hypot(p1.x-p0.x,p1.y-p0.y)*0.2)};
+      sp.tween.path=[p0, mid, p1];
+    } else {
+      // keep endpoints anchored to key positions
+      sp.tween.path[0].x=p0.x; sp.tween.path[0].y=p0.y;
+      sp.tween.path[sp.tween.path.length-1].x=p1.x; sp.tween.path[sp.tween.path.length-1].y=p1.y;
+    }
+    return sp.tween.path;
+  }
+  const _tweenPathEdit = { active:false, layer:null, spanFrom:null, spanTo:null, drag:null, selected:-1 };
+  function _activeTweenSpan(){
+    const s=timelineScene(); if(!s||!window.AvaTimeline) return null;
+    const tr=window.AvaTimeline.getLayerTrack(s,cur.l); if(!tr) return null;
+    const sp=explicitSpanCovering(tr,cur.f);
+    if(sp) return sp;
+    return selectedSpanFromInputs();
+  }
+  function _setTweenPathEdit(active){
+    const sp=_activeTweenSpan();
+    if(active && (!sp || (sp.kind!=='motion' && sp.kind!=='classic'))){ notify('Select a Motion/Classic span first (set From/To over a span)'); return; }
+    _tweenPathEdit.active = !!active;
+    if(_tweenPathEdit.active && sp){
+      _tweenPathEdit.layer = cur.l; _tweenPathEdit.spanFrom=+sp.from; _tweenPathEdit.spanTo=+sp.to;
+      if(!sp.tween) sp.tween={};
+      ensureSpanTweenPath(sp);
+      if(window.__commitTimelineScene) window.__commitTimelineScene();
+    } else {
+      _tweenPathEdit.drag=null;
+    }
+    syncTweenControlsFromSpan(sp);
+    if(typeof render==='function') render();
+  }
+  window.__drawTweenPathOverlay = function(cx){
+    const sp=_activeTweenSpan();
+    if(!sp || !sp.tween || !Array.isArray(sp.tween.path) || sp.tween.path.length<2) return;
+    if(!_tweenPathEdit.active) return;
+    const pts=sp.tween.path;
+    cx.save();
+    cx.strokeStyle='rgba(77,163,255,.95)'; cx.lineWidth=2; cx.setLineDash([6,4]);
+    cx.beginPath(); cx.moveTo(pts[0].x,pts[0].y);
+    for(let i=1;i<pts.length;i++){
+      const c=window.AvaTimeline.tweenSegmentControls?null:null; // draw sampled curve
+    }
+    // sample curve for display
+    for(let i=1;i<=48;i++){ const s=window.AvaTimeline.sampleTweenPath(pts,i/48); if(s) cx.lineTo(s.x,s.y); }
+    cx.stroke(); cx.setLineDash([]);
+    // handles
+    for(let i=1;i<pts.length-1;i++){
+      const p=pts[i], hIn=p.hIn||{x:0,y:0}, hOut=p.hOut||{x:0,y:0};
+      cx.strokeStyle='rgba(255,180,80,.8)'; cx.lineWidth=1;
+      cx.beginPath(); cx.moveTo(p.x+hIn.x,p.y+hIn.y); cx.lineTo(p.x,p.y); cx.lineTo(p.x+hOut.x,p.y+hOut.y); cx.stroke();
+      cx.fillStyle='rgba(255,180,80,.95)';
+      cx.beginPath(); cx.arc(p.x+hIn.x,p.y+hIn.y,3.5,0,Math.PI*2); cx.fill();
+      cx.beginPath(); cx.arc(p.x+hOut.x,p.y+hOut.y,3.5,0,Math.PI*2); cx.fill();
+    }
+    pts.forEach((p,i)=>{
+      cx.fillStyle = i===0||i===pts.length-1 ? '#ffd166' : '#4da3ff';
+      cx.strokeStyle='#111'; cx.lineWidth=1.5;
+      cx.beginPath(); cx.arc(p.x,p.y, i===0||i===pts.length-1?5:4,0,Math.PI*2); cx.fill(); cx.stroke();
+    });
+    cx.fillStyle='rgba(0,0,0,.65)'; cx.fillRect(8,8,280,22);
+    cx.fillStyle='#fff'; cx.font='12px sans-serif'; cx.fillText('Motion path: drag points/handles, dbl-click point to delete, click path to add point', 14, 23);
+    cx.restore();
+  };
+  function _hitTweenPath(pt){
+    const sp=_activeTweenSpan(); if(!sp||!sp.tween||!Array.isArray(sp.tween.path)) return null;
+    const pts=sp.tween.path;
+    for(let i=0;i<pts.length;i++){
+      const p=pts[i];
+      if(Math.hypot(pt.x-p.x,pt.y-p.y)<=7) return {type:'pt',i};
+      if(i>0 && i<pts.length-1){
+        const hIn=p.hIn||{x:0,y:0}, hOut=p.hOut||{x:0,y:0};
+        if(Math.hypot(pt.x-(p.x+hIn.x),pt.y-(p.y+hIn.y))<=6) return {type:'hIn',i};
+        if(Math.hypot(pt.x-(p.x+hOut.x),pt.y-(p.y+hOut.y))<=6) return {type:'hOut',i};
+      }
+    }
+    // insert on segment
+    if(pts.length>=2){
+      let best=null;
+      for(let i=1;i<=60;i++){ const s=window.AvaTimeline.sampleTweenPath(pts,i/60); if(!s) continue; const d=Math.hypot(pt.x-s.x,pt.y-s.y); if(!best||d<best.d) best={d,prog:i/60}; }
+      if(best && best.d<=8) return {type:'seg',prog:best.prog};
+    }
+    return null;
+  }
+  window.__tweenPathPointerDown = function(p,e){
+    if(!_tweenPathEdit.active) return false;
+    const sp=_activeTweenSpan(); if(!sp||!sp.tween) return false;
+    ensureSpanTweenPath(sp);
+    const hit=_hitTweenPath(p);
+    if(!hit){
+      // click off path but in edit mode: allow normal tools? no, consume to avoid accidental draws
+      return false;
+    }
+    if(hit.type==='seg'){
+      const ins=window.AvaTimeline.insertTweenPathPoint(sp.tween.path,p.x,p.y,999);
+      sp.tween.path=ins.path;
+      _tweenPathEdit.drag={type:'pt',i:ins.index};
+      _tweenPathEdit.selected=ins.index;
+      if(window.__commitTimelineScene) window.__commitTimelineScene();
+      render(); return true;
+    }
+    if(hit.type==='pt' && e && e.detail>=2 && hit.i>0 && hit.i<sp.tween.path.length-1){
+      sp.tween.path.splice(hit.i,1); _tweenPathEdit.drag=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); render(); syncTweenControlsFromSpan(sp); return true;
+    }
+    _tweenPathEdit.drag=hit; _tweenPathEdit.selected=hit.i; render(); return true;
+  };
+  window.__tweenPathPointerMove = function(p){
+    const d=_tweenPathEdit.drag; if(!_tweenPathEdit.active||!d) return false;
+    const sp=_activeTweenSpan(); if(!sp||!sp.tween||!Array.isArray(sp.tween.path)) return false;
+    const pt=sp.tween.path[d.i]; if(!pt) return false;
+    if(d.type==='pt'){
+      if(d.i===0 || d.i===sp.tween.path.length-1) return true; // endpoints follow keys
+      pt.x=p.x; pt.y=p.y;
+    } else if(d.type==='hIn'){ pt.hIn={x:p.x-pt.x,y:p.y-pt.y}; }
+    else if(d.type==='hOut'){ pt.hOut={x:p.x-pt.x,y:p.y-pt.y}; }
+    if(window.__commitTimelineScene) window.__commitTimelineScene();
+    render();
+    return true;
+  };
+  window.__tweenPathPointerUp = function(){
+    if(!_tweenPathEdit.active||!_tweenPathEdit.drag) return false;
+    _tweenPathEdit.drag=null;
+    if(window.__commitTimelineScene) window.__commitTimelineScene();
+    if(typeof save==='function') save();
+    return true;
+  };
+
   function addSpanFromInputs() {
     if (!canTimelineEdit()) return;
     if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline spans'); return; }
@@ -2517,6 +3523,9 @@
     const m1 = currentLayerMatrix(cur.l, fi1);
     const had0 = !!window.AvaTimeline.layerKeyAt(s, cur.l, fi0);
     const had1 = !!window.AvaTimeline.layerKeyAt(s, cur.l, fi1);
+    const existing = (window.AvaTimeline.getLayerTrack(s,cur.l)||{}).spans || [];
+    const prev = existing.find(sp=>sp && +sp.from===fi0 && +sp.to===fi1);
+    const tween = selectedTweenConfig(prev && prev.tween);
     const r = runTimelineEdit('Add layer span', function () {
       window.AvaTimeline.ensureLayerTransformKey(s, cur.l, fi0, m0, ease);
       window.AvaTimeline.ensureLayerTransformKey(s, cur.l, fi1, m1, ease);
@@ -2524,11 +3533,11 @@
       const q1 = frames[fi1] && frames[fi1].c && frames[fi1].c[cur.l];
       if (q0) { if (typeof setM === 'function') setM(q0, m0); else q0._t = m0; }
       if (q1) { if (typeof setM === 'function') setM(q1, m1); else q1._t = m1; }
-      return window.AvaTimeline.setLayerSpan(s, cur.l, fi0, fi1, kind, ease);
+      return window.AvaTimeline.setLayerSpan(s, cur.l, fi0, fi1, kind, ease, tween);
     });
     if (r.changed) {
       const created = (had0 ? 0 : 1) + (had1 ? 0 : 1);
-      notify('Span added: frames ' + from + '\u2013' + to + ' (' + kind + ', ' + easeLabel(ease) + ')' +
+      notify('Span added: frames ' + from + '\u2013' + to + ' (' + kind + ', ' + easeLabel(ease) + ')' + (tween?' + tween object':'') +
         (created ? ' \u00b7 ' + created + ' endpoint key' + (created > 1 ? 's' : '') + ' created' : ''));
       sync();
     } else {
@@ -2821,6 +3830,39 @@
     window.AvaTimeline.swapFrames(s, a, b);
     commitAfterFrameRemap(remapTkSwap(Math.round(+a), Math.round(+b)));
   };
+  function remapTkOrder(order) {
+    const map = {};
+    for (let i = 0; i < order.length; i++) map[Math.round(+order[i])] = i;
+    function mapF(f) { f = Math.round(+f); return Object.prototype.hasOwnProperty.call(map, f) ? map[f] : f; }
+    const src = (typeof TK !== 'undefined' && TK) ? TK : {};
+    const nt = {};
+    for (const k in src) {
+      if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+      const arr = Array.isArray(src[k]) ? src[k] : [];
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it) continue;
+        const cp = clone(it);
+        cp.f = mapF(+cp.f);
+        out.push(cp);
+      }
+      out.sort(function (x, y) { return (+x.f) - (+y.f); });
+      nt[k] = out;
+    }
+    return nt;
+  }
+  window.__timelineFramesReorder = function (order) {
+    if (window.__procBlock&&window.__procBlock()) return false;
+    if (isNestedEdit()) return false;
+    const s = timelineScene();
+    if (!s) return false;
+    const ord = (order || []).map(function (v) { return Math.round(+v); });
+    commitTimelineScene();
+    if (!window.AvaTimeline.reorderFrames(s, ord)) return false;
+    commitAfterFrameRemap(remapTkOrder(ord));
+    return true;
+  };
 
   window.__timelineLayerRemap = remapTimelineLayerIndex;
   window.__timelineLayerSwap = swapTimelineLayerIndices;
@@ -2855,6 +3897,13 @@
     bind('tlSpanDel', removeSpanHere);
     bind('tlSpanAuto', function () { setSpansModeClick('auto'); });
     bind('tlSpanHold', function () { setSpansModeClick('hold'); });
+    bind('tlPathToggle', function(){ _setTweenPathEdit(!_tweenPathEdit.active); });
+    bind('tlPathClear', function(){
+      if(!canTimelineEdit()) return; const s=timelineScene(); const sp=_activeTweenSpan(); if(!sp||!sp.tween||!sp.tween.path){ notify('No motion path on selected span'); return; }
+      runTimelineEdit('Clear motion path', function(){ if(sp.tween){ delete sp.tween.path; if(!Object.keys(sp.tween).length) delete sp.tween; } });
+      _tweenPathEdit.active=false; _tweenPathEdit.drag=null; sync(); notify('Motion path cleared');
+    });
+    ['tlRot','tlOrientPath'].forEach(function(id){ const n=el(id); if(!n) return; n.addEventListener('change', function(){ const sp=_activeTweenSpan(); if(!sp) return; if(!canTimelineEdit()) return; const tw=selectedTweenConfig(sp.tween); runTimelineEdit('Update span tween', function(){ if(tw) sp.tween=Object.assign({}, sp.tween||{}, tw); else if(sp.tween){ delete sp.tween.rotateDir; delete sp.tween.orient; if(!sp.tween.path) delete sp.tween; } }); if(window.__commitTimelineScene) window.__commitTimelineScene(); if(typeof save==='function') save(); syncTweenControlsFromSpan(sp); render(); }); });
     ['tlSpanFrom', 'tlSpanTo'].forEach(function (id) {
       const inp = el(id);
       if (!inp) return;
@@ -2870,7 +3919,7 @@
     refreshTimelineUI();
   }
 
-  window.__timelineAfterBuild = function () { refreshTimelineUI(); };
+  window.__timelineAfterBuild = function () { refreshTimelineUI(); if (typeof window.__renderDualTrack === 'function') { try { window.__renderDualTrack(); } catch (e) {} } };
   window.__timelineOnPlaybackTick = function () { syncTransport(); if (motionEditorOpen()) updateMotionDuringPlayback(); };
   window.__timelineGoFrame = timelineGoFrame;
   window.__timelineSetKey = setKeyHere;

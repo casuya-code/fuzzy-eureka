@@ -1,7 +1,39 @@
 /* ===== Rig / VFX / Action additions ===== */
 const RJOINTS=['head','neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'];
-function drawRigHandles(c,pose){const j=stretchedJoints(pose);c.save();c.fillStyle='#4fb0ff';c.strokeStyle='#fff';c.lineWidth=1.5;for(const k of RJOINTS){c.beginPath();c.arc(j[k].x,j[k].y,5,0,Math.PI*2);c.fill();c.stroke();}c.restore();if(window.__upgradePinDraw)window.__upgradePinDraw(c,pose);}
-function rigHit(pose,pt){const j=stretchedJoints(pose);let best=null,bd=999;for(const k of RJOINTS){const d=Math.hypot(j[k].x-pt.x,j[k].y-pt.y);if(d<bd){bd=d;best=k}}const rect=cv.getBoundingClientRect();const tol=Math.max(10,18*W/Math.max(1,rect.width));return bd<=tol?best:null}
+function _allRigJoints(pose){ const base=RJOINTS.slice(); const j=(pose&&pose.j)||{}; for(const k of Object.keys(j)){ if(base.indexOf(k)<0) base.push(k); } return base; }
+function drawRigHandles(c,pose){const j=stretchedJoints(pose);const all=_allRigJoints(pose);c.save();c.fillStyle='#4fb0ff';c.strokeStyle='#fff';c.lineWidth=1.5;for(const k of all){ if(!j[k]) continue; const isBone = RJOINTS.indexOf(k)<0; const sel = (typeof window!=='undefined' && window.__selBoneJoint===k); c.beginPath();c.arc(j[k].x,j[k].y,isBone?5.5:5,0,Math.PI*2);c.fillStyle= sel ? '#ff5a2f' : (isBone?'#ffb347':'#4fb0ff'); c.fill(); c.strokeStyle= sel ? '#fff' : '#fff'; c.stroke(); if(isBone){ c.fillStyle='#5a3200'; c.font='9px sans-serif'; c.fillText(k, j[k].x+7, j[k].y-7); } } 
+// draw custom bone segments
+const bones=(pose&&pose.bones)||{};
+c.strokeStyle='#ffb347'; c.lineWidth=2;
+for(const name of Object.keys(bones)){
+  const b=bones[name]; const a=j[b&&b.parent]; const d=j[name]; if(!a||!d) continue;
+  c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(d.x,d.y); c.stroke();
+  // constraint arc UI (queue 22)
+  const sel = (typeof window!=='undefined' && window.__selBoneJoint===name);
+  const minR = Number.isFinite(+b.minRot)?+b.minRot:-180;
+  const maxR = Number.isFinite(+b.maxRot)?+b.maxRot:180;
+  if(sel || minR>-180 || maxR<180){
+    const baseAng = Math.atan2(d.y-a.y, d.x-a.x);
+    const r = Math.max(18, Math.hypot(d.x-a.x,d.y-a.y)*0.35);
+    c.save(); c.strokeStyle = sel ? '#ff7a00' : 'rgba(255,179,71,0.6)'; c.lineWidth = sel?1.5:1;
+    c.beginPath(); c.arc(a.x,a.y,r, baseAng + minR*Math.PI/180, baseAng + maxR*Math.PI/180); c.stroke();
+    c.restore();
+  }
+  // pole targets (queue 23)
+  const poleTargets = (pose && pose.poleTargets) || {};
+  for(const name of Object.keys(poleTargets)){
+    const ptp=poleTargets[name]; if(!ptp) continue;
+    const sel = (typeof window!=='undefined' && window.__selBoneJoint===name);
+    c.save(); c.strokeStyle = sel ? '#00d4ff' : 'rgba(0,212,255,0.7)'; c.fillStyle='rgba(0,212,255,0.15)'; c.lineWidth=1.5;
+    c.beginPath(); c.arc(ptp.x, ptp.y, 6, 0, Math.PI*2); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(ptp.x-4,ptp.y-4); c.lineTo(ptp.x+4,ptp.y+4); c.moveTo(ptp.x+4,ptp.y-4); c.lineTo(ptp.x-4,ptp.y+4); c.stroke();
+    c.fillStyle='#003b47'; c.font='9px sans-serif'; c.fillText('pole:'+name, ptp.x+8, ptp.y-6);
+    if(j[name]){ c.strokeStyle='rgba(0,212,255,0.25)'; c.setLineDash([3,3]); c.beginPath(); c.moveTo(ptp.x,ptp.y); c.lineTo(j[name].x,j[name].y); c.stroke(); c.setLineDash([]); }
+    c.restore();
+  }
+}
+c.restore();if(window.__upgradePinDraw)window.__upgradePinDraw(c,pose);}
+function rigHit(pose,pt){const j=stretchedJoints(pose);const all=_allRigJoints(pose);let best=null,bd=999;for(const k of all){ if(!j[k]) continue; const d=Math.hypot(j[k].x-pt.x,j[k].y-pt.y);if(d<bd){bd=d;best=k}}const rect=cv.getBoundingClientRect();const tol=Math.max(10,18*W/Math.max(1,rect.width));return bd<=tol?best:null}
 const RIG_SEGMENTS=[['head','neck'],['neck','spineCtrl'],['spineCtrl','hip'],['neck','lSh'],['lSh','lEl'],['lEl','lHa'],['neck','rSh'],['rSh','rEl'],['rEl','rHa'],['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo']];
 function rigFigureHit(pose,pt){
   if(rigHit(pose,pt))return true;
@@ -17,6 +49,175 @@ function rigLayerHitAt(pt){
   }
   return -1;
 }
+// Generic CCD IK for arbitrary bone chains (queue 22)
+function solveBoneIK(pose, endName, target, opts){
+  opts = opts || {};
+  const j=pose&&pose.j; const bones=pose&&pose.bones||{};
+  if(!j || !j[endName]) return false;
+  // build chain from end to root following parent links
+  const chain=[];
+  let cur=endName, guard=0;
+  while(cur && j[cur] && guard++<50){
+    chain.push(cur);
+    const b=bones[cur];
+    cur = b && b.parent ? b.parent : null;
+    if(chain.includes(cur)) break;
+  }
+  if(chain.length < 2) return false;
+  // chain[0]=end, chain[last]=rootmost
+  const root = chain[chain.length-1];
+  const iterations = Math.max(1, Math.min(40, opts.iterations||20));
+  const pole = opts.pole || (pose.poleTargets && pose.poleTargets[endName]) || null;
+  for(let it=0; it<iterations; it++){
+    // iterate from end's parent down to root (CCD)
+    for(let i=1;i<chain.length;i++){
+      const pivotName = chain[i];
+      const piv=j[pivotName]; const end=j[endName];
+      if(!piv||!end) continue;
+      const a1=Math.atan2(end.y-piv.y, end.x-piv.x);
+      const a2=Math.atan2(target.y-piv.y, target.x-piv.x);
+      let da=a2-a1;
+      // normalize
+      while(da>Math.PI) da-=Math.PI*2; while(da<-Math.PI) da+=Math.PI*2;
+
+      // Enforce rotation limits (queue 22): clamp local angle of the rotated
+      // child segment (pivot -> chain[i-1]) relative to the pivot's parent direction.
+      const childName = chain[i-1];
+      const childMeta = bones[childName];
+      if(childMeta && (Number.isFinite(+childMeta.minRot) || Number.isFinite(+childMeta.maxRot))){
+        const minA = (Number.isFinite(+childMeta.minRot)?+childMeta.minRot:-180) * Math.PI/180;
+        const maxA = (Number.isFinite(+childMeta.maxRot)?+childMeta.maxRot:180) * Math.PI/180;
+        const pivotMeta = bones[pivotName] || {};
+        const gpName = pivotMeta.parent;
+        const gp = gpName ? j[gpName] : null;
+        let refAng;
+        if(gp && (gp.x!==piv.x || gp.y!==piv.y)){
+          refAng = Math.atan2(piv.y-gp.y, piv.x-gp.x);
+        } else {
+          refAng = Math.atan2((j[childName]?.y||piv.y)-piv.y, (j[childName]?.x||piv.x)-piv.x) - da;
+        }
+        const curAng = Math.atan2((j[childName]?.y||piv.y)-piv.y, (j[childName]?.x||piv.x)-piv.x);
+        let local = curAng + da - refAng;
+        while(local>Math.PI) local-=Math.PI*2; while(local<-Math.PI) local+=Math.PI*2;
+        const clamped = Math.max(minA, Math.min(maxA, local));
+        let da2 = clamped - (curAng - refAng);
+        while(da2>Math.PI) da2-=Math.PI*2; while(da2<-Math.PI) da2+=Math.PI*2;
+        da = da2;
+      }
+
+      const cos=Math.cos(da), sin=Math.sin(da);
+      // rotate all joints from end down to pivot child around pivot
+      for(let k=0;k<i;k++){
+        const n=chain[k]; const p=j[n]; if(!p) continue;
+        const dx=p.x-piv.x, dy=p.y-piv.y;
+        p.x = piv.x + dx*cos - dy*sin;
+        p.y = piv.y + dx*sin + dy*cos;
+      }
+    }
+    // Pole target bias (queue 23, scoped): nudge middle joints toward pole.
+    if(pole && chain.length>=3){
+      for(let i=1;i<chain.length-1;i++){
+        const n=chain[i]; const p=j[n]; const parent=j[chain[i+1]]; const child=j[chain[i-1]];
+        if(!p||!parent) continue;
+        // rotate p around parent slightly toward pole direction
+        const ap=Math.atan2(p.y-parent.y,p.x-parent.x);
+        const at=Math.atan2(pole.y-parent.y,pole.x-parent.x);
+        let da=at-ap; while(da>Math.PI) da-=Math.PI*2; while(da<-Math.PI) da+=Math.PI*2;
+        // only small bias and only if it doesn't worsen end too much
+        const beforeEnd = j[endName]; const bd=Math.hypot(beforeEnd.x-target.x,beforeEnd.y-target.y);
+        const step = Math.max(-0.18, Math.min(0.18, da*0.12));
+        if(Math.abs(step) < 0.001) continue;
+        const cos=Math.cos(step), sin=Math.sin(step);
+        const dx=p.x-parent.x, dy=p.y-parent.y;
+        const nx=parent.x + dx*cos - dy*sin;
+        const ny=parent.y + dx*sin + dy*cos;
+        const ox=p.x, oy=p.y; p.x=nx; p.y=ny;
+        // also rotate descendants between this and end
+        for(let k=0;k<i;k++){ const dn=chain[k]; const dp=j[dn]; if(!dp||dn===n) continue; const ddx=dp.x-parent.x, ddy=dp.y-parent.y; dp.x=parent.x+ddx*cos-ddy*sin; dp.y=parent.y+ddx*sin+ddy*cos; }
+        const ad=Math.hypot(j[endName].x-target.x,j[endName].y-target.y);
+        if(ad > bd + 2.5){ // revert if worse
+          // revert
+          for(let k=0;k<i;k++){ const dn=chain[k]; const dp=j[dn]; if(!dp) continue; const ddx=dp.x-parent.x, ddy=dp.y-parent.y; dp.x=parent.x+ddx*cos+ddy*sin; dp.y=parent.y-ddx*sin+ddy*cos; }
+          p.x=ox; p.y=oy;
+        }
+      }
+    }
+    // small convergence check
+    const end=j[endName];
+    if(Math.hypot(end.x-target.x,end.y-target.y) < 0.5) break;
+  }
+  // set end exactly toward target if very close? no, keep chain shape
+  return true;
+}
+window.__solveBoneIK = solveBoneIK;
+
+// Envelope / linear-blend skinning for vector points (queue 22, scoped)
+// Applies bone movement delta to points based on distance-to-bone-segment weights.
+// Optional pointWeightMaps: { boneName: [w0,w1,...] } parallel to points (painted weight map).
+function boneEnvelopeDeform(points, poseBefore, poseAfter, opts){
+  if(!Array.isArray(points) || !poseBefore || !poseAfter) return points;
+  opts = opts || {};
+  const jb=poseBefore.j||{}, ja=poseAfter.j||{};
+  const bones = Object.assign({}, poseBefore.bones||{}, poseAfter.bones||{});
+  const names = Object.keys(bones);
+  if(!names.length) return points;
+  // build bone segments with before/after
+  const segs=[];
+  for(const name of names){
+    const meta=bones[name]||{};
+    const parent=meta.parent;
+    const a0=jb[parent], a1=ja[parent], b0=jb[name], b1=ja[name];
+    if(!a0||!a1||!b0||!b1) continue;
+    segs.push({a0,a1,b0,b1, radius: Math.max(10, +meta.radius||60), name});
+  }
+  if(!segs.length) return points;
+  function distSeg(px,py,ax,ay,bx,by){
+    const vx=bx-ax, vy=by-ay, wx=px-ax, wy=py-ay;
+    const c1=vx*wx+vy*wy; if(c1<=0) return Math.hypot(px-ax,py-ay);
+    const c2=vx*vx+vy*vy; if(c2<=c1) return Math.hypot(px-bx,py-by);
+    const t=c1/c2; const ix=ax+vx*t, iy=ay+vy*t; return Math.hypot(px-ix,py-iy);
+  }
+  const maps = (opts && opts.weightMaps && typeof opts.weightMaps==='object') ? opts.weightMaps : null;
+  return points.map((pt, idx)=>{
+    if(!pt) return pt;
+    const x=+pt[0]||0, y=+pt[1]||0;
+    let sx=0, sy=0, sw=0;
+    for(const seg of segs){
+      const d = distSeg(x,y,seg.a0.x,seg.a0.y,seg.b0.x,seg.b0.y);
+      let w = Math.max(0, 1 - (d / seg.radius));
+      // painted weight map multiplies geometric weight when present
+      if(maps && maps[seg.name] && Number.isFinite(+maps[seg.name][idx])){
+        const painted = Math.max(0, Math.min(1, +maps[seg.name][idx]));
+        w = w * painted;
+      } else if(maps && maps[seg.name]){
+        // if a map exists for this bone but no entry, treat as 0 for explicit map mode
+        w = 0;
+      }
+      if(w<=0) continue;
+      const w2=w*w;
+      // local transform: translate by bone end delta weighted; simple LBS approximation
+      const dax=seg.a1.x-seg.a0.x, day=seg.a1.y-seg.a0.y;
+      const dbx=seg.b1.x-seg.b0.x, dby=seg.b1.y-seg.b0.y;
+      // blend based on projection along segment
+      const vx=seg.b0.x-seg.a0.x, vy=seg.b0.y-seg.a0.y;
+      const len2=vx*vx+vy*vy || 1;
+      const t=Math.max(0,Math.min(1,(((x-seg.a0.x)*vx + (y-seg.a0.y)*vy)/len2)));
+      const dx = dax + (dbx-dax)*t;
+      const dy = day + (dby-day)*t;
+      sx += dx*w2; sy += dy*w2; sw += w2;
+    }
+    if(sw<=0) return pt;
+    const nx = x + sx/sw;
+    const ny = y + sy/sw;
+    const out = pt.slice();
+    out[0]=nx; out[1]=ny;
+    // move handles if present
+    if(out.length>4){ out[4]=(+out[4]||0) + (nx-x); out[5]=(+out[5]||0) + (ny-y); out[6]=(+out[6]||0) + (nx-x); out[7]=(+out[7]||0) + (ny-y); }
+    return out;
+  });
+}
+window.__boneEnvelopeDeform = boneEnvelopeDeform;
+
 function solveIK(pose, which, target){
   // which: 'lHa'|'rHa'|'lFo'|'rFo'
   const map={lHa:['lSh','lEl','lHa'],rHa:['rSh','rEl','rHa'],lFo:['hip','lKn','lFo'],rFo:['hip','rKn','rFo']};
@@ -150,9 +351,9 @@ $('rgDup').onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer'); if(
   // offset a bit
   for(const k in pose.j){pose.j[k].x += 40; pose.j[k].y += 10;}
   const colors=['#1f6feb','#e5484d','#f5a524','#46a758','#6e56cf','#111827'];
-  const color=colors[(LM.filter(m=>m.type==='rig').length)%colors.length];
+  const color=colors[(LM.filter(m=>(m.type==='rig'||m.type==='bone')).length)%colors.length];
   pose.stroke=color;
-  const L={n:'Rig '+(LM.filter(m=>m.type==='rig').length+1),v:1,o:1,type:'rig',rig:rigCopy(pose),glow:0,glowC:color};
+  const L={n:'Rig '+(LM.filter(m=>(m.type==='rig'||m.type==='bone')).length+1),v:1,o:1,type:'rig',rig:rigCopy(pose),glow:0,glowC:color};
   if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);
   LM.splice(cur.l+1,0,L);
   frames.forEach(f=>{f.c.splice(cur.l+1,0,mk()); if(!f.rig)f.rig={}; const nr={}; for(const k in f.rig){const ki=+k; nr[ki>=cur.l+1?ki+1:ki]=f.rig[k];} f.rig=nr; f.rig[cur.l+1]=rigCopy(pose);});

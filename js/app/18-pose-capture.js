@@ -169,8 +169,8 @@
       if(typeof isRig==='function' && isRig(cur.l)) return cur.l;
     }catch(e){}
     try{
-      for(let i=(LM||[]).length-1;i>=0;i--) if(LM[i] && LM[i].type==='rig' && LM[i].v!==0) return i;
-      for(let i=(LM||[]).length-1;i>=0;i--) if(LM[i] && LM[i].type==='rig') return i;
+      for(let i=(LM||[]).length-1;i>=0;i--) if(LM[i] && (LM[i].type==='rig'||LM[i].type==='bone') && LM[i].v!==0) return i;
+      for(let i=(LM||[]).length-1;i>=0;i--) if(LM[i] && (LM[i].type==='rig'||LM[i].type==='bone')) return i;
     }catch(e){}
     return -1;
   }

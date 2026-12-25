@@ -1142,7 +1142,7 @@
   function shapeVecDrawLayer(target, c, m, i, fr, ox, oy, tFloat) {
     const list = fr && fr.v && fr.v[i];
     if (!list || !list.length) return false;
-    if (m && m.type === 'rig') return false;
+    if (m && (m.type==='rig'||m.type==='bone')) return false;
     let mat = null;
     let tf = (typeof tFloat === 'number' && Number.isFinite(tFloat)) ? tFloat : null;
     if (tf == null) {
@@ -1354,18 +1354,97 @@
     flashMsg('Vector fill cleared' + (ss.length > 1 ? ' (' + ss.length + ' shapes)' : ''));
     return true;
   }
+  function __shapeCentroid(pts){
+    const p=Array.isArray(pts)?pts:[]; if(!p.length) return {x:0,y:0};
+    let x=0,y=0,n=0; for(let i=0;i<p.length;i++){ const pt=p[i]; if(!pt) continue; x+=+pt[0]||0; y+=+pt[1]||0; n++; }
+    return n?{x:x/n,y:y/n}:{x:0,y:0};
+  }
+  function __shapeBBox(pts){
+    const p=Array.isArray(pts)?pts:[]; let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    p.forEach(pt=>{ if(!pt) return; const x=+pt[0]||0,y=+pt[1]||0; if(x<minX)minX=x; if(y<minY)minY=y; if(x>maxX)maxX=x; if(y>maxY)maxY=y; });
+    if(!Number.isFinite(minX)) return {x:0,y:0,w:0,h:0,cx:0,cy:0};
+    return {x:minX,y:minY,w:maxX-minX,h:maxY-minY,cx:(minX+maxX)/2,cy:(minY+maxY)/2};
+  }
+  function __resamplePtsLinear(pts, targetN, closed){
+    const src=Array.isArray(pts)?pts.map(p=>Array.isArray(p)?p.slice():p).filter(Boolean):[];
+    const n=src.length; const m=Math.max(2, targetN|0);
+    if(n===0) return [];
+    if(n===1){ const out=[]; for(let i=0;i<m;i++) out.push(src[0].slice()); return out; }
+    // build cumulative lengths
+    const segCount = closed ? n : (n-1);
+    const lens=[]; let total=0;
+    for(let i=0;i<segCount;i++){
+      const a=src[i], b=src[(i+1)%n];
+      const d=Math.hypot((+b[0]||0)-(+a[0]||0),(+b[1]||0)-(+a[1]||0));
+      lens.push(d); total+=d;
+    }
+    if(total<=1e-6){ const out=[]; for(let i=0;i<m;i++) out.push(src[Math.min(n-1,Math.floor(i*m/n))].slice()); return out; }
+    const out=[];
+    for(let i=0;i<m;i++){
+      const t = closed ? (i/m)*total : (i/(m-1))*total;
+      let acc=0, si=0;
+      while(si<lens.length-1 && acc+lens[si] < t-1e-6){ acc+=lens[si]; si++; }
+      const segLen=lens[si]||1e-6;
+      const local=Math.max(0,Math.min(1,(t-acc)/segLen));
+      const a=src[si], b=src[(si+1)%n];
+      const p0=a.slice(), p1=b.slice();
+      // interpolate numeric entries (x,y and any handles)
+      const maxLen=Math.max(p0.length,p1.length);
+      const np=new Array(maxLen);
+      for(let k=0;k<maxLen;k++){
+        const v0=p0[k], v1=p1[k];
+        if(Number.isFinite(+v0) && Number.isFinite(+v1)) np[k]=(+v0)+((+v1)-(+v0))*local;
+        else np[k]=(v1!=null?v1:v0);
+      }
+      // preserve kind marker if present at end as string
+      const kind = (typeof p0[p0.length-1]==='string')?p0[p0.length-1] : (typeof p1[p1.length-1]==='string'?p1[p1.length-1]:null);
+      if(kind!=null) np[np.length-1]=kind;
+      out.push(np);
+    }
+    return out;
+  }
+  function __matchShapes(A,B){
+    const used=new Set(); const map=new Array(A.length).fill(-1);
+    for(let i=0;i<A.length;i++){
+      const ca=__shapeCentroid((A[i]&&A[i].p)||[]);
+      let best=-1, bestD=Infinity;
+      for(let j=0;j<B.length;j++){
+        if(used.has(j)) continue;
+        const cb=__shapeCentroid((B[j]&&B[j].p)||[]);
+        const d=Math.hypot(ca.x-cb.x, ca.y-cb.y);
+        if(d<bestD){ bestD=d; best=j; }
+      }
+      if(best>=0){ map[i]=best; used.add(best); }
+    }
+    // fill any missing
+    for(let i=0;i<map.length;i++) if(map[i]<0){ for(let j=0;j<B.length;j++){ if(!used.has(j)){ map[i]=j; used.add(j); break; } } }
+    return map;
+  }
   function shapeTweenCompat(a,b,L){
     const A = (typeof vlist==='function') ? (vlist(a,L,false)||[]) : [];
-    const B = (typeof vlist==='function') ? (vlist(b,L,false)||[]) : [];
-    const out = {ok:true, a:a,b:b,L:L,A:A,B:B, issues:[], hintsUsed:0};
+    const Braw = (typeof vlist==='function') ? (vlist(b,L,false)||[]) : [];
+    const out = {ok:true, a:a,b:b,L:L,A:A,B:Braw, issues:[], hintsUsed:0, autoRemap:false, shapeMap:null};
     if(b<=a){ out.ok=false; out.issues.push('Set From/To to a frame range (at least 2 frames).'); return out; }
-    if(!A.length || !B.length){ out.ok=false; out.issues.push('Need vector shapes on both start (frame '+(a+1)+') and end (frame '+(b+1)+') on the active layer.'); return out; }
-    if(A.length!==B.length){ out.ok=false; out.issues.push('Shape count mismatch: start has '+A.length+', end has '+B.length+' (must match).'); }
+    if(!A.length || !Braw.length){ out.ok=false; out.issues.push('Need vector shapes on both start (frame '+(a+1)+') and end (frame '+(b+1)+') on the active layer.'); return out; }
+    // auto-correspond shapes by centroid when counts/order differ
+    let B = Braw;
+    if(A.length===Braw.length){
+      out.shapeMap = __matchShapes(A,Braw);
+      B = out.shapeMap.map(j=>Braw[j]||Braw[0]);
+      if(out.shapeMap.some((v,i)=>v!==i)) out.autoRemap=true;
+    } else {
+      out.ok=false; out.issues.push('Shape count mismatch: start has '+A.length+', end has '+Braw.length+' (must match).');
+      // still allow partial preview/check info
+      const n=Math.min(A.length,Braw.length);
+      out.shapeMap = __matchShapes(A.slice(0,n), Braw.slice(0,n));
+      B = out.shapeMap.map(j=>Braw[j]||Braw[0]);
+    }
+    out.B=B;
     const n=Math.min(A.length,B.length);
     for(let i=0;i<n;i++){
       const pa=(A[i]&&A[i].p)||[], pb=(B[i]&&B[i].p)||[];
       if(pa.length<2 || pb.length<2) { out.ok=false; out.issues.push('Shape '+(i+1)+' needs at least 2 points.'); continue; }
-      if(pa.length!==pb.length) out.ok=false, out.issues.push('Shape '+(i+1)+' point count mismatch: '+pa.length+' vs '+pb.length+' (same topology required).');
+      if(pa.length!==pb.length){ out.autoRemap=true; /* auto-resample in range */ }
       if(!!A[i].closed !== !!B[i].closed) out.issues.push('Shape '+(i+1)+' open/closed differs (will use start shape setting).');
       if(Array.isArray(A[i].hints) && A[i].hints.length) out.hintsUsed += A[i].hints.length;
     }
@@ -1376,7 +1455,7 @@
     const a=LO(), b=HI(); const L=(typeof cur!=='undefined' && cur.l!=null)?cur.l:0;
     const c=shapeTweenCompat(a,b,L);
     if(c.ok){
-      flashMsg('Shape tween compatible: '+c.A.length+' shape(s), same topology'+(c.hintsUsed?(', '+c.hintsUsed+' hint(s)'):'')+'.');
+      flashMsg('Shape tween compatible: '+c.A.length+' shape(s)'+(c.autoRemap?' (auto-remap points/shapes)':' (same topology)')+(c.hintsUsed?(', '+c.hintsUsed+' hint(s)'):'')+'.');
     } else {
       flashMsg('Shape tween not compatible: '+c.issues[0]);
       console.info('[ShapeTween] compatibility issues', c.issues);
@@ -1396,8 +1475,25 @@
     if(typeof vecPush==='function') vecPush();
     const easeSel = $('vsShapeEase');
     const easeKind = (easeSel && easeSel.value) || 'linear';
+    // Auto-remap topology when point counts differ (v2). Hints are used only when topology already matches.
+    const remapInfo = [];
+    const Ap = A.map((s0, si)=>{
+      const s1=B[si]||{};
+      const pa=(s0&&s0.p)||[]; const pb=(s1&&s1.p)||[];
+      if(pa.length===pb.length) return {s0, s1, pa, pb, remapped:false};
+      const targetN = Math.max(pa.length, pb.length, 2);
+      const closed = !!(s0&&s0.closed);
+      const pa2 = __resamplePtsLinear(pa, targetN, closed);
+      const pb2 = __resamplePtsLinear(pb, targetN, closed);
+      remapInfo.push('shape '+(si+1)+': '+pa.length+'->'+pa2.length);
+      return {s0, s1, pa:pa2, pb:pb2, remapped:true};
+    });
     // Shape hints: s0.hints = [[startIdx,endIdx],...] pins point pairings; rest pair in order.
-    const hintMaps = A.map(function(s0, si){ return SH.shapeHintMap((s0&&s0.p)||[], (B[si]&&B[si].p)||[], s0&&s0.hints); });
+    const hintMaps = A.map(function(s0, si){
+      const r=Ap[si];
+      if(r && r.remapped) return r.pa.map((_,i)=>i); // hints invalid after resample
+      return SH.shapeHintMap((r?r.pa:(s0&&s0.p)||[]), (r?r.pb:(B[si]&&B[si].p)||[]), s0&&s0.hints);
+    });
     const lerp=(x,y,t)=>x+(y-x)*t;
     const lerpPt=(p0,p1,t)=>{
       const n=p0.slice();
@@ -1426,14 +1522,22 @@
       const morphed = A.map((s0,si)=>{
         const s1=B[si];
         const hmap = hintMaps[si];
+        const rp = Ap[si];
+        const pa = rp ? rp.pa : (s0.p||[]);
+        const pb = rp ? rp.pb : ((s1&&s1.p)||[]);
         const out = JSON.parse(JSON.stringify(s0));
-        out.p = (s0.p||[]).map((pt,pi)=>lerpPt(pt, (s1.p||[])[hmap[pi]]||pt, t));
+        out.p = pa.map((pt,pi)=>lerpPt(pt, pb[hmap[pi]]||pt, t));
         if(Number.isFinite(+s0.w) && Number.isFinite(+s1.w)) out.w = lerp(+s0.w,+s1.w,t);
         if(Number.isFinite(+s0.sA) && Number.isFinite(+s1.sA)) out.sA = lerp(+s0.sA,+s1.sA,t);
         if(Number.isFinite(+s0.fillA) && Number.isFinite(+s1.fillA)) out.fillA = lerp(+s0.fillA,+s1.fillA,t);
         if(typeof s0.c==='string' && typeof s1.c==='string') out.c = lerpColor(s0.c,s1.c,t);
-        if(Array.isArray(s0.widths) && Array.isArray(s1.widths) && s0.widths.length===s1.widths.length){
+        if(Array.isArray(s0.widths) && Array.isArray(s1.widths) && s0.widths.length===s1.widths.length && !rp.remapped){
           out.widths = s0.widths.map((w0,wi)=>lerp(+w0||1, +s1.widths[wi]||1, t));
+        } else if(Array.isArray(s0.widths) && Array.isArray(s1.widths) && (s0.widths.length!==s1.widths.length || rp.remapped)){
+          // resample widths to match remapped point count
+          const wa = __resamplePtsLinear(s0.widths.map(v=>[+v||1,0]), pa.length, !!s0.closed).map(p=>Math.max(0.05,+p[0]||1));
+          const wb = __resamplePtsLinear(s1.widths.map(v=>[+v||1,0]), pb.length, !!s0.closed).map(p=>Math.max(0.05,+p[0]||1));
+          out.widths = wa.map((v,i)=>lerp(v, wb[i]||v, t));
         }
         // keep fill structure from s0; if both solid colors, interpolate
         if(s0.fill && s1.fill && s0.fill.type==='solid' && s1.fill.type==='solid'){
@@ -1464,7 +1568,27 @@
     if(typeof sync==='function') sync();
     if(typeof render==='function') render();
     syncShapeHintUI();
-    flashMsg('Shape tween applied ('+(b-a-1)+' frame(s), same topology'+(easeKind!=='linear'?', '+easeKind:'')+(compat.hintsUsed?(', '+compat.hintsUsed+' hint(s)'):'')+').');
+    flashMsg('Shape tween applied ('+(b-a-1)+' frame(s)'+(compat.autoRemap||remapInfo.length?' , auto-remap points/shapes':' , same topology')+(easeKind!=='linear'?', '+easeKind:'')+(compat.hintsUsed?(', '+compat.hintsUsed+' hint(s)'):'')+').');
+    return true;
+  }
+  function shapeTweenPreview(){
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof LO !== 'function' || typeof HI !== 'function') return false;
+    const a=LO(), b=HI(); const L=(typeof cur!=='undefined'&&cur.l!=null)?cur.l:0;
+    const fi=(typeof cur!=='undefined'&&cur.f!=null)?cur.f:a;
+    if(fi<=a||fi>=b){ flashMsg('Move playhead inside the From/To range to preview a tween frame.'); return false; }
+    const compat=shapeTweenCompat(a,b,L);
+    if(!compat.ok){ flashMsg('Shape tween not compatible: '+compat.issues[0]); return false; }
+    const A=compat.A,Bs=compat.B; const easeSel=$('vsShapeEase'); const easeKind=(easeSel&&easeSel.value)||'linear';
+    const Ap = A.map((s0, si)=>{ const s1=Bs[si]||{}; const pa=(s0&&s0.p)||[]; const pb=(s1&&s1.p)||[]; if(pa.length===pb.length) return {s0,s1,pa,pb,remapped:false}; const targetN=Math.max(pa.length,pb.length,2); const closed=!!(s0&&s0.closed); return {s0,s1,pa:__resamplePtsLinear(pa,targetN,closed),pb:__resamplePtsLinear(pb,targetN,closed),remapped:true}; });
+    const hintMaps = A.map(function(s0, si){ const r=Ap[si]; if(r && r.remapped) return r.pa.map((_,i)=>i); return SH.shapeHintMap((r?r.pa:(s0&&s0.p)||[]), (r?r.pb:(Bs[si]&&Bs[si].p)||[]), s0&&s0.hints); });
+    const lerp=(x,y,t)=>x+(y-x)*t; const lerpPt=(p0,p1,t)=>{ const n=p0.slice(); for(let k=0;k<Math.max(p0.length,p1.length);k++){ const v0=+p0[k], v1=+p1[k]; if(Number.isFinite(v0)&&Number.isFinite(v1)) n[k]=lerp(v0,v1,t); else if(p1[k]!=null&&!Number.isFinite(v0)) n[k]=p1[k]; } if(typeof p0[p0.length-1]==='string') n[p0.length-1]=p0[p0.length-1]; if(typeof p1[p1.length-1]==='string') n[p1.length-1]=p1[p1.length-1]; return n; };
+    const lerpColor=(c0,c1,t)=>{ try{ const p=(c)=>{ if(!c||typeof c!=='string') return null; const m=c.trim().match(/^#([0-9a-f]{6})$/i); if(!m) return null; const v=m[1]; return [parseInt(v.slice(0,2),16),parseInt(v.slice(2,4),16),parseInt(v.slice(4,6),16)]; }; const a0=p(c0), a1=p(c1); if(!a0||!a1) return t<0.5?c0:c1; const r=Math.round(lerp(a0[0],a1[0],t)), g=Math.round(lerp(a0[1],a1[1],t)), b2=Math.round(lerp(a0[2],a1[2],t)); return '#'+[r,g,b2].map(v=>v.toString(16).padStart(2,'0')).join(''); }catch(e){ return t<0.5?c0:c1; } };
+    const t=SH.shapeEase(easeKind,(fi-a)/(b-a));
+    const morphed=A.map((s0,si)=>{ const s1=Bs[si]; const hmap=hintMaps[si]; const rp=Ap[si]; const pa=rp?rp.pa:(s0.p||[]); const pb=rp?rp.pb:((s1&&s1.p)||[]); const out=JSON.parse(JSON.stringify(s0)); out.p=pa.map((pt,pi)=>lerpPt(pt,pb[hmap[pi]]||pt,t)); if(typeof s0.c==='string'&&typeof s1.c==='string') out.c=lerpColor(s0.c,s1.c,t); return out; });
+    if(typeof render==='function') render();
+    try{ const c=(typeof ctx!=='undefined'?ctx:null); if(c){ c.save(); c.globalAlpha=0.9; morphed.forEach(s=>{ try{ if(typeof drawPathShape==='function') drawPathShape(c,s,true); }catch(_){} }); c.restore(); } }catch(e){ console.warn(e); }
+    flashMsg('Shape tween preview at frame '+(fi+1)+' ('+Math.round(t*100)+'%)'+(compat.autoRemap?' [auto-remap]':'')+'.');
     return true;
   }
   function applyStrokeToSelected() {
@@ -1579,6 +1703,7 @@
     }
     return out;
   }
+  window.__buildWidthProfile = vecWidthProfilePreset;
   function syncVecWidthUI() {
     const sel = $('vsWidthNode'), mul = $('vsWidthMul'), val = $('vsWidthVal');
     if (!sel || !mul) return;
@@ -1718,6 +1843,78 @@
     flashMsg(n ? ('Stroke widths smoothed' + (n > 1 ? ' (' + n + ' shapes)' : '')) : 'No vector shape to smooth');
     return !!n;
   }
+  function _selectedShapeIdxs(){
+    const list=pathList(); const P=window.__PATH||{};
+    if(Array.isArray(P.sels)&&P.sels.length) return P.sels.filter(i=>Number.isInteger(i)&&i>=0&&i<list.length);
+    if(Number.isInteger(P.sel)&&P.sel>=0&&P.sel<list.length) return [P.sel];
+    return [];
+  }
+  function _shapeBBox(shape){
+    let b=null;
+    if(typeof shapeBounds==='function') b=shapeBounds(shape);
+    else if(SH && typeof SH.shapeBounds==='function') b=SH.shapeBounds(shape);
+    if(!b) return null;
+    // normalize shapeBounds() {x,y,w,h,cx,cy} -> {minX,minY,maxX,maxY,cx,cy,w,h}
+    if(!Number.isFinite(b.minX) && Number.isFinite(b.x)){
+      b = {minX:+b.x, minY:+b.y, maxX:(+b.x)+(+b.w||0), maxY:(+b.y)+(+b.h||0), cx:+b.cx||((+b.x)+(+b.w||0)/2), cy:+b.cy||((+b.y)+(+b.h||0)/2), w:+b.w||0, h:+b.h||0};
+    }
+    return b;
+  }
+  function _moveShapeBy(shape, dx, dy){
+    if(!shape||!Array.isArray(shape.p)) return;
+    shape.p = shape.p.map(pt=>{ const n=pt.slice(); n[0]=(+n[0]||0)+dx; n[1]=(+n[1]||0)+dy; if(n.length>4){ n[4]=(+n[4]||0)+dx; n[5]=(+n[5]||0)+dy; n[6]=(+n[6]||0)+dx; n[7]=(+n[7]||0)+dy; } return n; });
+    if(shape.fill && shape.fill.type==='linear'){ ['x0','x1'].forEach((k)=>{ if(Number.isFinite(+shape.fill[k])) shape.fill[k]=+shape.fill[k]+dx; }); ['y0','y1'].forEach((k)=>{ if(Number.isFinite(+shape.fill[k])) shape.fill[k]=+shape.fill[k]+dy; }); }
+    if(shape.fill && shape.fill.type==='radial'){ ['cx','fx'].forEach(k=>{ if(Number.isFinite(+shape.fill[k])) shape.fill[k]=+shape.fill[k]+dx; }); ['cy','fy'].forEach(k=>{ if(Number.isFinite(+shape.fill[k])) shape.fill[k]=+shape.fill[k]+dy; }); }
+  }
+  function alignSelectedShapes(mode){
+    const list=pathList(); const idxs=_selectedShapeIdxs(); if(idxs.length<2){ flashMsg('Select 2+ vector shapes to align (Shift+click shapes)'); return; }
+    const items=idxs.map(i=>({i,s:list[i],b:_shapeBBox(list[i])})).filter(x=>x.b && Number.isFinite(x.b.minX));
+    if(items.length<2){ flashMsg('No shape bounds to align'); return; }
+    const L=Math.min(...items.map(x=>x.b.minX)), R=Math.max(...items.map(x=>x.b.maxX));
+    const T=Math.min(...items.map(x=>x.b.minY)), B=Math.max(...items.map(x=>x.b.maxY));
+    const CX=(L+R)/2, CY=(T+B)/2;
+    if(typeof pushH==='function') pushH();
+    for(const it of items){
+      const b=it.b; let dx=0,dy=0;
+      if(mode==='left') dx=L-b.minX;
+      else if(mode==='hcenter') dx=CX-((b.minX+b.maxX)/2);
+      else if(mode==='right') dx=R-b.maxX;
+      else if(mode==='top') dy=T-b.minY;
+      else if(mode==='vcenter') dy=CY-((b.minY+b.maxY)/2);
+      else if(mode==='bottom') dy=B-b.maxY;
+      if(Math.abs(dx)>1e-6||Math.abs(dy)>1e-6) _moveShapeBy(it.s,dx,dy);
+    }
+    render(); if(typeof thumb==='function') thumb(cur.f); if(typeof save==='function') save();
+    flashMsg('Aligned '+items.length+' shapes ('+mode+')');
+  }
+  function distributeSelectedShapes(axis){
+    const list=pathList(); const idxs=_selectedShapeIdxs(); if(idxs.length<3){ flashMsg('Select 3+ vector shapes to distribute'); return; }
+    const items=idxs.map(i=>({i,s:list[i],b:_shapeBBox(list[i])})).filter(x=>x.b && Number.isFinite(x.b.minX));
+    if(items.length<3){ flashMsg('Need 3+ shapes with bounds'); return; }
+    if(typeof pushH==='function') pushH();
+    if(axis==='h'){
+      items.sort((a,c)=> (a.b.minX+a.b.maxX)-(c.b.minX+c.b.maxX));
+      const first=items[0], last=items[items.length-1];
+      const left=first.b.minX, right=last.b.maxX;
+      const totalW=items.reduce((n,it)=>n+(it.b.maxX-it.b.minX),0);
+      const gap=(right-left-totalW)/Math.max(1,items.length-1);
+      let x=left;
+      for(const it of items){ const dx=x-it.b.minX; if(Math.abs(dx)>1e-6) _moveShapeBy(it.s,dx,0); x += (it.b.maxX-it.b.minX)+gap; }
+    } else {
+      items.sort((a,c)=> (a.b.minY+a.b.maxY)-(c.b.minY+c.b.maxY));
+      const first=items[0], last=items[items.length-1];
+      const top=first.b.minY, bottom=last.b.maxY;
+      const totalH=items.reduce((n,it)=>n+(it.b.maxY-it.b.minY),0);
+      const gap=(bottom-top-totalH)/Math.max(1,items.length-1);
+      let y=top;
+      for(const it of items){ const dy=y-it.b.minY; if(Math.abs(dy)>1e-6) _moveShapeBy(it.s,0,dy); y += (it.b.maxY-it.b.minY)+gap; }
+    }
+    render(); if(typeof thumb==='function') thumb(cur.f); if(typeof save==='function') save();
+    flashMsg('Distributed '+items.length+' shapes ('+axis+')');
+  }
+  window.__alignSelectedShapes=alignSelectedShapes;
+  window.__distributeSelectedShapes=distributeSelectedShapes;
+
   async function copySelectedShapePath() {
     const ss = selectedVectorShapeList();
     if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
@@ -2344,7 +2541,12 @@
   /* ------------------------------ SVG export ------------------------------ */
   function exportFrameSVG(fi, opts) {
     opts = opts || {};
-    if (typeof frames === 'undefined' || !frames || !frames[fi]) return '';
+    if (typeof frames === 'undefined' || !frames || !frames.length) return '';
+    const R = (typeof window !== 'undefined') ? window.AvaRender : null;
+    const _smp = R && R.resolveSample ? R.resolveSample(frames, (opts.tFloat != null) ? { tFloat: opts.tFloat } : { frame: fi }) : { index: Math.max(0, Math.min(frames.length - 1, fi | 0)), tFloat: fi };
+    fi = _smp.index;
+    if (!frames[fi]) return '';
+    const tf = +_smp.tFloat;
     const fr = frames[fi];
     const alpha = !!opts.alpha;
     const scene = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : {};
@@ -2353,7 +2555,23 @@
     const Wc = (typeof W !== 'undefined' && +W) ? +W : 960;
     const Hc = (typeof H !== 'undefined' && +H) ? +H : 540;
     const bgCol = (typeof bg !== 'undefined') ? bg : '#ffffff';
-    const cam = opts.cam !== undefined ? opts.cam : ((typeof camAt === 'function') ? camAt(fi, scene.cam || (typeof CAM !== 'undefined' ? CAM : [])) : null);
+    const _svCam = (Array.isArray(scene.cameraTimeline) && scene.cameraTimeline.length) ? scene.cameraTimeline : ((scene.cam && scene.cam.length) ? scene.cam : (typeof CAM !== 'undefined' ? CAM : []));
+    const cam = opts.cam !== undefined ? opts.cam : ((R && R.cameraAt) ? R.cameraAt(scene, tf, { cameras: _svCam }) : ((typeof camAt === 'function') ? camAt(tf, _svCam) : null));
+    const _anySolo = lm.some(function (m) { return m && m.solo; });
+    const _groupHidden = function (idx, depth) {
+      if (depth > 8) return false;
+      const mm = lm[idx]; if (!mm || mm.group == null) return false;
+      const gf = lm[mm.group]; if (!gf || gf.type !== 'folder') return false;
+      if (!gf.v) return true;
+      return _groupHidden(mm.group, depth + 1);
+    };
+    const _soloVisible = function (idx, depth) {
+      if (depth > 8) return false;
+      const mm = lm[idx]; if (!mm) return false;
+      if (mm.solo) return true;
+      if (mm.group == null) return false;
+      return _soloVisible(mm.group, depth + 1);
+    };
     const defs = [];
     let gid = 0;
     function registerGradient(fill) {
@@ -2366,9 +2584,11 @@
     const layers = [];
     for (let i = 0; i < lm.length; i++) {
       const m = lm[i];
-      if (!m || !m.v) continue;
+      if (!m || !m.v || m.type === 'folder' || m.maskRole || m.guide) continue;
+      if (_anySolo && !_soloVisible(i, 0)) continue;
+      if (_groupHidden(i, 0)) continue;
       let sample = null;
-      try { sample = (window.AvaTimeline && window.AvaTimeline.sampleLayer) ? window.AvaTimeline.sampleLayer(tl, i, fi) : null; } catch (e) {}
+      try { sample = (R && R.layerSample) ? R.layerSample(scene, i, tf) : ((window.AvaTimeline && window.AvaTimeline.sampleLayer) ? window.AvaTimeline.sampleLayer(tl, i, tf) : null); } catch (e) {}
       const q = (m.s && m.sc) ? m.sc : (fr.c && fr.c[i]);
       let mat = null;
       if (m.type !== 'rig' && sample && window.AvaTimeline && window.AvaTimeline.hasTransformProps(sample.props)) {
@@ -2380,8 +2600,12 @@
       const layerA = SH.clamp01((m.o == null ? 1 : +m.o) * alphaMul);
       let off = [0, 0];
       try { if (typeof window.__upgradeParentOffset === 'function') off = window.__upgradeParentOffset(i, fr, m) || [0, 0]; } catch (e) {}
+      if (cam) {
+        const depth = (m.depth == null ? 1 : +m.depth);
+        off = [off[0] + ((+cam.x || Wc / 2) - Wc / 2) * (1 - depth), off[1] + ((+cam.y || Hc / 2) - Hc / 2) * (1 - depth)];
+      }
       let inner = '';
-      if (m.type === 'rig') {
+      if ((m.type==='rig'||m.type==='bone')) {
         const pose = (fr.rig && fr.rig[i]) || m.rig;
         if (pose && typeof drawRig === 'function' && typeof mk === 'function') {
           const c = mk(), x = c.getContext('2d');
@@ -2428,19 +2652,30 @@
     out.push('<g id="camera"' + camT + '>' + layers.join('') + '</g>');
 
     /* Captions and flash frames are post-camera overlays; embed as one transparent PNG when active. */
-    const caps = (typeof CAPS !== 'undefined') ? CAPS : (scene.caps || []);
-    const flashes = (typeof FLASHES !== 'undefined') ? FLASHES : (scene.flashes || []);
-    const hasCap = Array.isArray(caps) && caps.some(function (k) { return k && fi >= k.a && fi <= k.b; });
-    const hasFlash = Array.isArray(flashes) && flashes.some(function (f) { return f && f.f === fi; });
+    const caps = Array.isArray(scene.caps) ? scene.caps : ((typeof CAPS !== 'undefined') ? CAPS : []);
+    const flashes = Array.isArray(scene.flashes) ? scene.flashes : ((typeof FLASHES !== 'undefined') ? FLASHES : []);
+    const hasCap = Array.isArray(caps) && caps.some(function (k) { return k && tf >= k.a && tf < k.b + 1; });
+    const hasFlash = Array.isArray(flashes) && flashes.some(function (f) {
+      if (!f) return false;
+      const xf = +f.f;
+      if (!Number.isFinite(xf)) return false;
+      if (Math.abs(xf - tf) < 0.0001) return true;
+      return tf >= xf && tf < xf + 0.999999 && Math.floor(tf) === Math.floor(xf);
+    });
     if (hasCap || hasFlash) {
       if (typeof mk === 'function') {
         const oc = mk(), ox = oc.getContext('2d');
-        try { if (hasCap && typeof capDraw === 'function') capDraw(ox, caps, fi); } catch (e) {}
-        try { if (hasFlash && typeof drawFlash === 'function') drawFlash(ox, fi, flashes); } catch (e) {}
+        try { if (hasCap && typeof capDraw === 'function') capDraw(ox, caps, tf); } catch (e) {}
+        try { if (hasFlash && typeof drawFlash === 'function') drawFlash(ox, tf, flashes); } catch (e) {}
         out.push('<image id="overlay" href="' + oc.toDataURL('image/png') + '" x="0" y="0" width="' + Wc + '" height="' + Hc + '"/>');
       }
     }
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '">' +
+    if (R && R.noteRender) R.noteRender('svg-frame', {
+      tFloat: tf, frameIndex: fi, scene: scene.n || null,
+      camera: cam ? { x: +cam.x, y: +cam.y, z: +cam.z, a: +cam.a || 0 } : null,
+      alpha: alpha, source: _smp.source || 'frame'
+    });
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-render-contract="' + (R ? R.CONTRACT : 'legacy') + '" data-tfloat="' + tf + '" data-frame-index="' + fi + '">' +
       (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') + out.join('') + '</svg>';
   }
   window.__exportFrameSVG = exportFrameSVG;
@@ -2467,6 +2702,55 @@
     flashMsg('SVG sequence exported (' + files.length + ' frames)');
   }
   window.__exportSVGSequence = exportSVGSequence;
+
+  function exportAnimatedSVG() {
+    if (typeof busy !== 'undefined' && busy) return;
+    if (typeof playing !== 'undefined' && playing && typeof stop === 'function') stop();
+    if (typeof commit === 'function') commit();
+    if (typeof LO !== 'function' || typeof HI !== 'function') return;
+    const a = LO(), b = HI();
+    const fps = Math.max(1, (SC && SC[si] && +SC[si].fps) || +((typeof $==='function' && $('fps') && $('fps').value) || 12) || 12);
+    const Wc = (typeof W !== 'undefined') ? W : 960;
+    const Hc = (typeof H !== 'undefined') ? H : 540;
+    const total = (function(){ let t=0; for(let i=a;i<=b;i++){ t += Math.max(1, +((frames[i]&&frames[i].h)||1)); } return Math.max(1,t); })();
+    const dur = total / fps;
+    const defs = [];
+    const groups = [];
+    let acc = 0;
+    for (let fi = a; fi <= b; fi++) {
+      if (!frames[fi]) continue;
+      const hold = Math.max(1, +((frames[fi]&&frames[fi].h)||1));
+      const begin = acc / fps;
+      const end = (acc + hold) / fps;
+      // reuse frame SVG content but strip outer svg wrapper
+      const raw = exportFrameSVG(fi);
+      const inner = String(raw)
+        .replace(/^<svg[^>]*>/i, '')
+        .replace(/<\/svg>\s*$/i, '')
+        .replace(/<defs>[\s\S]*?<\/defs>/i, function(m){ defs.push(m.replace(/^<defs>|<\/defs>$/gi,'')); return ''; });
+      const beginList = (fi===a ? ('0s;' + dur.toFixed(4) + 's') : begin.toFixed(4) + 's');
+      groups.push(
+        '<g opacity="0" data-frame="' + (fi+1) + '">' +
+        '<set attributeName="opacity" to="1" begin="' + beginList + '" end="' + (fi===b ? dur.toFixed(4)+'s' : end.toFixed(4)+'s') + '" />' +
+        inner +
+        '</g>'
+      );
+      acc += hold;
+    }
+    const bgc = (SC && SC[si] && SC[si].bg) ? SC[si].bg : ((typeof bg!=='undefined'&&bg)?bg:'#ffffff');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-animated-svg="smil-flipbook" data-fps="' + fps + '" data-duration="' + dur.toFixed(4) + '">' +
+      (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') +
+      '<rect width="100%" height="100%" fill="' + SH.escapeXml(bgc) + '"/>' +
+      groups.join('') +
+      '</svg>';
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const img = document.createElement('img');
+    img.alt = 'Animated SVG preview';
+    img.src = URL.createObjectURL(blob);
+    if (typeof show === 'function') show(img, 'Animated SVG exported (SMIL frame flipbook, selected range). Vector paths remain per frame; raster/rig/text overlays are embedded as images where needed.', { b: blob, n: 'anim-' + ((typeof si!=='undefined'?si:0)+1) + '.svg' });
+    flashMsg('Animated SVG exported (' + (b-a+1) + ' frames, SMIL)');
+  }
+  window.__exportAnimatedSVG = exportAnimatedSVG;
 
   function exportSVGFrameShow() {
     if (typeof cur === 'undefined') return '';
@@ -3072,17 +3356,17 @@
       '<div id="vecShapeSelBox" style="margin-top:4px"><span style="color:var(--mu);font-size:11px">Shapes (Shift-click adds/removes):</span></div>' +
       '<div class="rigRow"><label style="flex:1">Fill type<select id="vsFillType"><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option><option value="none">None</option></select></label></div>' +
       '<div class="rigRow"><label>Color A<input type="color" id="vsColorA" value="#3e9fe8"></label><label>Color B<input type="color" id="vsColorB" value="#6e56cf"></label><label>Angle<input type="number" id="vsAngle" value="0" min="-360" max="360" style="width:56px"></label></div>' +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap"><button id="vsFillApply">Apply fill</button><button id="vsFillClear">Clear fill</button><button id="vsSvgFrame">SVG frame</button><button id="vsSvgSeq">SVG seq</button><button id="vsSvgImport">Import SVG</button><button id="vsCopyPath" title="Copy selected vector shape as SVG path d">Copy path</button></div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap"><button id="vsFillApply">Apply fill</button><button id="vsFillClear">Clear fill</button><button id="vsSvgFrame">SVG frame</button><button id="vsSvgSeq">SVG seq</button><button id="vsSvgAnim" title="Export animated SVG (SMIL) for selected frame range">SVG anim</button><button id="vsSvgImport">Import SVG</button><button id="vsCopyPath" title="Copy selected vector shape as SVG path d">Copy path</button><button id="vsAlignL" title="Align selected shapes left">Align L</button><button id="vsAlignHC" title="Align selected shapes horizontal center">Align HC</button><button id="vsAlignR" title="Align selected shapes right">Align R</button><button id="vsAlignT" title="Align selected shapes top">Align T</button><button id="vsAlignVC" title="Align selected shapes vertical center">Align VC</button><button id="vsAlignB" title="Align selected shapes bottom">Align B</button><button id="vsDistH" title="Distribute selected shapes horizontally">Dist H</button><button id="vsDistV" title="Distribute selected shapes vertically">Dist V</button></div>' +
       '<div id="vsStopsBox" style="margin-top:4px"><div style="color:var(--mu);font-size:11px">Gradient stops (edits apply to selected gradient fills)</div><div id="vsStopsList"></div><div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px"><button id="vsStopAdd">Add stop</button><button id="vsStopReset">Reset to 2 stops</button><span id="vsStopsInfo" style="color:var(--mu);font-size:11px"></span></div></div>' +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsCenter">Center shape</button><button id="vsFlipH">Flip H</button><button id="vsFlipV">Flip V</button><button id="vsSwap">Swap colors</button><button id="vsPick">Pick from shape</button></div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsCenter">Center shape</button><button id="vsFlipH">Flip H</button><button id="vsFlipV">Flip V</button><button id="vsSwap">Swap colors</button><button id="vsPick">Pick from shape</button><button id="vsFitFill" title="Fit gradient fill to selected shape bounds">Fit fill</button><button id="vsResetFill" title="Reset gradient fill to shape defaults">Reset fill</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Cap<select id="vsCap" style="width:72px"><option value="round">Round</option><option value="butt">Butt</option><option value="square">Square</option></select></label><label>Join<select id="vsJoin" style="width:72px"><option value="round">Round</option><option value="miter">Miter</option><option value="bevel">Bevel</option></select></label></div>' +
       '<div class="rigRow"><label>Taper start<input type="number" id="vsTaperStart" value="1" min="0.05" max="2" step="0.05" style="width:58px"></label><label>Taper end<input type="number" id="vsTaperEnd" value="1" min="0.05" max="2" step="0.05" style="width:58px"></label><button id="vsStrokeApply">Apply stroke</button></div>' +
-      '<div class="rigRow" style="margin-top:4px"><label>Width profile<select id="vsWidthProfile" style="width:96px"><option value="uniform">Uniform</option><option value="startThin">Start thin</option><option value="endThin">End thin</option><option value="bothThin">Both thin</option><option value="pressure">Pressure</option></select></label><button id="vsWidthApply">Apply profile</button></div>' +
+      '<div class="rigRow" style="margin-top:4px"><label>Width profile<select id="vsWidthProfile" style="width:96px"><option value="uniform">Uniform</option><option value="startThin">Start thin</option><option value="endThin">End thin</option><option value="bothThin">Both thin</option><option value="pressure">Pressure</option></select></label><button id="vsWidthApply">Apply profile</button><button id="vsWidthTool" title="Use vector tool and drag node width handles on the canvas">Width tool</button></div>' +
       '<div class="rigRow"><label>Node<select id="vsWidthNode" style="width:54px"></select></label><label>Width<input type="range" id="vsWidthMul" min="0.05" max="3" step="0.05" value="1" style="width:106px"><span id="vsWidthVal" style="display:inline-block;min-width:30px">1.00</span></label><button id="vsWidthReset">Reset widths</button><button id="vsWidthRev">Reverse</button><button id="vsWidthSmooth">Smooth</button></div>' +
-      '<div class="rigRow"><button id="vsWidthCopy">Copy widths</button><button id="vsWidthPaste">Paste widths</button><button id="vsWidthAll">All = node</button><button id="vsSimplify" title="Simplify selected vector path points (keeps shape, removes small jitters)">Simplify</button></div>' +
+      '<div class="rigRow"><button id="vsWidthCopy">Copy widths</button><button id="vsWidthPaste">Paste widths</button><button id="vsWidthAll">All = node</button><button id="vsSimplify" title="Simplify selected vector path points (keeps shape, removes small jitters)">Simplify</button><button id="vsBrushDefaults" title="Save current cap/join/taper/profile as defaults for new vector brush strokes">Set brush defaults</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><button id="vsUnion" title="Union of selected closed vector shapes">Union</button><button id="vsSubtract" title="Subtract the other selected shapes from the lowest selected shape">Subtract</button><button id="vsIntersect" title="Intersect selected closed vector shapes">Intersect</button></div>' +
       '<div style="color:var(--mu);font-size:11px">Boolean ops flatten curves to straight edges. Subtract cuts the other selected shapes out of the lowest selected shape. Results support holes.</div>' +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsShapeTween">Shape tween range</button><button id="vsShapeCheck">Check compat</button><span style="color:var(--mu);font-size:11px">same-topology vector shapes</span></div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsShapeTween">Shape tween range</button><button id="vsShapeCheck">Check compat</button><button id="vsShapePreview">Preview frame</button><span style="color:var(--mu);font-size:11px">auto-remap points/shapes</span></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Shape ease<select id="vsShapeEase" style="width:88px"><option value="linear">Linear</option><option value="easeIn">Ease in</option><option value="easeOut">Ease out</option><option value="easeInOut">Ease in-out</option></select></label><label>Hint<select id="vsHintFrom" style="width:52px"></select>→<select id="vsHintTo" style="width:52px"></select></label><button id="vsHintAdd">Add hint</button><button id="vsHintClear">Clear hints</button></div>' +
       '<div id="vsHintInfo" style="color:var(--mu);font-size:11px">Hints: none — on the From frame select the start shape, pair nodes, Add hint, then Shape tween range.</div>';
     const h4s = Array.from(side.children).filter(function (el) { return el.tagName === 'H4'; });
@@ -3093,8 +3377,17 @@
     bind('vsFillClear', clearFillSelected);
     bind('vsSvgFrame', exportSVGFrameShow);
     bind('vsSvgSeq', exportSVGSequence);
+    bind('vsSvgAnim', exportAnimatedSVG);
     bind('vsSvgImport', importSVGDialog);
     bind('vsCopyPath', copySelectedShapePath);
+    bind('vsAlignL', ()=>alignSelectedShapes('left'));
+    bind('vsAlignHC', ()=>alignSelectedShapes('hcenter'));
+    bind('vsAlignR', ()=>alignSelectedShapes('right'));
+    bind('vsAlignT', ()=>alignSelectedShapes('top'));
+    bind('vsAlignVC', ()=>alignSelectedShapes('vcenter'));
+    bind('vsAlignB', ()=>alignSelectedShapes('bottom'));
+    bind('vsDistH', ()=>distributeSelectedShapes('h'));
+    bind('vsDistV', ()=>distributeSelectedShapes('v'));
     bind('vsCenter', centerSelectedShape);
     bind('vsFlipH', function(){ flipSelectedShape('x'); });
     bind('vsFlipV', function(){ flipSelectedShape('y'); });
@@ -3104,6 +3397,7 @@
     bind('vsStrokeApply', applyStrokeToSelected);
     bind('vsShapeTween', shapeTweenRange);
     bind('vsShapeCheck', shapeTweenCheck);
+    bind('vsShapePreview', shapeTweenPreview);
     bind('vsHintAdd', addShapeHint);
     bind('vsHintClear', clearShapeHints);
     if ($('vsHintFrom')) $('vsHintFrom').addEventListener('focus', syncShapeHintUI);
@@ -3111,12 +3405,26 @@
     if ($('rf')) $('rf').addEventListener('change', syncShapeHintUI);
     if ($('rt')) $('rt').addEventListener('change', syncShapeHintUI);
     bind('vsWidthApply', applyWidthProfileToSelected);
+    bind('vsWidthTool', function(){
+      if(typeof setTool==='function') setTool('vec');
+      flashMsg('Width tool: select a vector stroke node, then drag the width handle or use Node Width slider.');
+      syncVecWidthUI();
+    });
     bind('vsWidthReset', resetSelectedWidths);
     bind('vsWidthRev', reverseSelectedWidths);
     bind('vsWidthSmooth', smoothSelectedWidths);
     bind('vsWidthCopy', copySelectedWidths);
     bind('vsWidthPaste', pasteSelectedWidths);
     bind('vsWidthAll', setAllWidthsFromSelectedNode);
+    bind('vsBrushDefaults', function(){
+      const cap=$('vsCap')?$('vsCap').value:'round';
+      const join=$('vsJoin')?$('vsJoin').value:'round';
+      const taperStart=$('vsTaperStart')?+$('vsTaperStart').value:1;
+      const taperEnd=$('vsTaperEnd')?+$('vsTaperEnd').value:1;
+      const widthProfile=$('vsWidthProfile')?$('vsWidthProfile').value:'uniform';
+      window.__vecBrushDefaults={cap,join,taperStart,taperEnd,widthProfile};
+      flashMsg('Vector brush defaults saved ('+widthProfile+', cap '+cap+', join '+join+')');
+    });
     bind('vsSimplify', simplifySelectedShape);
     bind('vsUnion', function () { booleanSelectedShapes('union'); });
     bind('vsSubtract', function () { booleanSelectedShapes('subtract'); });
@@ -3164,6 +3472,8 @@
     syncVecWidthUI();
     syncShapeHintUI();
     syncVecStopsUI();
+    bind('vsFitFill', fitFillToSelectedShape);
+    bind('vsResetFill', resetFillToSelectedShape);
     bind('vsPick', ()=>{
       const ss=selectedVectorShapeList();
       if(!ss.length){ flashMsg('Select a vector shape first'); return; }
@@ -3214,6 +3524,8 @@
       const cyp = (typeof H !== 'undefined' ? H : 540) / 2;
       const dx = cxp - b.cx, dy = cyp - b.cy;
       (s.p||[]).forEach(pt => { pt[0]+=dx; pt[1]+=dy; });
+      if (s.fill && s.fill.type==='linear'){ ['x0','x1'].forEach(k=>{ if(Number.isFinite(+s.fill[k])) s.fill[k]+=dx; }); ['y0','y1'].forEach(k=>{ if(Number.isFinite(+s.fill[k])) s.fill[k]+=dy; }); }
+      if (s.fill && s.fill.type==='radial'){ ['cx','fx'].forEach(k=>{ if(Number.isFinite(+s.fill[k])) s.fill[k]+=dx; }); ['cy','fy'].forEach(k=>{ if(Number.isFinite(+s.fill[k])) s.fill[k]+=dy; }); }
     }, 'Vector shape centered');
   }
   function flipSelectedShape(axis) {
@@ -3224,7 +3536,73 @@
         if (axis==='x') { pt[0] = cxp - (pt[0]-cxp); if(pt.length>4){ pt[3]=-(pt[3]||0); pt[5]=-(pt[5]||0);} }
         else { pt[1] = cyp - (pt[1]-cyp); if(pt.length>4){ pt[4]=-(pt[4]||0); pt[6]=-(pt[6]||0);} }
       });
+      if (s.fill && s.fill.type==='linear'){
+        const flipX=v=>cxp-(v-cxp), flipY=v=>cyp-(v-cyp);
+        if(axis==='x'){ if(Number.isFinite(+s.fill.x0)) s.fill.x0=flipX(+s.fill.x0); if(Number.isFinite(+s.fill.x1)) s.fill.x1=flipX(+s.fill.x1); }
+        else { if(Number.isFinite(+s.fill.y0)) s.fill.y0=flipY(+s.fill.y0); if(Number.isFinite(+s.fill.y1)) s.fill.y1=flipY(+s.fill.y1); }
+      }
+      if (s.fill && s.fill.type==='radial'){
+        const flipX=v=>cxp-(v-cxp), flipY=v=>cyp-(v-cyp);
+        if(axis==='x'){ if(Number.isFinite(+s.fill.cx)) s.fill.cx=flipX(+s.fill.cx); if(Number.isFinite(+s.fill.fx)) s.fill.fx=flipX(+s.fill.fx); }
+        else { if(Number.isFinite(+s.fill.cy)) s.fill.cy=flipY(+s.fill.cy); if(Number.isFinite(+s.fill.fy)) s.fill.fy=flipY(+s.fill.fy); }
+      }
     }, axis==='x' ? 'Vector shape flipped horizontally' : 'Vector shape flipped vertically');
+  }
+
+  function fitFillToSelectedShape(){
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    let n=0;
+    for (const s of ss){
+      const b = SH.shapeBounds(s); if(!b || !s.fill) continue;
+      if(s.fill.type==='linear'){
+        const ang = ((+s.fill.angle||0) * Math.PI) / 180;
+        const cx=(b.minX+b.maxX)/2, cy=(b.minY+b.maxY)/2;
+        const dx=Math.cos(ang), dy=Math.sin(ang);
+        const corners=[[b.minX,b.minY],[b.maxX,b.minY],[b.maxX,b.maxY],[b.minX,b.maxY]];
+        let min=Infinity,max=-Infinity;
+        for(const [x,y] of corners){ const p= (x-cx)*dx + (y-cy)*dy; if(p<min)min=p; if(p>max)max=p; }
+        s.fill.x0=cx+dx*min; s.fill.y0=cy+dy*min; s.fill.x1=cx+dx*max; s.fill.y1=cy+dy*max; n++;
+      } else if(s.fill.type==='radial'){
+        const cx=(b.minX+b.maxX)/2, cy=(b.minY+b.maxY)/2;
+        s.fill.cx=cx; s.fill.cy=cy; s.fill.fx=cx; s.fill.fy=cy;
+        s.fill.r1=Math.max(1, Math.hypot(b.maxX-b.minX,b.maxY-b.minY)/2); n++;
+      }
+    }
+    if(!n){ flashMsg('Select a gradient-filled shape first'); return false; }
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof render === 'function') render();
+    flashMsg('Gradient fill fitted to shape');
+    return true;
+  }
+
+  function resetFillToSelectedShape(){
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Draw or select a vector path first'); return false; }
+    if (typeof vecPush === 'function') vecPush();
+    let n=0;
+    for (const s of ss){
+      const b = SH.shapeBounds(s); if(!b) continue;
+      const kind = (s.fill && s.fill.type) || (($('vsFillType') && $('vsFillType').value) || 'solid');
+      const a = ($('vsColorA') && $('vsColorA').value) || '#3e9fe8';
+      const c = ($('vsColorB') && $('vsColorB').value) || '#6e56cf';
+      const angle = +(($('vsAngle') && $('vsAngle').value) || 0);
+      if(kind==='none'){ s.fill=null; n++; continue; }
+      const prevStops = (s.fill && Array.isArray(s.fill.stops)) ? JSON.parse(JSON.stringify(s.fill.stops)) : null;
+      s.fill = SH.makeFill(kind, a, c, b, angle);
+      if(prevStops && s.fill && (s.fill.type==='linear'||s.fill.type==='radial')) s.fill.stops = prevStops;
+      n++;
+    }
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof render === 'function') render();
+    syncVecFillUI(); syncVecStopsUI();
+    flashMsg('Fill reset');
+    return true;
   }
 
   window.__shapeClearFill = clearFillSelected;

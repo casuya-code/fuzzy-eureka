@@ -76,7 +76,7 @@ function upgradeCam(i,cams){
     const t=window.__upgradeTargetPos?window.__upgradeTargetPos(UP.target,UP.socket,i):null;
     if(t){out.x=t.x;out.y=t.y}
     else{
-      let li=isRig(cur.l)?cur.l:LM.findIndex(m=>m.type==='rig'&&m.v);
+      let li=isRig(cur.l)?cur.l:LM.findIndex(m=>(m.type==='rig'||m.type==='bone')&&m.v);
       if(li>=0){const pose=rigPoseFor(i,li)||LM[li].rig;if(pose&&pose.j&&pose.j.hip){out.x=pose.j.hip.x;out.y=pose.j.hip.y}}
     }
   }

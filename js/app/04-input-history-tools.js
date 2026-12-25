@@ -15,8 +15,8 @@ function pushH(){if(isRig(cur.l)){hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPose
 function undo(){if(window.__procBlock&&window.__procBlock())return;curvePts=null;const h=hist.pop();if(!h)return;if(window.__upgradeUndo&&window.__upgradeUndo(h)){cur.f=h.f;cur.l=h.l;sync();return}if('rig' in h){const curPose=rigPoseFor(h.f,h.l); redo.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig); cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;redo.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;redo.push({f:h.f,l:h.l,d:snapCtx(x)});restoreCtx(x,h.d);cur.f=h.f;cur.l=h.l;sync()}
 function redoF(){if(window.__procBlock&&window.__procBlock())return;curvePts=null;const h=redo.pop();if(!h)return;if(window.__upgradeRedo&&window.__upgradeRedo(h)){cur.f=h.f;cur.l=h.l;sync();return}if('rig' in h){const curPose=rigPoseFor(h.f,h.l); hist.push({f:h.f,l:h.l,rig:curPose?rigCopy(curPose):null}); if(h.rig){setRigPose(h.f,h.l,rigCopy(h.rig)); LM[h.l].rig=rigCopy(h.rig);} cur.f=h.f;cur.l=h.l;sync();return}if('t' in h){const q=frames[h.f]&&frames[h.f].c[h.l];if(!q)return;hist.push({f:h.f,l:h.l,t:q._t?[...q._t]:null});if(h.t)q._t=h.t;else delete q._t;cur.f=h.f;cur.l=h.l;sync();return}const x=(LM[h.l].s&&LM[h.l].sc?LM[h.l].sc:frames[h.f]?.c[h.l])?.getContext('2d');if(!x)return;hist.push({f:h.f,l:h.l,d:snapCtx(x)});restoreCtx(x,h.d);cur.f=h.f;cur.l=h.l;sync()}
 $('undo').onclick=undo;$('redo').onclick=redoF;
-const pt=e=>{const r=cv.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;const snapOn=$('snapOn');const snapCenter=$('snapCenter');const snapPoint=$('snapPoint');const gridOn=!!(snapOn&&snapOn.checked);const centerOn=snapCenter?!!snapCenter.checked:gridOn;const pointOn=!!(snapPoint&&snapPoint.checked);if(gridOn){const g=Math.max(2,+(($('gridSize')&&$('gridSize').value)||32)||32);x=Math.round(x/g)*g;y=Math.round(y/g)*g;if(centerOn){const th=Math.max(6,g/3);const targetsX=[0,W/2,W];const targetsY=[0,H/2,H];for(const tx of targetsX){if(Math.abs(x-tx)<=th){x=tx;break;}}for(const ty of targetsY){if(Math.abs(y-ty)<=th){y=ty;break;}}}}else if(centerOn){const th=Math.max(8,Math.min(W,H)*0.02);const targetsX=[0,W/2,W];const targetsY=[0,H/2,H];for(const tx of targetsX){if(Math.abs(x-tx)<=th){x=tx;break;}}for(const ty of targetsY){if(Math.abs(y-ty)<=th){y=ty;break;}}}
-  if(pointOn&&typeof frames!=='undefined'&&frames[cur.f]){
+const pt=e=>{const r=cv.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;const snapOn=$('snapOn');const snapCenter=$('snapCenter');const snapPoint=$('snapPoint');const snapObjEl=$('snapObj');const gridOn=!!(snapOn&&snapOn.checked);const centerOn=snapCenter?!!snapCenter.checked:gridOn;const pointOn=!!(snapPoint&&snapPoint.checked);const objSnapOn=snapObjEl?!!snapObjEl.checked:pointOn;if(gridOn){const g=Math.max(2,+(($('gridSize')&&$('gridSize').value)||32)||32);x=Math.round(x/g)*g;y=Math.round(y/g)*g;if(centerOn){const th=Math.max(6,g/3);const targetsX=[0,W/2,W];const targetsY=[0,H/2,H];for(const tx of targetsX){if(Math.abs(x-tx)<=th){x=tx;break;}}for(const ty of targetsY){if(Math.abs(y-ty)<=th){y=ty;break;}}}}else if(centerOn){const th=Math.max(8,Math.min(W,H)*0.02);const targetsX=[0,W/2,W];const targetsY=[0,H/2,H];for(const tx of targetsX){if(Math.abs(x-tx)<=th){x=tx;break;}}for(const ty of targetsY){if(Math.abs(y-ty)<=th){y=ty;break;}}}
+  if((pointOn||objSnapOn)&&typeof frames!=='undefined'&&frames[cur.f]){
     const th=Math.max(8,(+(($('gridSize')&&$('gridSize').value)||32)||32)/3);
     let best=null,bd=th;
     const fr=frames[cur.f];
@@ -27,7 +27,7 @@ const pt=e=>{const r=cv.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.wid
     };
     const applyMat=(m,px,py)=>{ if(!m) return [px,py]; return [m[0]*px+m[2]*py+m[4], m[1]*px+m[3]*py+m[5]]; };
     const considerSeg=(ax,ay,bx,by)=>{ const dx=bx-ax, dy=by-ay, len2=dx*dx+dy*dy; let t=0; if(len2>0) t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len2)); consider(ax+dx*t, ay+dy*t); };
-    const scanList=(list,mat)=>{if(!Array.isArray(list))return;for(const s of list){const pts=s&&s.p;if(!Array.isArray(pts))continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const n of pts){if(!n)continue;const tp=applyMat(mat,+n[0]||0,+n[1]||0); const nx=tp[0],ny=tp[1]; consider(nx,ny); if(nx<minX)minX=nx; if(ny<minY)minY=ny; if(nx>maxX)maxX=nx; if(ny>maxY)maxY=ny;} if(isFinite(minX)){consider(minX,minY);consider(maxX,minY);consider(minX,maxY);consider(maxX,maxY);consider((minX+maxX)/2,(minY+maxY)/2); consider((minX+maxX)/2,minY); consider((minX+maxX)/2,maxY); consider(minX,(minY+maxY)/2); consider(maxX,(minY+maxY)/2); considerSeg(minX,minY,maxX,minY); considerSeg(maxX,minY,maxX,maxY); considerSeg(maxX,maxY,minX,maxY); considerSeg(minX,maxY,minX,minY);} }};
+    const scanList=(list,mat)=>{if(!Array.isArray(list))return;for(const s of list){const pts=s&&s.p;if(!Array.isArray(pts))continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const n of pts){if(!n)continue;const tp=applyMat(mat,+n[0]||0,+n[1]||0); const nx=tp[0],ny=tp[1]; if(pointOn) consider(nx,ny); if(nx<minX)minX=nx; if(ny<minY)minY=ny; if(nx>maxX)maxX=nx; if(ny>maxY)maxY=ny;} if(isFinite(minX) && objSnapOn){consider(minX,minY);consider(maxX,minY);consider(minX,maxY);consider(maxX,maxY);consider((minX+maxX)/2,(minY+maxY)/2); consider((minX+maxX)/2,minY); consider((minX+maxX)/2,maxY); consider(minX,(minY+maxY)/2); consider(maxX,(minY+maxY)/2); considerSeg(minX,minY,maxX,minY); considerSeg(maxX,minY,maxX,maxY); considerSeg(maxX,maxY,minX,maxY); considerSeg(minX,maxY,minX,minY);} }};
     const scanBox=(mat)=>{
       const pts=[[0,0],[W,0],[W,H],[0,H]].map(p=>applyMat(mat,p[0],p[1]));
       let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -35,13 +35,13 @@ const pt=e=>{const r=cv.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.wid
       if(isFinite(minX)){ consider((minX+maxX)/2,(minY+maxY)/2); consider((minX+maxX)/2,minY); consider((minX+maxX)/2,maxY); consider(minX,(minY+maxY)/2); consider(maxX,(minY+maxY)/2); considerSeg(minX,minY,maxX,minY); considerSeg(maxX,minY,maxX,maxY); considerSeg(maxX,maxY,minX,maxY); considerSeg(minX,maxY,minX,minY); }
     };
     // current layer first, then other visible layers
-    if(fr.v&&fr.v[cur.l])scanList(fr.v[cur.l], matFor(cur.l));
-    if(fr.v){for(const k in fr.v){const li=+k; if(li===cur.l)continue; const m=LM&&LM[li]; if(m&&m.v===0)continue; scanList(fr.v[k], matFor(li));}}
+    if(pointOn||objSnapOn){ if(fr.v&&fr.v[cur.l])scanList(fr.v[cur.l], matFor(cur.l)); }
+    if(pointOn||objSnapOn){ if(fr.v){for(const k in fr.v){const li=+k; if(li===cur.l)continue; const m=LM&&LM[li]; if(m&&m.v===0)continue; scanList(fr.v[k], matFor(li));}} }
     // text object anchors (canvas-space)
-    if(Array.isArray(fr.txt)){ for(const t of fr.txt){ if(!t) continue; consider(+t.x||0,+t.y||0); } }
+    if(pointOn && Array.isArray(fr.txt)){ for(const t of fr.txt){ if(!t) continue; consider(+t.x||0,+t.y||0); } }
     // layer/object bounds (transformed canvas bounds) for object-to-object snap
     try{
-      if(typeof LM!=='undefined' && Array.isArray(LM)){
+      if(objSnapOn && typeof LM!=='undefined' && Array.isArray(LM)){
         for(let li=0; li<LM.length; li++){
           const m=LM[li]; if(!m || m.v===0) continue;
           const mat=matFor(li);
@@ -56,7 +56,7 @@ function layerHitAt(p){
   const segs=[['head','neck'],['neck','hip'],['neck','lSh'],['lSh','lEl'],['lEl','lHa'],['neck','rSh'],['rSh','rEl'],['rEl','rHa'],['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo']];
   for(let i=LM.length-1;i>=0;i--){
     const m=LM[i]; if(!m||!m.v) continue;
-    if(m.type==='rig'){
+    if((m.type==='rig'||m.type==='bone')){
       const pose=rigPoseFor(cur.f,i); if(!pose) continue;
       const j=stretchedJoints(pose);
       for(const k in j){ if(Math.hypot(j[k].x-p.x,j[k].y-p.y) < 18) return i; }
@@ -97,6 +97,7 @@ function layerHitAt(p){
 }
 let drw=null;
 cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(e.altKey){const pAlt=pt(e); if(isRig(cur.l)){ const poseAlt=rigPoseFor(cur.f,cur.l)||LM[cur.l].rig; const hitAlt=poseAlt?rigHit(poseAlt,pAlt):null; if(hitAlt && window.__poleJointFor && window.__poleJointFor(hitAlt) && window.__flipRigBend){ e.preventDefault(); window.__setLastPoleJoint && window.__setLastPoleJoint(hitAlt); window.__flipRigBend(hitAlt); return; } } e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;const procNow=!!(window._sceneIsProcedural&&window._sceneIsProcedural());if(!procNow&&playing)stop();cv.setPointerCapture(e.pointerId);const p=pt(e);p.shift=e.shiftKey===true;
+  if(window.__tweenPathPointerDown && window.__tweenPathPointerDown(p,e)){ return; }
   if(e.detail===2&&isRig(cur.l)&&window.__upgradePinAt&&window.__upgradePinAt(p))return;
   if(!procNow && tool=='move' && !isRig(cur.l)){
     const showCamBox = !!(document.getElementById('showCamBox') && document.getElementById('showCamBox').checked);
@@ -154,7 +155,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
     }else if(coachStepNow && (coachStepNow.requiredTool==='addStickman'||coachStepNow.requiredTool==='selectMove') && !isRig(cur.l)){
       // Keep guided rig steps stable: prefer the current/nearest rig instead of switching to background pixels.
       const rsel = (typeof rigLayerHitAt==='function') ? rigLayerHitAt(p) : -1;
-      const pick = rsel>=0 ? rsel : LM.findIndex(m=>m&&m.type==='rig');
+      const pick = rsel>=0 ? rsel : LM.findIndex(m=>m&&(m.type==='rig'||m.type==='bone'));
       if(pick>=0 && pick!==cur.l){ cur.l=pick; buildLY(); render(); }
     }
   }
@@ -168,7 +169,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
     const coachStep=directorCoach.currentStep;
     if(coachStep.requiredTool==='addStickman'&&!isRig(cur.l)){
       // If the user already clicked +Rig (tool marked) but layer selection drifted, recover the rig layer.
-      const rigIdx = LM.findIndex(m=>m&&m.type==='rig');
+      const rigIdx = LM.findIndex(m=>m&&(m.type==='rig'||m.type==='bone'));
       if(directorTool==='addStickman' && rigIdx>=0){ cur.l=rigIdx; buildLY(); }
       else { setDirectorCoachFeedback(coachStep,'Not yet — click +Rig first to add the hero rig, then click the red target (Prep Step handles time, pose and motion).'); }
     }
@@ -198,10 +199,89 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
       }
     }
   }
+  // Warp mesh point drag (queue 24 scoped)
+  const __warpEditOn = !!(document.getElementById('warpEdit') && document.getElementById('warpEdit').checked);
+  if(__warpEditOn && LM[cur.l] && LM[cur.l].warp && Array.isArray(LM[cur.l].warp.pts)){
+    const warp=LM[cur.l].warp;
+    const cols=warp.cols||3, rows=warp.rows||3;
+    let best=-1, bd=12;
+    for(let i=0;i<warp.pts.length;i++){
+      const wp=warp.pts[i]; const sx=(typeof wp.sx==='number')?wp.sx:((i%(cols+1))/cols)*W; const sy=(typeof wp.sy==='number')?wp.sy:(Math.floor(i/(cols+1))/rows)*H;
+      const wx=sx+(+wp.dx||0), wy=sy+(+wp.dy||0);
+      const d=Math.hypot(wx-p.x, wy-p.y); if(d<bd){ bd=d; best=i; }
+    }
+    if(best>=0){ pushH(); drw={warpPt:1, idx:best, start:p, base:{dx:+warp.pts[best].dx||0, dy:+warp.pts[best].dy||0}}; return; }
+  }
+  // Pole target placement (queue 23 scoped)
+  if(window.__bonePoleArm && isRig(cur.l)){
+    const name = window.__bonePoleArm;
+    const pose = (typeof getEditPose==='function')?getEditPose():null;
+    if(pose && name){
+      if(!pose.poleTargets) pose.poleTargets = {};
+      pose.poleTargets[name] = {x:p.x, y:p.y};
+      if(typeof setRigPose==='function') setRigPose(cur.f,cur.l,pose);
+      if(LM[cur.l]) LM[cur.l].rig=(typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose)));
+      window.__bonePoleArm = null;
+      if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1();
+      if(typeof flash==='function') flash('Pole target set for '+name);
+      return;
+    }
+    window.__bonePoleArm = null;
+  }
+  // Bone weight paint (queue 22 scoped): paint per-point bone weights onto vector shapes.
+  const __boneWgtOn = !!(document.getElementById('boneWgtPaint') && document.getElementById('boneWgtPaint').checked && window.__selBoneJoint);
+  if(__boneWgtOn){
+    const bname = window.__selBoneJoint;
+    const frW = frames[cur.f];
+    const listW = frW && frW.v ? frW.v[cur.l] : null;
+    if(Array.isArray(listW) && listW.length){
+      pushH();
+      drw = {boneWgt:1, bone:bname, last:p};
+      const paintOne = (pt)=>{
+        const rad = Math.max(6, (+($('boneRadius') && $('boneRadius').value) || 60) * 0.35);
+        const val = Math.max(0, Math.min(1, +(($('boneWgtVal')&&$('boneWgtVal').value)||1)));
+        let changed=0;
+        for(const sh of listW){ if(!sh||!Array.isArray(sh.p)) continue; if(!sh.boneWeights || typeof sh.boneWeights!=='object') sh.boneWeights={}; if(!Array.isArray(sh.boneWeights[bname])) sh.boneWeights[bname]=new Array(sh.p.length).fill(0);
+          for(let i=0;i<sh.p.length;i++){ const pp=sh.p[i]; if(!pp) continue; const d=Math.hypot((+pp[0]||0)-pt.x,(+pp[1]||0)-pt.y); if(d<=rad){ const t=1-(d/rad); sh.boneWeights[bname][i]=Math.max(+sh.boneWeights[bname][i]||0, +(val*t).toFixed(3)); changed++; } }
+        }
+        return changed;
+      };
+      drw.paintOne = paintOne;
+      const changed = paintOne(p);
+      if(changed){ if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1(); }
+      return;
+    } else if(tool!=='bone') {
+      // allow falling through if not on vector layer; but inform
+    }
+  }
   // Rig layer interaction
   if(isRig(cur.l)){
     const pose=getEditPose(); const hit=rigHit(pose,p);
-    if(hit){ if(window.__setLastPoleJoint) window.__setLastPoleJoint(hit); hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)}); if(hist.length>30)hist.shift(); redo=[]; drw={rig:1,name:hit,start:p,pose:rigCopy(pose)}; sync1(); return;}
+    // Bone tool (queue 22): add/move custom joints on rig layers
+    if(tool==='bone'){
+      const bMode = (document.getElementById('boneTool') && document.getElementById('boneTool').value) || window.__boneTool || 'move';
+      window.__boneTool = bMode;
+      if(bMode==='add'){
+        pushH();
+        const nameBase = 'bone'+(Object.keys(pose.j||{}).filter(k=>/^bone\d+$/.test(k)).length+1);
+        let name = nameBase, n=1; while(pose.j && pose.j[name]){ n++; name = nameBase+'_'+n; }
+        if(!pose.j) pose.j={};
+        pose.j[name] = {x:p.x, y:p.y};
+        if(!pose.bones) pose.bones={};
+        // parent: selected rig joint/hit or hip fallback
+        const parent = hit || (pose.j.hip ? 'hip' : (Object.keys(pose.j)[0]||null));
+        pose.bones[name] = {parent: parent, minRot:-180, maxRot:180, len: Math.hypot((pose.j[parent]?pose.j[parent].x:p.x)-p.x, (pose.j[parent]?pose.j[parent].y:p.y)-p.y) || 40};
+        setRigPose(cur.f, cur.l, pose);
+        window.__boneJoints = Object.keys(pose.bones||{});
+        save(); sync1(); flash('Added bone joint: '+name);
+        return;
+      }
+      // move mode: drag existing joint (including custom bones)
+      if(hit){ window.__selBoneJoint = hit; if(window.__refreshBoneUI) window.__refreshBoneUI(); if(window.__setLastPoleJoint) window.__setLastPoleJoint(hit); hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)}); if(hist.length>30)hist.shift(); redo=[]; drw={rig:1,name:hit,start:p,pose:rigCopy(pose),boneMode:true}; sync1(); return; }
+      flash('Bone tool: click near a joint to move, or use Add joint mode to create one.');
+      return;
+    }
+    if(hit){ window.__selBoneJoint = hit; if(window.__refreshBoneUI) window.__refreshBoneUI(); if(window.__setLastPoleJoint) window.__setLastPoleJoint(hit); hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)}); if(hist.length>30)hist.shift(); redo=[]; drw={rig:1,name:hit,start:p,pose:rigCopy(pose)}; sync1(); return;}
     if(tool=='move' || tool=='brush' || tool=='stamp' || tool=='rot' || tool=='scl'){
       hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)}); if(hist.length>30)hist.shift(); redo=[];
       if(tool=='rot'||tool=='scl'){pivot={x:(pose.j.hip.x),y:(pose.j.hip.y)}; drw={rigxf:1,k:tool,s:p,pose:rigCopy(pose),o:rigCopy(pose)}; return}
@@ -265,7 +345,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
     const stroke = ($('txtStroke')&&$('txtStroke').value) || '#000000';
     const obj={id:'txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),x:Math.round(p.x),y:Math.round(p.y),text:txt,font:ff,size:fs,color:fill,stroke,outline,align,lineHeight,opacity,layer:cur.l};
     fr.txt.push(obj); window.__selTextId=obj.id;
-    render(); thumb(cur.f); save(); drw=null; flash('Text object added (editable)');
+    render(); thumb(cur.f); save(); drw=null; if(window.__editMultiFramesApply) window.__editMultiFramesApply(); flash('Text object added (editable)');
     return;
   }
   if((tool=='move'||tool=='rot'||tool=='scl')&&!LM[cur.l].s){
@@ -278,6 +358,46 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
       hist.push({f:cur.f,l:cur.l,t:q._t?[...q._t]:null});if(hist.length>30)hist.shift();redo=[];
       drw={xf:1,k:tool,s:p,o:q._t?[...q._t]:[1,0,0,1,0,0]};
     }
+    return;
+  }
+if(tool=='ink'){
+    // Ink bottle (scoped): apply current stroke style (and optionally fill) to clicked/selected vector shape(s).
+    if(typeof isRig==='function' && isRig(cur.l)){ flash('Ink bottle: select a vector/raster drawing layer (not rig)'); return; }
+    const fr=frames[cur.f]; const list=(fr&&fr.v&&fr.v[cur.l])||[];
+    let hit=-1;
+    for(let i=list.length-1;i>=0;i--){
+      const sh=list[i]; const pts=sh&&sh.p||[]; if(!pts.length) continue;
+      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+      for(const n of pts){ if(!n) continue; const nx=+n[0]||0, ny=+n[1]||0; if(nx<minX)minX=nx; if(ny<minY)minY=ny; if(nx>maxX)maxX=nx; if(ny>maxY)maxY=ny; }
+      const pad=Math.max(6,(+sh.w||2)/2+4);
+      if(p.x>=minX-pad&&p.x<=maxX+pad&&p.y>=minY-pad&&p.y<=maxY+pad){ hit=i; break; }
+    }
+    if(hit<0){ flash('Ink bottle: click a vector shape (use Vector tool to draw one)'); return; }
+    pushH();
+    const P=(typeof PATH!=='undefined')?PATH:(window.__PATH||null);
+    const sels=(P && Array.isArray(P.sels) && P.sels.indexOf(hit)>=0 && P.sels.length>1) ? P.sels.slice() : [hit];
+    const applyFill = !!($('inkFill') && $('inkFill').checked);
+    const cap=$('vsCap'); const join=$('vsJoin'); const ts=$('vsTaperStart'); const te=$('vsTaperEnd');
+    const fillType=$('vsFillType'); const colorA=$('vsColorA'); const colorB=$('vsColorB'); const angle=$('vsAngle');
+    for(const idx of sels){
+      const sh=list[idx]; if(!sh) continue;
+      sh.c=color; sh.w=+size||(+sh.w||6);
+      if(cap && cap.value) sh.cap=cap.value;
+      if(join && join.value) sh.join=join.value;
+      if(ts) sh.taperStart=+ts.value||1;
+      if(te) sh.taperEnd=+te.value||1;
+      if(applyFill && fillType){
+        const kind=fillType.value||'solid';
+        if(kind==='none'){ sh.fill=null; }
+        else {
+          const b=(typeof window.__shapeBounds==='function')?window.__shapeBounds(sh):null;
+          const bb=b||{minX:0,minY:0,maxX:W,maxY:H,cx:W/2,cy:H/2};
+          if(window.SH && window.SH.makeFill) sh.fill = window.SH.makeFill(kind, (colorA&&colorA.value)||color, (colorB&&colorB.value)||color, bb, +(angle&&angle.value||0));
+          else if(kind==='solid') sh.fill={type:'solid',color:(colorA&&colorA.value)||color};
+        }
+      }
+    }
+    save(); sync(); flash('Ink bottle applied to '+sels.length+' shape'+(sels.length>1?'s':'')+(applyFill?' (stroke+fill)':' (stroke)'));
     return;
   }
   pushH();const x=lc();
@@ -339,7 +459,7 @@ $('brushPreset') && ($('brushPreset').onchange=e=>{
   }catch(_){}
   ['brushPressure','brushTaper','brushPreset'].forEach(id=>{ const el=$(id); if(el) el.addEventListener('change', saveBrush); });
 })();
-cv.onpointermove=e=>{if(pan){PX=pan.px+e.clientX-pan.x;PY=pan.py+e.clientY-pan.y;applyV();return}if(drw&&window.__procBlock&&window.__procBlock()){drw=null;return}const r=pt(e);if(window.__gapSmearMove&&window.__gapSmearMove(r))return;if(window.__upgradeVecMove&&window.__upgradeVecMove(r))return;if(tool=='curve' && curvePts){ drawCurvePreview(r); return; }if(!drw)return;const x=(!isRig(cur.l)?lc():null);
+cv.onpointermove=e=>{if(pan){PX=pan.px+e.clientX-pan.x;PY=pan.py+e.clientY-pan.y;applyV();return}if(drw&&window.__procBlock&&window.__procBlock()){drw=null;return}const r=pt(e);if(drw&&drw.warpPt){ const warp=LM[cur.l]&&LM[cur.l].warp; if(warp&&Array.isArray(warp.pts)&&warp.pts[drw.idx]){ warp.pts[drw.idx].dx = drw.base.dx + (r.x-drw.start.x); warp.pts[drw.idx].dy = drw.base.dy + (r.y-drw.start.y); warp.on=true; warp.showGrid=true; if(typeof render==='function') render(); if(typeof sync1==='function') sync1(); } return; }if(drw&&drw.boneWgt&&drw.paintOne){ drw.paintOne(r); if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1(); return; }if(window.__tweenPathPointerMove && window.__tweenPathPointerMove(r,e))return;if(window.__gapSmearMove&&window.__gapSmearMove(r))return;if(window.__upgradeVecMove&&window.__upgradeVecMove(r))return;if(tool=='curve' && curvePts){ drawCurvePreview(r); return; }if(!drw)return;const x=(!isRig(cur.l)?lc():null);
 if(drw.camBox){
   const k=CAM && CAM[drw.idx];
   if(k){
@@ -365,7 +485,25 @@ if(drw.camBox){
 if(drw.cam){const k=CAM && CAM[drw.idx]; if(k){ k.x=Math.max(0,Math.min(W, r.x)); k.y=Math.max(0,Math.min(H, r.y)); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); } sync1(); return}
 if(drw.text){drw.obj.x=Math.round(drw.ox+(r.x-drw.s.x)); drw.obj.y=Math.round(drw.oy+(r.y-drw.s.y)); sync1(); return}
 if(drw.beam){drw.e=r;sync1();return}
-if(drw.rig){const pose=rigCopy(drw.pose); moveRigJoint(pose, drw.name, r); if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
+if(drw.rig){const pose=rigCopy(drw.pose); const _before=pose.j&&pose.j[drw.name]?{x:pose.j[drw.name].x,y:pose.j[drw.name].y}:null;
+  const ikOn = !!(document.getElementById('boneIK') && document.getElementById('boneIK').checked);
+  const isCustom = !!(pose.bones && pose.bones[drw.name]);
+  if(ikOn && typeof window.__solveBoneIK==='function' && (isCustom || (pose.bones && Object.values(pose.bones).some(b=>b&&b.parent===drw.name)))){
+    // IK mode for custom bone chains
+    window.__solveBoneIK(pose, drw.name, r, {iterations:10});
+  } else {
+    moveRigJoint(pose, drw.name, r);
+  }
+  // FK: propagate delta to custom bone children (only when not using IK solve)
+  if(!(ikOn && isCustom) && _before && pose.j && pose.j[drw.name] && pose.bones){
+    const dx=pose.j[drw.name].x-_before.x, dy=pose.j[drw.name].y-_before.y;
+    if((dx||dy)){
+      const kids=(name)=>Object.keys(pose.bones||{}).filter(k=>pose.bones[k]&&pose.bones[k].parent===name);
+      const walk=(name)=>{ for(const k of kids(name)){ if(pose.j[k]){ pose.j[k].x+=dx; pose.j[k].y+=dy; walk(k); } } };
+      walk(drw.name);
+    }
+  }
+  if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.rigmv){const pose=rigCopy(drw.pose); const dx=r.x-drw.s.x,dy=r.y-drw.s.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy;} if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.rigxf){const pose=rigCopy(drw.pose); const q=pivot; const a=drw.s; if(drw.k=='rot'){const ang=Math.atan2(r.y-q.y,r.x-q.x)-Math.atan2(a.y-q.y,a.x-q.x); for(const k in pose.j){const dx=pose.j[k].x-q.x,dy=pose.j[k].y-q.y; pose.j[k].x=q.x+dx*Math.cos(ang)-dy*Math.sin(ang); pose.j[k].y=q.y+dx*Math.sin(ang)+dy*Math.cos(ang);} } else {const sc=Math.max(.2,Math.hypot(r.x-q.x,r.y-q.y)/Math.max(10,Math.hypot(a.x-q.x,a.y-q.y))); for(const k in pose.j){pose.j[k].x=q.x+(pose.j[k].x-q.x)*sc; pose.j[k].y=q.y+(pose.j[k].y-q.y)*sc;} } if(window.__upgradePinsApply)window.__upgradePinsApply(pose);setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return}
 if(drw.lasso){drw.pts.push(r);render(1);cx.save();cx.strokeStyle='#ff3b6b';cx.lineWidth=2;cx.setLineDash([6,5]);cx.beginPath();drw.pts.forEach((q,i)=>i?cx.lineTo(q.x,q.y):cx.moveTo(q.x,q.y));cx.closePath();cx.stroke();cx.restore();return}
@@ -391,14 +529,14 @@ if(tool==='eraser' && drw.erasePath) drw.erasePath.push(q);
 drw.dist=(drw.dist||0)+Math.hypot(q.x-drw.l.x,q.y-drw.l.y);
 const mid={x:(drw.l.x+q.x)/2,y:(drw.l.y+q.y)/2};setup(x);const _bd=brushDyn(drw,q);x.lineWidth=_bd.w; if(tool!=='eraser'){x.globalAlpha=_bd.a;} x.beginPath();x.moveTo(drw.m.x,drw.m.y);x.quadraticCurveTo(drw.l.x,drw.l.y,mid.x,mid.y);x.stroke();x.globalCompositeOperation='source-over';x.globalAlpha=1;drw.l=q;drw.m=mid;
 if(ropeR>0){ render(1); drawLazyGuide(r,q,ropeR); } else { sync1(); }}
-cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(window.__gapSmearUp&&window.__gapSmearUp())return;if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(window.__procBlock&&window.__procBlock()){drw=null;return}if(drw.text){drw=null;save();thumb(cur.f);render();return}if(drw.camBox){const tlBefore=drw.tlBefore; drw=null; if(typeof SC!=='undefined'&&SC&&SC[si]){ SC[si].cam=CAM; SC[si].cameraTimeline=CAM; } if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Adjust camera box'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}
-if(drw.cam){const tlBefore=drw.tlBefore; drw=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Move camera key'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}if(drw.rig||drw.rigmv||drw.rigxf){drw=null;buildTL();render();save();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else render();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};if(!drw.autoKey)hist.pop();drw=null;render();return}
+cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();if(drw&&drw.boneWgt){drw=null;return;}if(drw&&drw.warpPt){if(typeof save==='function') save(); drw=null; return;}if(window.__tweenPathPointerUp && window.__tweenPathPointerUp())return;if(window.__gapSmearUp&&window.__gapSmearUp())return;if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(window.__procBlock&&window.__procBlock()){drw=null;return}if(drw.text){drw=null;save();thumb(cur.f);render();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.camBox){const tlBefore=drw.tlBefore; drw=null; if(typeof SC!=='undefined'&&SC&&SC[si]){ SC[si].cam=CAM; SC[si].cameraTimeline=CAM; } if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Adjust camera box'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}
+if(drw.cam){const tlBefore=drw.tlBefore; drw=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Move camera key'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}if(drw.rig||drw.rigmv||drw.rigxf){try{ if(drw.pose && typeof getEditPose==='function'){ window.__lastRigPoseBefore = (typeof rigCopy==='function'?rigCopy(drw.pose):JSON.parse(JSON.stringify(drw.pose))); window.__lastRigPoseAfter = (typeof rigCopy==='function'?rigCopy(getEditPose()):JSON.parse(JSON.stringify(getEditPose()))); } }catch(_){ } drw=null;buildTL();render();save();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>5)cutLasso(P);else render();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};if(!drw.autoKey)hist.pop();drw=null;render();return}
 if(drw.xf&&drw.autoKey&&drw.changed){const after=window.__captureTimeline();if(window.__commitTimelineScene)window.__commitTimelineScene();window.__pushTimelineHistory(drw.tlBefore,after,'Transform '+drw.k);drw.changed=false}
 if(tool==='eraser' && drw.eraseMode==='lines' && drw.eraseSnap && drw.erasePath && drw.erasePath.length>1){
   const x=lc(); restoreCtx(x,drw.eraseSnap);
   for(let i=1;i<drw.erasePath.length;i++) eraseLineCleanup(x, drw.erasePath[i-1], drw.erasePath[i], Math.max(2,size*0.75));
 }
-drw=null;LM[cur.l].s?buildTL():thumb(cur.f);render();save()};
+drw=null;LM[cur.l].s?buildTL():thumb(cur.f);render();save();if(window.__editMultiFramesApply)window.__editMultiFramesApply()};
 let raf=0;function sync1(noOnion=1){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render(noOnion)})}
 function cancelSync1(){if(raf){cancelAnimationFrame(raf);raf=0}}
 let curvePts=null;
@@ -548,3 +686,240 @@ function flash(t){$('info').textContent=t}
   window.__updateBrushCursor = function(){ const bc=document.getElementById('brushCursor'); if(!bc) return; if(!showBrushCursor()) return; const r=cv.getBoundingClientRect(); const d=Math.max(2,(+(typeof size!=='undefined'?size:6)||1)*(r.width/Math.max(1,(typeof W!=='undefined'?W:1)))); bc.style.width=d+'px'; bc.style.height=d+'px'; };
 })();
 
+
+
+// Queue 22: bone delete / selection helpers
+(function(){
+  function isCustomBone(name, pose){ return !!(name && pose && pose.bones && pose.bones[name]); }
+  document.addEventListener('DOMContentLoaded', function(){
+    const sel=document.getElementById('boneTool');
+    if(sel && !sel.dataset.bound){ sel.dataset.bound='1'; sel.addEventListener('change', function(){ window.__boneTool = sel.value || 'none'; }); }
+  });
+  function refreshBoneUI(){
+    const name = window.__selBoneJoint;
+    const el = document.getElementById('boneSelName');
+    const minEl=document.getElementById('boneMinRot');
+    const maxEl=document.getElementById('boneMaxRot');
+    const parEl=document.getElementById('boneParent');
+    if(el) el.textContent = 'Bone: ' + (name||'none');
+    try{
+      const pose = (typeof isRig==='function' && isRig(cur.l) && typeof getEditPose==='function') ? getEditPose() : null;
+      const b = pose && pose.bones && name ? pose.bones[name] : null;
+      if(minEl) minEl.value = b && Number.isFinite(+b.minRot) ? +b.minRot : -180;
+      if(maxEl) maxEl.value = b && Number.isFinite(+b.maxRot) ? +b.maxRot : 180;
+      const radEl=document.getElementById('boneRadius'); if(radEl) radEl.value = b && Number.isFinite(+b.radius) ? +b.radius : 60;
+      if(parEl && pose && pose.j){
+        const curParent = b ? (b.parent||'') : '';
+        const names = Object.keys(pose.j).filter(k=>k!==name);
+        const opts = ['<option value="">(auto)</option>'].concat(names.map(n=>'<option value="'+n+'">'+n+'</option>'));
+        parEl.innerHTML = opts.join('');
+        parEl.value = curParent;
+      }
+    }catch(_){ }
+  }
+  window.__refreshBoneUI = refreshBoneUI;
+  // wrap selection setter by monkey-patching delete selection behavior via existing assignment points
+  const _origDelete = null;
+  document.addEventListener('DOMContentLoaded', function(){
+    const btn=document.getElementById('boneApply');
+    if(btn && !btn.dataset.bound){ btn.dataset.bound='1'; btn.addEventListener('click', function(){
+      try{
+        if(typeof isRig!=='function' || !isRig(cur.l)) { if(typeof flash==='function') flash('Select a rig layer'); return; }
+        const pose=(typeof getEditPose==='function')?getEditPose():null; if(!pose) return;
+        const name=window.__selBoneJoint; if(!name || !pose.bones || !pose.bones[name]) { if(typeof flash==='function') flash('Select a custom bone joint first'); return; }
+        if(typeof pushH==='function') pushH();
+        const minEl=document.getElementById('boneMinRot'); const maxEl=document.getElementById('boneMaxRot'); const parEl=document.getElementById('boneParent');
+        pose.bones[name].minRot = minEl ? (+minEl.value||-180) : -180;
+        pose.bones[name].maxRot = maxEl ? (+maxEl.value||180) : 180;
+        const radEl=document.getElementById('boneRadius'); if(radEl) pose.bones[name].radius = Math.max(1, +radEl.value||60);
+        if(parEl && parEl.value && pose.j[parEl.value] && parEl.value!==name) pose.bones[name].parent = parEl.value;
+        if(typeof setRigPose==='function') setRigPose(cur.f,cur.l,pose);
+        if(LM[cur.l]) LM[cur.l].rig=(typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose)));
+        if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1();
+        refreshBoneUI();
+        if(typeof flash==='function') flash('Bone constraints applied: '+name);
+      }catch(e){ console.error(e); }
+    }); }
+  });
+  // Bone envelope deform: apply last rig pose delta to selected vector shapes
+  window.__boneDeformSelectedVectors = function(){
+    try{
+      let before = window.__lastRigPoseBefore, after = window.__lastRigPoseAfter;
+      // Fallback: use stored bind pose as "before" and current pose as "after"
+      if((!before || !after) && typeof isRig==='function' && isRig(cur.l)){
+        const bp = LM[cur.l] && LM[cur.l].bindPose;
+        const curPose = (typeof getEditPose==='function') ? getEditPose() : (LM[cur.l]&&LM[cur.l].rig);
+        if(bp && curPose){ before = bp; after = curPose; }
+      }
+      if(!before || !after || !window.__boneEnvelopeDeform){ if(typeof flash==='function') flash('Store a bind pose (or drag a rig bone) then use Deform vec'); return false; }
+      const fr=frames[cur.f]; if(!fr||!fr.v) { if(typeof flash==='function') flash('No vector shapes on this frame/layer'); return false; }
+      // apply to current layer shapes (or selected shapes)
+      const list = fr.v[cur.l];
+      if(!Array.isArray(list) || !list.length){ if(typeof flash==='function') flash('No vector shapes on current layer'); return false; }
+      const P=window.__PATH||{};
+      const selIdxs = (Array.isArray(P.sels)&&P.sels.length)?P.sels.filter(i=>Number.isInteger(i)&&i>=0&&i<list.length):((Number.isInteger(P.sel)&&P.sel>=0&&P.sel<list.length)?[P.sel]:null);
+      const targets = selIdxs && selIdxs.length ? selIdxs : list.map((_,i)=>i);
+      if(typeof pushH==='function') pushH();
+      let n=0;
+      for(const i of targets){ const sh=list[i]; if(!sh||!Array.isArray(sh.p)) continue; const opts = (sh.boneWeights && typeof sh.boneWeights==='object') ? {weightMaps: sh.boneWeights} : undefined; sh.p = window.__boneEnvelopeDeform(sh.p, before, after, opts); n++; }
+      if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1();
+      if(typeof flash==='function') flash('Bone envelope applied to '+n+' shape'+(n===1?'':'s'));
+      return n>0;
+    }catch(e){ console.error(e); if(typeof flash==='function') flash('Bone deform failed'); return false; }
+  };
+  document.addEventListener('DOMContentLoaded', function(){
+    const btn=document.getElementById('boneDeform');
+    if(btn && !btn.dataset.bound){ btn.dataset.bound='1'; btn.addEventListener('click', function(){ window.__boneDeformSelectedVectors(); }); }
+  });
+
+  // Bind pose UX (queue 22 partial): store/reset a rig bind pose for deformation workflows.
+  window.__setRigBindPose = function(){
+    try{
+      if(typeof isRig!=='function' || !isRig(cur.l)) { if(typeof flash==='function') flash('Select a rig layer'); return false; }
+      const pose = (typeof getEditPose==='function') ? getEditPose() : (LM[cur.l]&&LM[cur.l].rig);
+      if(!pose) return false;
+      LM[cur.l].bindPose = (typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose)));
+      if(typeof save==='function') save();
+      if(typeof flash==='function') flash('Bind pose stored for rig layer');
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  window.__resetRigBindPose = function(){
+    try{
+      if(typeof isRig!=='function' || !isRig(cur.l)) { if(typeof flash==='function') flash('Select a rig layer'); return false; }
+      const bp = LM[cur.l] && LM[cur.l].bindPose;
+      if(!bp){ if(typeof flash==='function') flash('No bind pose stored'); return false; }
+      if(typeof pushH==='function') pushH();
+      const pose=(typeof rigCopy==='function'?rigCopy(bp):JSON.parse(JSON.stringify(bp)));
+      if(typeof setRigPose==='function') setRigPose(cur.f,cur.l,pose);
+      LM[cur.l].rig=(typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose)));
+      if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1();
+      if(typeof flash==='function') flash('Rig reset to bind pose');
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  document.addEventListener('DOMContentLoaded', function(){
+    const b=document.getElementById('boneBind');
+    if(b && !b.dataset.bound){ b.dataset.bound='1'; b.addEventListener('click', function(){ window.__setRigBindPose(); }); }
+    const r=document.getElementById('boneResetBind');
+    if(r && !r.dataset.bound){ r.dataset.bound='1'; r.addEventListener('click', function(){ window.__resetRigBindPose(); }); }
+  });
+
+  window.__armBonePole = function(){
+    try{
+      const name = window.__selBoneJoint;
+      if(!name){ if(typeof flash==='function') flash('Select a custom bone joint first'); return false; }
+      window.__bonePoleArm = name;
+      if(typeof flash==='function') flash('Click on canvas to set pole target for '+name);
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  window.__clearBonePole = function(){
+    try{
+      if(typeof isRig!=='function' || !isRig(cur.l)) { if(typeof flash==='function') flash('Select a rig layer'); return false; }
+      const pose=(typeof getEditPose==='function')?getEditPose():null; if(!pose) return false;
+      const name=window.__selBoneJoint; if(!name){ if(typeof flash==='function') flash('Select a custom bone joint first'); return false; }
+      if(pose.poleTargets && pose.poleTargets[name]){ delete pose.poleTargets[name]; if(typeof setRigPose==='function') setRigPose(cur.f,cur.l,pose); if(LM[cur.l]) LM[cur.l].rig=(typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose))); if(typeof save==='function') save(); if(typeof render==='function') render(); }
+      window.__bonePoleArm=null;
+      if(typeof flash==='function') flash('Cleared pole for '+name);
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  function __boneWeightShapes(){
+    const fr=frames[cur.f]; if(!fr||!fr.v) return [];
+    const list=fr.v[cur.l]; if(!Array.isArray(list)||!list.length) return [];
+    const P=window.__PATH||{};
+    const selIdxs=(Array.isArray(P.sels)&&P.sels.length)?P.sels.filter(i=>Number.isInteger(i)&&i>=0&&i<list.length):((Number.isInteger(P.sel)&&P.sel>=0&&P.sel<list.length)?[P.sel]:null);
+    return (selIdxs&&selIdxs.length?selIdxs:list.map((_,i)=>i)).map(i=>list[i]).filter(Boolean);
+  }
+  window.__autoBoneWeights = function(){
+    try{
+      if(typeof isRig!=='function' || !isRig(cur.l)) { /* allow using current rig pose even if not on rig layer */ }
+      const rigLi = (typeof isRig==='function' && isRig(cur.l)) ? cur.l : LM.findIndex(m=>m && (m.type==='rig'||m.type==='bone'));
+      if(rigLi<0){ if(typeof flash==='function') flash('No rig/bone layer found'); return false; }
+      const pose = (frames[cur.f]&&frames[cur.f].rig&&frames[cur.f].rig[rigLi]) || LM[rigLi].rig;
+      const bones = pose && pose.bones || {};
+      const names = Object.keys(bones); if(!names.length){ if(typeof flash==='function') flash('No custom bones to weight'); return false; }
+      const shapes=__boneWeightShapes(); if(!shapes.length){ if(typeof flash==='function') flash('No vector shapes on current layer'); return false; }
+      if(typeof pushH==='function') pushH();
+      for(const sh of shapes){ if(!sh||!Array.isArray(sh.p)) continue; sh.boneWeights = sh.boneWeights && typeof sh.boneWeights==='object' ? sh.boneWeights : {}; for(const name of names){ const meta=bones[name]||{}; const par=meta.parent; const a=pose.j&&pose.j[par], b=pose.j&&pose.j[name]; if(!a||!b) continue; const rad=Math.max(10,+meta.radius||60); const arr=new Array(sh.p.length).fill(0); for(let i=0;i<sh.p.length;i++){ const pt=sh.p[i]; if(!pt) continue; const x=+pt[0]||0,y=+pt[1]||0; const vx=b.x-a.x,vy=b.y-a.y,wx=x-a.x,wy=y-a.y; const c1=vx*wx+vy*wy; let d; if(c1<=0) d=Math.hypot(x-a.x,y-a.y); else { const c2=vx*vx+vy*vy; if(c2<=c1) d=Math.hypot(x-b.x,y-b.y); else { const t=c1/c2; d=Math.hypot(x-(a.x+vx*t), y-(a.y+vy*t)); } } arr[i]=Math.max(0, Math.min(1, 1-(d/rad))); } sh.boneWeights[name]=arr; } }
+      if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof flash==='function') flash('Auto bone weights applied');
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  window.__normalizeBoneWeights = function(){
+    try{
+      const shapes=__boneWeightShapes(); if(!shapes.length){ if(typeof flash==='function') flash('No vector shapes on current layer'); return false; }
+      if(typeof pushH==='function') pushH();
+      for(const sh of shapes){ const bw=sh&&sh.boneWeights; if(!bw||typeof bw!=='object') continue; const names=Object.keys(bw); const n=(sh.p||[]).length; for(let i=0;i<n;i++){ let sum=0; for(const name of names){ sum += Math.max(0,+((bw[name]||[])[i])||0); } if(sum>0){ for(const name of names){ if(Array.isArray(bw[name])) bw[name][i]=(+bw[name][i]||0)/sum; } } } }
+      if(typeof save==='function') save(); if(typeof flash==='function') flash('Bone weights normalized');
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  window.__clearBoneWeights = function(){
+    try{
+      const shapes=__boneWeightShapes(); if(!shapes.length){ if(typeof flash==='function') flash('No vector shapes on current layer'); return false; }
+      if(typeof pushH==='function') pushH();
+      for(const sh of shapes){ if(sh && sh.boneWeights) delete sh.boneWeights; }
+      if(typeof save==='function') save(); if(typeof flash==='function') flash('Bone weights cleared');
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  document.addEventListener('DOMContentLoaded', function(){
+    const b=document.getElementById('boneSetPole'); if(b && !b.dataset.bound){ b.dataset.bound='1'; b.addEventListener('click', function(){ window.__armBonePole(); }); }
+    const c=document.getElementById('boneClearPole'); if(c && !c.dataset.bound){ c.dataset.bound='1'; c.addEventListener('click', function(){ window.__clearBonePole(); }); }
+    const a=document.getElementById('boneAutoWgt'); if(a && !a.dataset.bound){ a.dataset.bound='1'; a.addEventListener('click', function(){ window.__autoBoneWeights(); }); }
+    const n=document.getElementById('boneNormWgt'); if(n && !n.dataset.bound){ n.dataset.bound='1'; n.addEventListener('click', function(){ window.__normalizeBoneWeights(); }); }
+    const cw=document.getElementById('boneClearWgt'); if(cw && !cw.dataset.bound){ cw.dataset.bound='1'; cw.addEventListener('click', function(){ window.__clearBoneWeights(); }); }
+  });
+
+  window.__addBoneLayer = function(){
+    try{
+      if(window.__procBlock&&window.__procBlock()) return false;
+      const pose = (typeof defRig==='function') ? defRig(1) : {j:{hip:{x:W/2,y:H/2+20},neck:{x:W/2,y:H/2-60}},bones:{}};
+      pose.bones = pose.bones || {};
+      const n = (LM.filter(m=>m && ((m.type==='rig'||m.type==='bone') || m.type==='bone')).length + 1);
+      const L = {n:'Bone Rig '+n, v:1,o:1,type:'bone',rig:(typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose))), glow:0, glowC:'#ffb347', boneLayer:true};
+      const at = Math.min(LM.length, (cur&&Number.isInteger(cur.l)?cur.l+1:LM.length));
+      if(window.__timelineLayerRemap) window.__timelineLayerRemap(at,1);
+      LM.splice(at,0,L);
+      frames.forEach(f=>{ f.c.splice(at,0,mk()); if(!f.rig) f.rig={}; const nr={}; for(const k in f.rig){ const ki=+k; nr[ki>=at?ki+1:ki]=f.rig[k]; } f.rig=nr; f.rig[at]=(typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose))); if(!f.v) f.v={}; });
+      cur.l = at; hist=[]; if(typeof sync==='function') sync(); if(typeof save==='function') save();
+      tool='bone'; if(typeof selectTool==='function') selectTool('bone'); const bt=document.getElementById('boneTool'); if(bt){ bt.value='add'; window.__boneTool='add'; }
+      if(typeof flash==='function') flash('Added Bone Rig layer');
+      return true;
+    }catch(e){ console.error(e); if(typeof flash==='function') flash('Could not add bone layer'); return false; }
+  };
+  document.addEventListener('DOMContentLoaded', function(){
+    const b=document.getElementById('boneAddLayer');
+    if(b && !b.dataset.bound){ b.dataset.bound='1'; b.addEventListener('click', function(){ window.__addBoneLayer(); }); }
+  });
+
+  window.__deleteSelectedBone = function(){
+    try{
+      if(typeof isRig!=='function' || !isRig(cur.l)) { if(typeof flash==='function') flash('Select a rig layer'); return false; }
+      const pose = (typeof getEditPose==='function') ? getEditPose() : (LM[cur.l]&&LM[cur.l].rig);
+      if(!pose) return false;
+      const name = window.__selBoneJoint;
+      if(!name || !isCustomBone(name, pose)) { if(typeof flash==='function') flash('Select a custom bone joint first'); return false; }
+      if(typeof pushH==='function') pushH();
+      // remove children recursively
+      const bones = pose.bones || {};
+      const toDel = new Set([name]);
+      let changed=true;
+      while(changed){ changed=false; for(const k of Object.keys(bones)){ if(!toDel.has(k) && bones[k] && toDel.has(bones[k].parent)){ toDel.add(k); changed=true; } } }
+      for(const k of toDel){ delete (pose.j||{})[k]; delete bones[k]; }
+      pose.bones = bones;
+      if(typeof setRigPose==='function') setRigPose(cur.f, cur.l, pose);
+      if(LM[cur.l]) LM[cur.l].rig = (typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose)));
+      window.__selBoneJoint = null; if(window.__refreshBoneUI) window.__refreshBoneUI();
+      if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1();
+      if(typeof flash==='function') flash('Deleted bone'+(toDel.size>1?'s':'')+': '+Array.from(toDel).join(', '));
+      return true;
+    }catch(e){ console.error(e); return false; }
+  };
+  document.addEventListener('DOMContentLoaded', function(){
+    const btn=document.getElementById('boneDel');
+    if(btn && !btn.dataset.bound){ btn.dataset.bound='1'; btn.addEventListener('click', function(){ window.__deleteSelectedBone(); }); }
+  });
+})();

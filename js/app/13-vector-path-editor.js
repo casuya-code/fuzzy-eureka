@@ -73,6 +73,9 @@ function pathDown(p){
       if(Math.hypot(f.x1-p.x,f.y1-p.y)<10){ vecPush(); PATH.drag={kind:'g1',s:PATH.sel}; return true; }
     } else if(f.type==='radial' && [f.cx,f.cy,f.r1].every(Number.isFinite)){
       const rx=f.cx+(+f.r1||0), ry=f.cy;
+      const fx = Number.isFinite(+f.fx) ? +f.fx : +f.cx;
+      const fy = Number.isFinite(+f.fy) ? +f.fy : +f.cy;
+      if(Math.hypot(fx-p.x,fy-p.y)<10){ vecPush(); PATH.drag={kind:'gf',s:PATH.sel}; return true; }
       if(Math.hypot(f.cx-p.x,f.cy-p.y)<10){ vecPush(); PATH.drag={kind:'gc',s:PATH.sel}; return true; }
       if(Math.hypot(rx-p.x,ry-p.y)<10){ vecPush(); PATH.drag={kind:'gr',s:PATH.sel}; return true; }
     }
@@ -154,14 +157,17 @@ function pathMove(r){
       if(o.fill0==null){ o.fill0={x0:s.fill.x0,y0:s.fill.y0,x1:s.fill.x1,y1:s.fill.y1}; }
       s.fill.x0=o.fill0.x0+dx; s.fill.y0=o.fill0.y0+dy; s.fill.x1=o.fill0.x1+dx; s.fill.y1=o.fill0.y1+dy;
     } else if(s.fill && s.fill.type==='radial' && [s.fill.cx,s.fill.cy].every(Number.isFinite)){
-      if(o.fill0==null){ o.fill0={cx:s.fill.cx,cy:s.fill.cy}; }
+      if(o.fill0==null){ o.fill0={cx:s.fill.cx,cy:s.fill.cy,fx:s.fill.fx,fy:s.fill.fy,r1:s.fill.r1}; }
       s.fill.cx=o.fill0.cx+dx; s.fill.cy=o.fill0.cy+dy;
+      if(Number.isFinite(+o.fill0.fx)) s.fill.fx=+o.fill0.fx+dx;
+      if(Number.isFinite(+o.fill0.fy)) s.fill.fy=+o.fill0.fy+dy;
     }
     render(); return true;
   }
   if(PATH.drag.kind==='g0' && s.fill){ s.fill.x0=r.x; s.fill.y0=r.y; render(); return true; }
   if(PATH.drag.kind==='g1' && s.fill){ s.fill.x1=r.x; s.fill.y1=r.y; render(); return true; }
-  if(PATH.drag.kind==='gc' && s.fill){ s.fill.cx=r.x; s.fill.cy=r.y; render(); return true; }
+  if(PATH.drag.kind==='gc' && s.fill){ const dx=(+s.fill.cx||0)-(+ (Number.isFinite(+s.fill.fx)?s.fill.fx:s.fill.cx) ||0); const dy=(+s.fill.cy||0)-(+ (Number.isFinite(+s.fill.fy)?s.fill.fy:s.fill.cy) ||0); s.fill.cx=r.x; s.fill.cy=r.y; if(s.fill.fx!=null||s.fill.fy!=null){ s.fill.fx=r.x-dx; s.fill.fy=r.y-dy; } render(); return true; }
+  if(PATH.drag.kind==='gf' && s.fill){ s.fill.fx=r.x; s.fill.fy=r.y; render(); return true; }
   if(PATH.drag.kind==='gr' && s.fill){ const dx=r.x-(+s.fill.cx||0), dy=r.y-(+s.fill.cy||0); s.fill.r1=Math.max(1, Math.hypot(dx,dy)); render(); return true; }
   if(PATH.drag.kind==='scale'){
     const o=PATH.drag; const bb=o.bbox; const bw=Math.max(1, bb.maxX-bb.minX); const bh=Math.max(1, bb.maxY-bb.minY);
@@ -179,6 +185,8 @@ function pathMove(r){
       s.fill.x1=o.ax + (o.fill.x1-o.ax)*ssx; s.fill.y1=o.ay + (o.fill.y1-o.ay)*ssy;
     } else if(o.fill && s.fill && s.fill.type==='radial' && [o.fill.cx,o.fill.cy,o.fill.r1].every(Number.isFinite)){
       s.fill.cx=o.ax + (o.fill.cx-o.ax)*ssx; s.fill.cy=o.ay + (o.fill.cy-o.ay)*ssy;
+      if(Number.isFinite(+o.fill.fx)) s.fill.fx=o.ax + (o.fill.fx-o.ax)*ssx;
+      if(Number.isFinite(+o.fill.fy)) s.fill.fy=o.ay + (o.fill.fy-o.ay)*ssy;
       s.fill.r1=Math.max(1, (+o.fill.r1||1) * ((Math.abs(ssx)+Math.abs(ssy))/2));
     }
     render(); return true;
@@ -191,6 +199,7 @@ function pathMove(r){
       const p0=rot(o.fill.x0,o.fill.y0), p1=rot(o.fill.x1,o.fill.y1); s.fill.x0=p0[0]; s.fill.y0=p0[1]; s.fill.x1=p1[0]; s.fill.y1=p1[1];
     } else if(o.fill && s.fill && s.fill.type==='radial' && [o.fill.cx,o.fill.cy].every(Number.isFinite)){
       const pc=rot(o.fill.cx,o.fill.cy); s.fill.cx=pc[0]; s.fill.cy=pc[1];
+      if(Number.isFinite(+o.fill.fx) && Number.isFinite(+o.fill.fy)){ const pf=rot(o.fill.fx,o.fill.fy); s.fill.fx=pf[0]; s.fill.fy=pf[1]; }
     }
     render(); return true;
   }
@@ -215,6 +224,21 @@ function pathOverlay(c,fi){
   if(tool!=='vec'||playing)return;const list=vlist(fi,cur.l);const s=list[PATH.sel];if(!s)return;
   c.save();c.lineWidth=1.5;c.strokeStyle='#7df9ff';c.fillStyle='#fff';
   const pts=s.p||[];
+  const selIdxs=(Array.isArray(PATH.sels)&&PATH.sels.length)?PATH.sels.filter(i=>Number.isInteger(i)&&i>=0&&i<list.length):((PATH.sel>=0&&PATH.sel<list.length)?[PATH.sel]:[]);
+  const multi=selIdxs.length>1;
+  if(multi){
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const si2 of selIdxs){ const ss=list[si2]; for(const n of ((ss&&ss.p)||[])){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; } }
+    if(isFinite(minX)){
+      const bx=minX-8, by=minY-8, bw=(maxX-minX)+16, bh=(maxY-minY)+16;
+      c.save(); c.setLineDash([6,4]); c.strokeStyle='rgba(255,209,102,.9)'; c.lineWidth=2; c.strokeRect(bx,by,bw,bh); c.setLineDash([]);
+      c.fillStyle='rgba(255,209,102,.15)'; c.fillRect(bx,by,bw,bh);
+      c.fillStyle='#ffd166'; c.strokeStyle='#3a2a00'; c.lineWidth=1;
+      [[bx,by],[bx+bw,by],[bx,by+bh],[bx+bw,by+bh],[bx+bw/2,by],[bx+bw/2,by+bh],[bx,by+bh/2],[bx+bw,by+bh/2]].forEach(([hx,hy])=>{ c.beginPath(); c.rect(hx-4,hy-4,8,8); c.fill(); c.stroke(); });
+      c.fillStyle='#fff'; c.font='11px sans-serif'; c.fillText(selIdxs.length+' shapes selected', bx, by-6);
+      c.restore();
+    }
+  }
   if(pts.length){
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const n of pts){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; }
@@ -238,12 +262,16 @@ function pathOverlay(c,fi){
     c.restore();
   } else if(f && f.type==='radial' && [f.cx,f.cy,f.r1].every(Number.isFinite)){
     const rx=f.cx+(+f.r1||0), ry=f.cy;
+    const fx = Number.isFinite(+f.fx) ? +f.fx : +f.cx;
+    const fy = Number.isFinite(+f.fy) ? +f.fy : +f.cy;
     c.save(); c.strokeStyle='#8fffad'; c.fillStyle='#8fffad';
     c.beginPath(); c.arc(f.cx,f.cy,Math.max(1,+f.r1||1),0,Math.PI*2); c.stroke();
     c.beginPath(); c.moveTo(f.cx,f.cy); c.lineTo(rx,ry); c.stroke();
+    c.beginPath(); c.moveTo(f.cx,f.cy); c.lineTo(fx,fy); c.stroke();
     c.beginPath(); c.arc(f.cx,f.cy,6,0,7); c.fill();
     c.beginPath(); c.arc(rx,ry,5,0,7); c.fill();
-    c.fillStyle='#16301d'; c.fillText('C',f.cx+8,f.cy-8); c.fillText('R',rx+8,ry-8);
+    c.fillStyle='#ffd166'; c.beginPath(); c.arc(fx,fy,5,0,7); c.fill();
+    c.fillStyle='#16301d'; c.fillText('C',f.cx+8,f.cy-8); c.fillText('R',rx+8,ry-8); c.fillText('F',fx+8,fy-8);
     c.restore();
   }
   pts.forEach((n,i)=>{

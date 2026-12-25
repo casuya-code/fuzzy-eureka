@@ -11,10 +11,10 @@ function layerCanvas(li,fi){const m=LM[li];if(!m||!m.v)return null;if(m.s&&m.sc)
 function targetPos(target,socket,fi){
   const f=(typeof fi==='number'&&isFinite(fi))?fi:0;
   const idx=Math.max(0,Math.min(frames.length-1,Math.floor(f)));
-  const li=target==null||target===''?(isRig(cur.l)?cur.l:LM.findIndex(m=>m.type==='rig'&&m.v)):+target;
+  const li=target==null||target===''?(isRig(cur.l)?cur.l:LM.findIndex(m=>(m.type==='rig'||m.type==='bone')&&m.v)):+target;
   if(!(li>=0)||!LM[li])return null;
   const m=LM[li],off=window.__upgradeParentOffset?window.__upgradeParentOffset(li,frames[idx]||frames[0],m):[0,0];
-  if(m.type==='rig'){
+  if((m.type==='rig'||m.type==='bone')){
     const pose=rigPoseFor(f,li)||m.rig,j=pose&&pose.j&&pose.j[socket||'hip'];
     if(j)return {x:j.x+off[0],y:j.y+off[1]};
   }
@@ -46,9 +46,21 @@ function nestedAdd(){
   if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return; const arr=[],src=[];
   for(let i=LO();i<=HI();i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});arr.push(c);src.push(clone(frames[i]))}
   if(!arr.length)return flash('No frames in range');
-  const s=(typeof symNorm==='function'?symNorm: (x=>x))({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Nested '+(UP.syms.length+1),nested:true,frames:arr,srcFrames:src,srcLM:cloneLMState(LM),keys:[{f:0,x:W/2,y:H/2,z:1,a:0,op:1}],dur:arr.length,at:0,rate:1,off:0,paused:true,loop:true,op:1});
+  // Retired legacy nested-overlay capture: new captures are normal symbol definitions/timelines.
+  // Existing legacy nested symbols (s.nested + keys/dur overlay) still load/edit/render via drawNested/nested*.
+  const s=(typeof symNorm==='function'?symNorm: (x=>x))({
+    id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),
+    n:'Symbol '+(UP.syms.length+1),
+    type:'graphic',
+    frames:arr,
+    srcFrames:src,
+    srcLM:cloneLMState(LM),
+    layerTimeline:(SC&&SC[si]&&SC[si].layerTimeline)?JSON.parse(JSON.stringify(SC[si].layerTimeline)):{},
+    x:W/2,y:H/2,z:1,a:0,op:1,
+    off:0,rate:1,paused:false,loop:true
+  });
   UP.syms.forEach(q=>q.sel=false);s.sel=true;UP.syms.push(s);
-  syncUI();sync();flash('Nested cycle captured with editable timeline');
+  syncUI();sync();render();save();flash('Symbol captured (symbol-definition timeline). Use Edit symbol / Place instance for reuse.');
 }
 function nestedValue(s,f){
   const keys=(s.keys||[]).slice().sort((a,b)=>a.f-b.f),one=keys[0]||{f:0,x:W/2,y:H/2,z:1,a:0,op:1};
@@ -101,7 +113,7 @@ function nestedSync(){
 /* Light source, velocity blur and live rigid shatter. */
 function layerCenter(m,fi,fr){
   const f=(typeof fi==='number'&&isFinite(fi))?fi:deepFi(fr);
-  if(m.type==='rig'){const p=rigPoseFor(f,LM.indexOf(m))||m.rig,j=p&&p.j&&(p.j.hip||p.j.head);if(j)return j}
+  if((m.type==='rig'||m.type==='bone')){const p=rigPoseFor(f,LM.indexOf(m))||m.rig,j=p&&p.j&&(p.j.hip||p.j.head);if(j)return j}
   const q=layerCanvas(LM.indexOf(m),Math.floor(f)),t=q&&q._t||[1,0,0,1,0,0];return {x:t[0]*W/2+t[2]*H/2+t[4],y:t[1]*W/2+t[3]*H/2+t[5]};
 }
 function lightOffset(m,fr,fi){
@@ -112,7 +124,7 @@ function lightOffset(m,fr,fi){
 }
 function motionVector(m,fi,fr){
   const f=(typeof fi==='number'&&isFinite(fi))?fi:deepFi(fr);
-  if(m.type==='rig'){
+  if((m.type==='rig'||m.type==='bone')){
     const li=LM.indexOf(m),a=rigPoseFor(Math.max(0,f-1),li)||m.rig,b=rigPoseFor(f,li)||m.rig;
     const aj=a&&a.j&&a.j.hip,bj=b&&b.j&&b.j.hip;if(!aj||!bj)return {dx:0,dy:0};
     return {dx:bj.x-aj.x,dy:bj.y-aj.y};
@@ -239,9 +251,10 @@ function openNested(){
     s.srcLM=cloneLMState(LM);
     s.srcFrames=(s.frames&&s.frames.length)?s.frames.map((img0,i)=>{const fr=newFrame(); if(img0)fr.c[0].getContext('2d').drawImage(img0,0,0); fr.h=1; return fr}):[newFrame()];
   }
-  NEST_BACK={LM:cloneLMState(LM),frames:frames.map(clone),cur:{...cur},bg,cam:JSON.parse(JSON.stringify(CAM||[])),caps:JSON.parse(JSON.stringify(CAPS||[])),flashes:JSON.parse(JSON.stringify(FLASHES||[])),tk:JSON.parse(JSON.stringify(TK||{})),ref:REF?cloneC(REF):null,ms:(MS||[]).map(c=>c?cloneC(c):null),name:s.n,idx:UP.syms.indexOf(s)};
+  NEST_BACK={LM:cloneLMState(LM),frames:frames.map(clone),cur:{...cur},bg,cam:JSON.parse(JSON.stringify(CAM||[])),caps:JSON.parse(JSON.stringify(CAPS||[])),flashes:JSON.parse(JSON.stringify(FLASHES||[])),tk:JSON.parse(JSON.stringify(TK||{})),layerTimeline:JSON.parse(JSON.stringify((SC&&SC[si]&&SC[si].layerTimeline)||{})),ref:REF?cloneC(REF):null,ms:(MS||[]).map(c=>c?cloneC(c):null),name:s.n,idx:UP.syms.indexOf(s)};
   LM=cloneLMState(s.srcLM||LM);
   frames=(s.srcFrames&&s.srcFrames.length)?s.srcFrames.map(clone):[newFrame()];
+  if(SC&&SC[si]) SC[si].layerTimeline = JSON.parse(JSON.stringify(s.layerTimeline||{}));
   cur={f:0,l:Math.min(cur.l,Math.max(0,LM.length-1))};CAM=[];CAPS=[];FLASHES=[];TK={};REF=null;MS=[null,null,null,null];hist=[];redo=[];
   $('bgc').value=bg;DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
   nestStatus('Editing symbol: '+(s.n||'Symbol')+' (scene paused). Save symbol to apply, or Exit symbol edit to cancel.');
@@ -252,12 +265,14 @@ async function saveNested(){
   const s=symbolEditSelected()||(DEEP.nestEdit&&UP.syms[DEEP.nestEdit.idx]); if(!s||!NEST_BACK)return flash('No symbol edit open');
   if(busy)return; if(playing)stop();
   s.srcFrames=frames.map(clone);s.srcLM=cloneLMState(LM);s.frames=[];
+  s.layerTimeline = JSON.parse(JSON.stringify((SC&&SC[si]&&SC[si].layerTimeline)||{}));
   for(let i=0;i<frames.length;i++){const c=mk();compose(frames[i],c.getContext('2d'),{tFloat:i});s.frames.push(c)}
   s.dur=s.frames.length;
   if(typeof symNorm==='function') symNorm(s);
   UP.syms.forEach(q=>q.sel=(q===s));
   const b=NEST_BACK;NEST_BACK=null;DEEP.nestEdit=null;
   LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
+  if(SC&&SC[si]&&b.layerTimeline) SC[si].layerTimeline=b.layerTimeline;
   $('bgc').value=bg;hist=[];redo=[];
   nestStatus('Symbol edit: not editing.');
   commit();if(typeof syncUI==='function')syncUI();sync();render();flash('Symbol saved: '+(s.n||'Symbol')+' (instances updated)');
@@ -268,6 +283,7 @@ function exitNested(){
   if(busy)return; if(playing)stop();
   const b=NEST_BACK; NEST_BACK=null; DEEP.nestEdit=null;
   LM=b.LM;frames=b.frames;cur={f:Math.min(b.cur.f,frames.length-1),l:Math.min(b.cur.l,LM.length-1)};bg=b.bg;CAM=b.cam;CAPS=b.caps;FLASHES=b.flashes||[];TK=b.tk||{};REF=b.ref;MS=b.ms||[null,null,null,null];
+  if(SC&&SC[si]&&b.layerTimeline) SC[si].layerTimeline=b.layerTimeline;
   $('bgc').value=bg;hist=[];redo=[];
   nestStatus('Symbol edit: not editing.');
   if(typeof syncUI==='function')syncUI();sync();render();flash('Symbol edit cancelled');

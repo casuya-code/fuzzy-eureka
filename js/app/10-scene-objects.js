@@ -9,7 +9,10 @@ function symNorm(s){
   if(!s.n && s.name) s.n=s.name;
   if(!s.type) s.type = s.nested ? 'movieclip' : 'graphic';
   if(s.nested && s.type==='graphic') s.type='movieclip';
+  if(!['graphic','movieclip','button'].includes(String(s.type))) s.type='graphic';
   if(s.ver==null) s.ver=1;
+  if(!Array.isArray(s.buttonStates)) s.buttonStates = ['up','over','down','hit'];
+  if(typeof s.folder !== 'string') s.folder = s.folder==null ? '' : String(s.folder);
   return s;
 }
 async function symsLoad(list){
@@ -26,19 +29,31 @@ function symAdd(){
   if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return;const arr=[], srcFrames=[];
   for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c); srcFrames.push(clone(frames[i]));}
   if(!arr.length)return flash('No frames in range');
-  const sym=symNorm({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Symbol '+(UP.syms.length+1),type:'graphic',frames:arr,srcFrames,srcLM:(typeof cloneLMState==='function'?cloneLMState(LM):undefined),x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
+  const sym=symNorm({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:'Symbol '+(UP.syms.length+1),type:'graphic',frames:arr,srcFrames,srcLM:(typeof cloneLMState==='function'?cloneLMState(LM):undefined),layerTimeline:(SC&&SC[si]&&SC[si].layerTimeline)?JSON.parse(JSON.stringify(SC[si].layerTimeline)):{},x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
   UP.syms.push(sym);
   syncUI();save();flash('Library symbol captured: '+arr.length+' frames');
 }
 function symDraw(c,fi){
   UP.syms.forEach(s=>{
-    if(s.nested||!s.frames||!s.frames.length)return;
+    const hasSrc = Array.isArray(s.srcFrames) && s.srcFrames.length && Array.isArray(s.srcLM) && s.srcLM.length;
+    const hasRaster = Array.isArray(s.frames) && s.frames.length;
+    if(s.nested||(!hasSrc && !hasRaster))return;
     // if explicitly marked non-overlay, or any symbol-instance layer references this symbol, skip overlay draw
     if(s.overlay===false) return;
     if(s.id && typeof LM!=='undefined' && LM.some(m=>m && m.type==='symbol' && m.symId===s.id)) return;
-    const len=s.frames.length,k=((s.paused?(s.at||0):Math.floor(fi*(s.rate||1)+(s.off||0)))%len+len)%len;
+    const len=(s.frames&&s.frames.length)||(s.srcFrames&&s.srcFrames.length)||0;
+    if(!len) return;
+    let k;
+    if(String(s.type||'graphic')==='button'){
+      k = 0; // preview shows Up/idle state
+    } else {
+      k=((s.paused?(s.at||0):Math.floor(fi*(s.rate||1)+(s.off||0)))%len+len)%len;
+    }
+    let frame = hasSrc ? symRenderSourceFrame(s, k, k) : null;
+    if(!frame && hasRaster) frame = s.frames[((k%s.frames.length)+s.frames.length)%s.frames.length] || s.frames[0];
+    if(!frame) return;
     c.save();c.globalAlpha=s.op==null?1:s.op;c.translate(Number.isFinite(+s.x)?+s.x:W/2,Number.isFinite(+s.y)?+s.y:H/2);c.rotate(((+s.a||0)*Math.PI)/180);c.scale(+s.z||1,+s.z||1);
-    c.drawImage(s.frames[k],-W/2,-H/2,W,H);c.restore();
+    c.drawImage(frame,-W/2,-H/2,W,H);c.restore();
   });
 }
 function symCurrent(){const i=UP.syms.findIndex(s=>s.sel&&!s.nested); if(i>=0)return UP.syms[i]; const j=UP.syms.findIndex(s=>!s.nested); return j>=0?UP.syms[j]:UP.syms[0]}
@@ -53,6 +68,7 @@ function symApply(){
     m.symRate=Math.max(.05,symFieldNum('symRate',1)); m.symOff=symFieldNum('symOff',0); m.symOp=Math.max(0,Math.min(1,symFieldNum('symOpacity',100)/100));
     const sl=$('symLoop'); if(sl) m.symLoop=sl.value||'loop';
     const sb=$('symBlend'); if(sb) m.blend=sb.value||m.blend||'source-over';
+    const bs=$('symBtnState'); if(bs) m.symBtnState=String(bs.value||m.symBtnState||'up').toLowerCase();
     save(); render(); flash('Symbol instance updated'); return;
   }
   const s=symCurrent();if(!s)return flash('Add a cycle first');
@@ -67,7 +83,7 @@ $('symUpdate') && ($('symUpdate').onclick=()=>{
   const arr=[], srcFrames=[];
   for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d');compose(frames[i],x,{tFloat:i});arr.push(c); srcFrames.push(clone(frames[i]));}
   if(!arr.length) return flash('No frames in range');
-  s.frames=arr; s.srcFrames=srcFrames; s.srcLM=(typeof cloneLMState==='function'?cloneLMState(LM):s.srcLM); s.type=s.type||'graphic'; s.dur=arr.length;
+  s.frames=arr; s.srcFrames=srcFrames; s.srcLM=(typeof cloneLMState==='function'?cloneLMState(LM):s.srcLM); s.layerTimeline=(SC&&SC[si]&&SC[si].layerTimeline)?JSON.parse(JSON.stringify(SC[si].layerTimeline)):(s.layerTimeline||{}); s.type=s.type||'graphic'; s.dur=arr.length;
   UP.syms.forEach(q=>q.sel=(q===s));
   syncUI(); render(); save(); flash('Symbol frames updated: '+arr.length+' frames');
 });
@@ -79,6 +95,25 @@ $('symSel') && ($('symSel').onchange=()=>{
   syncUI(); save();
 });
 $('symApply').onclick=symApply;
+$('symType') && ($('symType').onchange=()=>{
+  if(window.__procBlock&&window.__procBlock()){syncUI();return;}
+  const s=symCurrent(); if(!s) return;
+  const v=String(($('symType').value||'graphic')).toLowerCase();
+  s.type=(v==='movieclip'||v==='button'||v==='graphic')?v:'graphic';
+  if(s.type==='movieclip') s.nested=!!s.nested; // preserve nested flag but type is authoritative
+  if(typeof symNorm==='function') symNorm(s);
+  UP.syms.forEach(q=>q.sel=(q===s));
+  syncUI(); render(); save();
+  flash('Symbol type: '+(s.type==='movieclip'?'Movie Clip':(s.type==='button'?'Button':'Graphic')));
+});
+$('symBtnState') && ($('symBtnState').onchange=()=>{
+  if(window.__procBlock&&window.__procBlock()){syncUI();return;}
+  const m=LM[cur.l];
+  if(!(m&&m.type==='symbol')){ syncUI(); return; }
+  m.symBtnState=String(($('symBtnState').value||'up')).toLowerCase();
+  syncUI(); render(); save();
+  flash('Button state: '+m.symBtnState);
+});
 $('symPlay').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent();if(!s)return;s.paused=!s.paused;s.at=Math.floor(cur.f*(s.rate||1)+(s.off||0))%s.frames.length;syncUI();render();flash(s.paused?'Cycle paused':'Cycle playing')};
 $('symDup').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent();if(!s)return;const copy={...s,id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:(s.n||'Symbol')+' copy',sel:false,frames:(s.frames||[]).map(c=>{const n=mk(); n.getContext('2d').drawImage(c,0,0); return n;})};UP.syms.push(copy);UP.syms.forEach(q=>q.sel=false);UP.syms[UP.syms.length-1].sel=true;syncUI();save();flash('Symbol duplicated')};
 $('symDel').onclick=()=>{
@@ -100,7 +135,7 @@ $('symDel').onclick=()=>{
 function socketPos(li,fi,socket,depth=0){
   if(li==null||!LM[li]||depth>4)return [0,0];
   const m=LM[li],base=socketPos(m.parent,fi,m.socket,depth+1);
-  if(m.type==='rig'){
+  if((m.type==='rig'||m.type==='bone')){
     const pose=rigPoseFor(fi,li)||m.rig,j=pose&&pose.j&&pose.j[socket||'hip'];
     if(j)return [base[0]+j.x,base[1]+j.y];
   }
@@ -168,24 +203,32 @@ function syncUI(){
     set('symX',Math.round(curSymLayer.symX==null?W/2:curSymLayer.symX));set('symY',Math.round(curSymLayer.symY==null?H/2:curSymLayer.symY));set('symZ',Math.round((curSymLayer.symZ==null?1:curSymLayer.symZ)*100));set('symAng',Math.round(curSymLayer.symA||0));set('symRate',curSymLayer.symRate==null?1:curSymLayer.symRate);set('symOff',curSymLayer.symOff==null?0:curSymLayer.symOff);set('symOpacity',Math.round((curSymLayer.symOp==null?1:curSymLayer.symOp)*100));
     set('symLoop', curSymLayer.symLoop||'loop');
     set('symBlend', curSymLayer.blend||'source-over');
+    set('symBtnState', curSymLayer.symBtnState||'up');
   } else if(s){
     set('symX',Math.round(s.x==null?W/2:s.x));set('symY',Math.round(s.y==null?H/2:s.y));set('symZ',Math.round((s.z==null?1:s.z)*100));set('symAng',Math.round(s.a||0));set('symRate',s.rate==null?1:s.rate);set('symOff',s.off==null?0:s.off);set('symOpacity',Math.round((s.op==null?1:s.op)*100));
     set('symLoop', s.loop===false?'once':(s.loopMode||'loop'));
     set('symBlend','source-over');
+    set('symBtnState', 'up');
   }
   if(s){ const sn=$('symName'); if(sn && document.activeElement!==sn) sn.value=s.n||''; }
+  const sfEl=$('symFolder'); if(sfEl){ const fv=(s&&typeof s.folder==='string')?s.folder:''; if(sfEl && document.activeElement!==sfEl) sfEl.value=fv; sfEl.disabled=!s; }
+  const stEl=$('symType'); if(stEl){ const tv=(s&&s.type)||'graphic'; if(stEl.value!==tv) stEl.value=tv; stEl.disabled=!s; }
+  const sbEl=$('symBtnState'); if(sbEl){ const bv=curSymLayer ? (curSymLayer.symBtnState||'up') : 'up'; if(sbEl.value!==bv) sbEl.value=bv; sbEl.disabled=!(curSymLayer && s && s.type==='button'); }
   const siEl=$('symInfo'); if(siEl){
     if(!UP.syms.length){ siEl.textContent='Library: no symbols yet'; }
     else {
-      const instCount = s && s.id ? LM.filter(m=>m && m.type==='symbol' && m.symId===s.id).length : 0;
+      const usage = s ? symUsage(s) : {total:0,scenes:[]};
       const editing = !!(window.__nestEditing && window.__nestEditing && window.__nestEditing());
       const editName = (window.__deepState && window.__deepState().nestEdit && window.__deepState().nestEdit.name) ? window.__deepState().nestEdit.name : null;
+      const typeLabel = s ? (s.type==='movieclip' ? 'Movie Clip' : (s.type==='button' ? 'Button' : 'Graphic')) : '';
+      const folderLabel = (s && s.folder && s.folder.trim()) ? s.folder.trim() : '(root)';
       siEl.textContent = 'Library: '+UP.syms.length+' symbol'+(UP.syms.length===1?'':'s')
-        + (s?(' • selected: '+(s.n||'unnamed')+' ['+(s.frames?s.frames.length:0)+'f] '+instCount+' instance'+(instCount===1?'':'s')):'')
-        + (curSymLayer?' • current layer is an instance':'')
+        + (s?(' • selected: '+(s.n||'unnamed')+' ['+typeLabel+', '+(s.frames&&s.frames.length?s.frames.length:(s.srcFrames&&s.srcFrames.length?s.srcFrames.length:0))+'f] folder: '+folderLabel+' • '+symUsageLabel(s)):'')
+        + (curSymLayer?' • current layer is an instance'+((s&&s.type==='button')?(' • state: '+(curSymLayer.symBtnState||'up')):''):'')
         + (editing?(' • EDITING SOURCE: '+(editName||s&&s.n||'symbol')):'');
     }
   }
+  symRenderList();
 }
 $('parBind').onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return;
@@ -193,9 +236,19 @@ $('parBind').onclick=()=>{
   const sock=$('sockSel').value||'hip';const m=LM[cur.l];m.parent=p;m.socket=sock;m.anchor=socketPos(p,cur.f,sock);syncUI();sync();flash('Parent socket bound: '+LM[p].n+' '+sock);
 };
 $('parClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.parent;delete m.socket;delete m.anchor;sync();flash('Parent cleared')};
-window.__layerMasks = (m)=>{ if(!m) return []; if(Array.isArray(m.masks)) return m.masks.filter(x=>x!=null); return (m.mask!=null)?[m.mask]:[]; };
-window.__setLayerMasks = (m, arr)=>{ const a=[...new Set((arr||[]).map(x=>+x).filter(x=>Number.isFinite(x)&&x>=0))]; if(a.length){ m.masks=a; m.mask=a[0]; } else { delete m.masks; delete m.mask; } };
-window.__addLayerMask = (m, idx)=>{ if(!m) return; const a=window.__layerMasks(m); const n=+idx; if(!Number.isFinite(n)||n<0) return; if(!a.includes(n)) a.push(n); window.__setLayerMasks(m,a); };
+window.__layerMasks = (m)=>{ if(!m) return []; const src = Array.isArray(m.masks) ? m.masks : ((m.mask!=null)?[m.mask]:[]); return src.map(x=>+x).filter(x=>Number.isFinite(x)&&x>=0); };
+window.__setLayerMasks = (m, arr)=>{ if(!m) return; const selfIdx = (typeof LM!=='undefined') ? LM.indexOf(m) : -1; const a=[...new Set((arr||[]).map(x=>+x).filter(x=>Number.isFinite(x)&&x>=0 && x!==selfIdx && (typeof LM==='undefined' || !!LM[x])))]; if(a.length){ m.masks=a; m.mask=a[0]; } else { delete m.masks; delete m.mask; } };
+window.__addLayerMask = (m, idx)=>{ if(!m) return; const a=window.__layerMasks(m); const n=+idx; if(!Number.isFinite(n)||n<0) return; if(typeof LM!=='undefined' && LM.indexOf(m)===n) return; if(!a.includes(n)) a.push(n); window.__setLayerMasks(m,a); };
+window.__maskMode = (m)=>{ const v = String((m&&m.maskMode)||'alpha').toLowerCase(); return (v==='luma'||v==='alpha-inv'||v==='luma-inv')?v:'alpha'; };
+window.__setMaskMode = (m, mode)=>{ if(!m) return; const v=String(mode||'alpha').toLowerCase(); if(v==='alpha') delete m.maskMode; else m.maskMode=v; };
+window.__normalizeMaskLayer = (m, idx)=>{
+  if(!m) return;
+  const a=window.__layerMasks(m).filter(mi=> mi!==idx && (typeof LM==='undefined' || (LM[mi] && LM[mi]!==m)));
+  if(a.length){ m.masks=a; m.mask=a[0]; } else { delete m.masks; delete m.mask; }
+  if(m.maskMode!=null) window.__setMaskMode(m, m.maskMode);
+  if(m.maskRole){ if(!m.type || m.type==='raster') m.type='mask'; }
+  if(m.type==='mask' && m.maskRole!==true) m.maskRole=true;
+};
 window.__drawMaskForOverlay = (target, li, fr)=>{ try { return drawMask(target, li, fr, 0); } catch(_){ return false; } };
 window.__renderMaskStackUI = ()=>{
   const host = document.getElementById('maskStack'); if(!host) return;
@@ -215,6 +268,7 @@ window.__renderMaskStackUI = ()=>{
 };
 $('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer'); window.__addLayerMask(m,+v); const src=LM[+v]; if(src && src!==m) src.maskRole=true; sync();buildLY();render();save();flash('Mask added')};
 $('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;window.__setLayerMasks(m,[]);sync();buildLY();render();save();flash('Live mask cleared')};
+const _maskModeEl=$('maskMode'); if(_maskModeEl){ _maskModeEl.onchange=()=>{ if(window.__procBlock&&window.__procBlock()){ if(LM[cur.l]) _maskModeEl.value=(window.__maskMode?window.__maskMode(LM[cur.l]):'alpha'); return; } const m=LM[cur.l]; if(!m) return; if(window.__setMaskMode) window.__setMaskMode(m, _maskModeEl.value); sync();buildLY();render();save(); flash('Mask mode: '+_maskModeEl.value); }; }
 const _showMaskOverlay=$('showMaskOverlay'); if(_showMaskOverlay){ _showMaskOverlay.onchange=()=>{ try{ if(typeof render==='function') render(); }catch(_){} }; }
 $('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
 $('grpClear') && ($('grpClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
@@ -226,29 +280,62 @@ function drawBase(target,m,i,fr,ox,oy){
     if(window.__upgradeDrawSymbolLayer) window.__upgradeDrawSymbolLayer(target,m,i,fr,ox,oy,(typeof window._renderFrame==='number'?window._renderFrame:undefined), null);
     return;
   }
-  if(m.type==='rig'){
+  if((m.type==='rig'||m.type==='bone')){
     const pose=(fr.rig&&fr.rig[i])||m.rig;if(pose){target.save();if(ox||oy)target.translate(ox,oy);drawRig(target,pose,{_li:i});drawRigProp(target,pose);target.restore()}
   }else{
     const q=m.s&&m.sc?m.sc:fr.c[i];if(q){target.save();if(q._t)target.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else target.drawImage(q,ox,oy);target.restore()}
   }
   if(window.__upgradeVecBase)window.__upgradeVecBase(target,m,fr,i,ox,oy);
 }
-function drawMask(target,li,fr,depth){
-  depth = (+depth||0); if(depth>4) return false;
+function __maskModeForTarget(targetM, maskM){
+  return (typeof window.__maskMode==='function') ? window.__maskMode(targetM||maskM) : 'alpha';
+}
+function __applyMaskModeToCanvas(maskCtx, mode){
+  const v=String(mode||'alpha').toLowerCase();
+  const inv = v.endsWith('-inv');
+  const luma = v.startsWith('luma');
+  if(!inv && !luma) return;
+  try{
+    const w=maskCtx.canvas.width,h=maskCtx.canvas.height;
+    const img=maskCtx.getImageData(0,0,w,h); const d=img.data;
+    for(let i=0;i<d.length;i+=4){
+      let a=d[i+3];
+      if(luma){ a = Math.round((d[i]*0.2126 + d[i+1]*0.7152 + d[i+2]*0.0722) * (a/255)); }
+      if(inv) a = 255-a;
+      d[i]=255; d[i+1]=255; d[i+2]=255; d[i+3]=Math.max(0,Math.min(255,a));
+    }
+    maskCtx.putImageData(img,0,0);
+  }catch(_){ }
+}
+function drawMask(target,li,fr,depth,seen){
+  depth = (+depth||0); if(depth>8) return false;
+  seen = seen || new Set();
+  if(seen.has(li)) return false;
+  seen.add(li);
   const m=LM[li];if(!m||!m.v)return false;
   const [ox,oy]=window.__upgradeSceneParentOffset?window.__upgradeSceneParentOffset(li,fr,m):[0,0];
   const masks = (typeof window.__layerMasks==='function') ? window.__layerMasks(m) : ((m.mask!=null)?[m.mask]:[]);
-  const nested = masks.filter(mi=>mi!=null && LM[mi] && mi!==li);
+  const nested = masks.filter(mi=>mi!=null && LM[mi] && mi!==li && !seen.has(mi));
+
   const needsTmp = nested.length>0 || (m.o!=null && m.o<1) || (+m.blur||0)>0 || (m.sat!=null && m.sat!==100) || (+m.hue||0)!==0 || (m.bri!=null && m.bri!==100) || (m.con!=null && m.con!==100) || !!m.inv;
   const dst = needsTmp ? mk().getContext('2d') : target;
   let drew=false;
-  if(m.type==='rig'){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){dst.save();if(ox||oy)dst.translate(ox,oy);drawRig(dst,pose,{_li:li});drawRigProp(dst,pose);dst.restore();drew=true}}
+  if((m.type==='rig'||m.type==='bone')){const pose=(fr.rig&&fr.rig[li])||m.rig;if(pose){dst.save();if(ox||oy)dst.translate(ox,oy);drawRig(dst,pose,{_li:li});drawRigProp(dst,pose);dst.restore();drew=true}}
   else {
     const q=m.s&&m.sc?m.sc:fr.c[li];if(q){dst.save();if(q._t)dst.transform(q._t[0],q._t[1],q._t[2],q._t[3],q._t[4]+ox,q._t[5]+oy);else{if(ox||oy)dst.translate(ox,oy);dst.drawImage(q,0,0)}dst.restore();drew=true;}
+    if(window.__upgradeVecBase){ try{ window.__upgradeVecBase(dst,m,fr,li,ox,oy); drew=true; }catch(_){} }
+    if(m.type==='symbol' && window.__upgradeDrawSymbolLayer){ try{ window.__upgradeDrawSymbolLayer(dst,m,li,fr,ox,oy,(typeof window._renderFrame==='number'?window._renderFrame:undefined), null); drew=true; }catch(_){} }
   }
+  if(!drew && window.__upgradeVecBase){ try{ window.__upgradeVecBase(dst,m,fr,li,ox,oy); drew=true; }catch(_){} }
   if(!drew) return false;
   if(nested.length){
-    for(const mi of nested){ dst.save(); dst.globalCompositeOperation='destination-in'; drawMask(dst,mi,fr,depth+1); dst.restore(); }
+    const mode = __maskModeForTarget(m,m);
+    for(const mi of nested){
+      const srcCanvas = mk(); const sx=srcCanvas.getContext('2d');
+      drawMask(sx,mi,fr,depth+1,new Set(seen));
+      __applyMaskModeToCanvas(sx, mode);
+      dst.save(); dst.globalCompositeOperation='destination-in'; dst.drawImage(srcCanvas,0,0); dst.restore();
+    }
   }
   if(needsTmp){
     target.save();
@@ -269,7 +356,8 @@ function sceneDrawLayer(target,c,m,i,fr,ox,oy){
   if(!masks.length&&!vb&&!sh)return false;
   const tmp=mk(),x=tmp.getContext('2d');drawBase(x,m,i,fr,ox,oy);
   if(masks.length){
-    for(const mi of masks){ if(mi==null||!LM[mi]) continue; x.save(); x.globalCompositeOperation='destination-in'; drawMask(x,mi,fr); x.restore(); }
+    const mode = __maskModeForTarget(m,m);
+    for(const mi of masks){ if(mi==null||!LM[mi] || mi===i) continue; const srcCanvas=mk(); const sx=srcCanvas.getContext('2d'); drawMask(sx,mi,fr,0,new Set([i])); __applyMaskModeToCanvas(sx,mode); x.save(); x.globalCompositeOperation='destination-in'; x.drawImage(srcCanvas,0,0); x.restore(); }
   }
   c.save();
   const lo=window.__upgradeLightOffset?window.__upgradeLightOffset(m,fr,fi):null,shx=lo?lo[0]:(+m.sx||6),shy=lo?lo[1]:(+m.sy||6);
@@ -297,13 +385,43 @@ $('shatter').onclick=shatterUI;
 window.__upgradeSceneData=()=>{const syms=symsData(); return {syms, symbols:syms}};
 window.__upgradeSceneLoad=async d=>symsLoad(d && (d.symbols||d.syms));
 window.__upgradeSceneReset=()=>{UP.syms=[];syncUI()};
-$('symRename') && ($('symRename').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent(); if(!s) return flash('No symbol selected'); const n=$('symName'); const v=(n&&n.value||'').trim(); if(!v) return flash('Enter a symbol name'); s.n=v; syncUI(); save(); flash('Symbol renamed: '+v);});
+$('symRename') && ($('symRename').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const s=symCurrent(); if(!s) return flash('No symbol selected'); const n=$('symName'); const v=(n&&n.value||'').trim(); if(!v) return flash('Enter a symbol name'); s.n=v; s.name=v; syncUI(); save(); flash('Symbol renamed: '+v);});
+$('symSetFolder') && ($('symSetFolder').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const s=symCurrent(); if(!s) return flash('No symbol selected');
+  const el=$('symFolder'); s.folder=((el&&el.value)||'').trim();
+  if(typeof symNorm==='function') symNorm(s);
+  syncUI(); save(); flash(s.folder?('Symbol folder: '+s.folder):'Symbol moved to root');
+});
+$('symMoveUp') && ($('symMoveUp').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const i=UP.syms.findIndex(s=>s.sel); if(i<=0) return;
+  const [it]=UP.syms.splice(i,1); UP.syms.splice(i-1,0,it);
+  syncUI(); save(); flash('Symbol moved up');
+});
+$('symMoveDown') && ($('symMoveDown').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const i=UP.syms.findIndex(s=>s.sel); if(i<0 || i>=UP.syms.length-1) return;
+  const [it]=UP.syms.splice(i,1); UP.syms.splice(i+1,0,it);
+  syncUI(); save(); flash('Symbol moved down');
+});
+$('symUsage') && ($('symUsage').onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const s=symCurrent(); if(!s) return flash('No symbol selected');
+  const u=symUsage(s);
+  if(!u.total){ flash('Symbol "'+(s.n||'Symbol')+'" is not used by any instance layer.'); return; }
+  const parts=[];
+  u.scenes.forEach(sc=>{ parts.push(sc.sceneName+': '+sc.layers.map(l=>'L'+(l.li+1)+' '+l.name).join(', ')); });
+  const msg='Used by '+u.total+' instance'+(u.total===1?'':'s')+' — '+parts.join(' | ');
+  flash(msg);
+  const info=$('info'); if(info) info.textContent=msg;
+});
 $('symPlace') && ($('symPlace').onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return; const s=symCurrent(); if(!s) return flash('No symbol selected');
   if(!s.id) s.id='sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
   s.overlay = false; // instance layer will render it
   if(window.__timelineLayerRemap) window.__timelineLayerRemap(cur.l+1,1);
-  LM.splice(cur.l+1,0,{n:(s.n||'Symbol')+' instance',v:1,o:1,type:'symbol',symId:s.id,symX:s.x==null?W/2:s.x,symY:s.y==null?H/2:s.y,symZ:s.z==null?1:s.z,symA:s.a||0,symRate:s.rate==null?1:s.rate,symOff:s.off==null?0:s.off,symOp:s.op==null?1:s.op,symLoop:'loop',blend:'source-over',blur:0,chroma:0,depth:1});
+  LM.splice(cur.l+1,0,{n:(s.n||'Symbol')+' instance',v:1,o:1,type:'symbol',symId:s.id,symX:s.x==null?W/2:s.x,symY:s.y==null?H/2:s.y,symZ:s.z==null?1:s.z,symA:s.a||0,symRate:s.rate==null?1:s.rate,symOff:s.off==null?0:s.off,symOp:s.op==null?1:s.op,symLoop:'loop',symBtnState:'up',blend:'source-over',blur:0,chroma:0,depth:1});
   frames.forEach(f=>{f.c.splice(cur.l+1,0,mk()); if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});
   cur.l++; hist=[]; sync(); flash('Symbol instance placed');
 });
@@ -313,13 +431,20 @@ $('symConvertLayer') && ($('symConvertLayer').onclick=()=>{
   if(m.type==='folder') return flash('Cannot convert a folder layer');
   if(m.type==='symbol') return flash('Layer is already a symbol instance');
   const arr=[], srcFrames=[];
-  for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d'); compose(frames[i],x,{tFloat:i,layerOnly:cur.l}); arr.push(c); srcFrames.push(clone(frames[i]));}
+  for(let i=LO();i<=HI();i++){const c=mk(),x=c.getContext('2d'); compose(frames[i],x,{tFloat:i,layerOnly:cur.l}); arr.push(c);
+    const fr=frames[i];
+    const cf={h:fr.h||1,c:[fr.c[cur.l]?cloneC(fr.c[cur.l]):mk()],rig:{},v:{}};
+    if(fr.rig && fr.rig[cur.l]) cf.rig[0]=cloneRigData(fr.rig[cur.l]);
+    if(fr.v && fr.v[cur.l]){ try{ cf.v[0]=JSON.parse(JSON.stringify(fr.v[cur.l])); }catch(_){ cf.v[0]=fr.v[cur.l]; } }
+    srcFrames.push(cf);
+  }
   if(!arr.length) return flash('No frames in range');
-  const sym=symNorm({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:(m.n||'Symbol'),type:'graphic',frames:arr,srcFrames,srcLM:(typeof cloneLMState==='function'?cloneLMState(LM):undefined),x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
+  const srcLM1=(typeof cloneLMState==='function'?cloneLMState([LM[cur.l]]):[JSON.parse(JSON.stringify(LM[cur.l]))]);
+  const sym=symNorm({id:'sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),n:(m.n||'Symbol'),type:'graphic',frames:arr,srcFrames,srcLM:srcLM1,x:W/2,y:H/2,z:1,a:0,off:0,rate:1,paused:false,op:1});
   sym.overlay=false;
   UP.syms.push(sym);
   // convert layer to symbol instance
-  m.type='symbol'; m.symId=sym.id; m.symX=W/2; m.symY=H/2; m.symZ=1; m.symA=0; m.symRate=1; m.symOff=0; m.symOp=1; m.symLoop='loop';
+  m.type='symbol'; m.symId=sym.id; m.symX=W/2; m.symY=H/2; m.symZ=1; m.symA=0; m.symRate=1; m.symOff=0; m.symOp=1; m.symLoop='loop'; m.symBtnState='up';
   // clear raster content to avoid confusion (keep frames aligned)
   frames.forEach((f,fi)=>{ const cv=mk(); f.c[cur.l]=cv; });
   delete m.sc; m.s=false;
@@ -349,18 +474,294 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
   const pick = (pos>=0 ? matches[pos] : matches[0]).i;
   cur.l = pick; sync(); flash('Instance layer '+(pick+1)+'/'+LM.length+' ('+matches.length+' total)');
 });
+
+/* Unified Assets / Library panel (queue 7) */
+(function(){
+  const TABS=['symbols','props','audio','fonts','poses'];
+  let tab='symbols';
+  let sel={symbols:-1,props:-1,audio:-1,fonts:-1,poses:-1};
+  function byId(id){return document.getElementById(id)}
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  function setTab(t){
+    tab=TABS.includes(t)?t:'symbols';
+    TABS.forEach(n=>{
+      const b=byId('assetTab'+n.charAt(0).toUpperCase()+n.slice(1));
+      if(b){ b.classList.toggle('on', n===tab); b.style.outline = n===tab ? '2px solid var(--ac,#5aa2ff)' : 'none'; b.style.opacity = n===tab ? '1' : '.75'; }
+    });
+    render();
+  }
+  function getList(){
+    if(tab==='symbols') return (UP&&Array.isArray(UP.syms)?UP.syms:[]).map((s,i)=>({i, name:(s.n||('Symbol '+(i+1))), meta:(s.type||'graphic')+' ? '+(s.frames&&s.frames.length||s.srcFrames&&s.srcFrames.length||0)+'f ? '+(typeof symUsageLabel==='function'?symUsageLabel(s):'') , active:!!s.sel}));
+    if(tab==='props') return (typeof PROPS!=='undefined'&&Array.isArray(PROPS)?PROPS:[]).map((p,i)=>({i,name:p.n||('Prop '+(i+1)), meta:(p.c&&p.c.width?p.c.width+'x'+p.c.height:'image')+(typeof PSEL!=='undefined'&&PSEL===i?' ? selected':''), active:(typeof PSEL!=='undefined'&&PSEL===i)}));
+    if(tab==='audio'){
+      const out=[];
+      const sc=(typeof SC!=='undefined'&&SC&&SC[typeof si!=='undefined'?si:0])?SC[typeof si!=='undefined'?si:0]:null;
+      out.push({i:0, kind:'dialogue', name:'Dialogue', meta:(sc&&sc.au)?((sc.auName||'loaded')):'empty', active:sel.audio===0});
+      out.push({i:1, kind:'music', name:'Music', meta:(typeof UP!=='undefined'&&UP&&UP.music)?((UP.musicName||'loaded')):'empty', active:sel.audio===1});
+      const fxs=(typeof FX!=='undefined'&&Array.isArray(FX)?FX:[]);
+      if(!fxs.length) out.push({i:2, kind:'fxnone', name:'FX clips', meta:'no clips (use + Effect here)', active:sel.audio===2});
+      fxs.forEach((fx,i)=> out.push({i:2+i, kind:'fx', fxIndex:i, name:(fx.n||('FX '+(i+1))), meta:'frame '+(((+fx.f||0)+1)) + ((fx.dur!=null)?(' ? '+(+fx.dur).toFixed(2)+'s'):'') , active:sel.audio===2+i}));
+      return out;
+    }
+    if(tab==='fonts'){
+      const selEl=byId('txtFont');
+      const opts=selEl?[...selEl.options]:[];
+      return opts.map((o,i)=>({i,name:o.textContent||o.value, meta:o.value, active:selEl?selEl.selectedIndex===i:false}));
+    }
+    if(tab==='poses') return (typeof POSES!=='undefined'&&Array.isArray(POSES)?POSES:[]).map((p,i)=>({i,name:p.n||('Pose '+(i+1)), meta:'pose preset', active:sel.poses===i}));
+    return [];
+  }
+  function render(){
+    const list=byId('assetList'), info=byId('assetInfo'); if(!list) return;
+    const items=getList();
+    if(sel[tab] >= items.length) sel[tab]=items.length?0:-1;
+    list.innerHTML='';
+    if(!items.length){ list.innerHTML='<div style="color:var(--mu)">No assets in this category.</div>'; }
+    items.forEach((it,idx)=>{
+      const row=document.createElement('button');
+      row.type='button';
+      const active = sel[tab]===idx || (tab==='symbols' && it.active) || (tab==='props' && it.active);
+      row.style.cssText='text-align:left;border:1px solid '+(active?'var(--ac,#5aa2ff)':'var(--ln,#2a3340)')+';background:'+(active?'rgba(90,162,255,.12)':'transparent')+';color:var(--tx);padding:4px 6px;border-radius:4px;cursor:pointer';
+      row.innerHTML='<div style="font-weight:600">'+esc(it.name)+'</div><div style="color:var(--mu);font-size:10px">'+esc(it.meta||'')+'</div>';
+      row.onclick=()=>{ sel[tab]=idx; onSelect(it,idx); render(); };
+      list.appendChild(row);
+    });
+    if(info){
+      const counts = {
+        symbols:(UP&&UP.syms?UP.syms.length:0),
+        props:(typeof PROPS!=='undefined'&&PROPS?PROPS.length:0),
+        audio:((typeof SC!=='undefined'&&SC&&SC[typeof si!=='undefined'?si:0]&&SC[typeof si!=='undefined'?si:0].au)?1:0)+((typeof UP!=='undefined'&&UP&&UP.music)?1:0)+((typeof FX!=='undefined'&&FX?FX.length:0)),
+        fonts:((byId('txtFont')&&byId('txtFont').options.length)||0),
+        poses:(typeof POSES!=='undefined'&&POSES?POSES.length:0)
+      };
+      info.textContent = 'Assets: '+counts.symbols+' symbols ? '+counts.props+' props ? '+counts.audio+' audio items ? '+counts.fonts+' fonts ? '+counts.poses+' poses';
+    }
+  }
+  function onSelect(it,idx){
+    if(tab==='symbols'){ if(UP&&UP.syms[idx]){ UP.syms.forEach((s,i)=>s.sel=(i===idx)); if(typeof syncUI==='function') syncUI(); save(); } }
+    else if(tab==='props'){ if(typeof PSEL!=='undefined'){ PSEL=idx; if(typeof propUI==='function') propUI(); } }
+    else if(tab==='fonts'){ const selEl=byId('txtFont'); if(selEl){ selEl.selectedIndex=idx; selEl.dispatchEvent(new Event('change',{bubbles:true})); } }
+  }
+  function currentItem(){ const items=getList(); const i=sel[tab]; return (i>=0&&items[i])?items[i]:null; }
+  function doUse(){
+    const it=currentItem();
+    if(tab==='symbols'){ const b=byId('symPlace'); if(b) b.click(); else flash('Place instance unavailable'); }
+    else if(tab==='props'){ if(it){ if(typeof PSEL!=='undefined') PSEL=it.i; if(typeof propUI==='function') propUI(); const b=byId('stB'); if(b) b.click(); flash('Stamp tool ready (prop selected)'); } else flash('Select a prop first'); }
+    else if(tab==='audio'){
+      if(!it) return flash('Select an audio item');
+      if(it.kind==='dialogue'){ const b=byId('ab'); if(b) b.click(); }
+      else if(it.kind==='music'){ const b=byId('ab2'); if(b) b.click(); }
+      else { const b=byId('fxa'); if(b) b.click(); }
+    }
+    else if(tab==='fonts'){ if(!it) return flash('Select a font'); const selEl=byId('txtFont'); if(selEl){ selEl.selectedIndex=it.i; selEl.dispatchEvent(new Event('change',{bubbles:true})); flash('Font selected: '+(it.name||'')); } }
+    else if(tab==='poses'){ if(!it || typeof POSES==='undefined' || !POSES[it.i]) return flash('Select a pose'); if(typeof applyPose==='function'){ applyPose(POSES[it.i].d||POSES[it.i]); if(typeof save==='function') save(); flash('Pose applied: '+(POSES[it.i].n||'Pose')); } else { flash('Select pose in Pose Presets below and apply from rig/pose controls.'); } }
+  }
+  function doImport(){
+    if(tab==='symbols'){ const b=byId('symAdd'); if(b) b.click(); }
+    else if(tab==='props'){ const b=byId('stI'); if(b) b.click(); }
+    else if(tab==='audio'){
+      const it=currentItem();
+      if(it && it.kind==='music'){ const b=byId('ab2'); if(b) b.click(); }
+      else if(it && (it.kind==='fx' || it.kind==='fxnone')){ const b=byId('fxa'); if(b) b.click(); }
+      else { const b=byId('ab'); if(b) b.click(); }
+    }
+    else if(tab==='fonts'){ const b=byId('txtFontLoad'); if(b) b.click(); }
+    else if(tab==='poses'){ const b=byId('pimPose'); if(b) b.click(); }
+    setTimeout(render, 250);
+  }
+  function doReplace(){
+    const it=currentItem();
+    if(tab==='symbols'){ const b=byId('symUpdate'); if(b) b.click(); }
+    else if(tab==='props'){
+      if(!it || typeof PROPS==='undefined' || !PROPS[it.i]) return flash('Select a prop to replace');
+      const inp=byId('assetFile'); if(!inp) return flash('Replace unavailable');
+      inp.accept='image/*,.png,.jpg,.jpeg,.gif,.webp,.svg'; inp.value=''; inp.onchange=async (e)=>{
+        const f=e.target.files&&e.target.files[0]; inp.value=''; if(!f) return;
+        try{
+          const url=URL.createObjectURL(f); const im=await img(url); URL.revokeObjectURL(url);
+          const c=document.createElement('canvas'); c.width=im.width||im.naturalWidth||64; c.height=im.height||im.naturalHeight||64; c.getContext('2d').drawImage(im,0,0);
+          PROPS[it.i]={...(PROPS[it.i]||{}), n:(f.name||PROPS[it.i].n||'Prop').replace(/\.[^.]+$/,''), c};
+          PSEL=it.i; if(typeof propUI==='function') propUI(); if(typeof save==='function') save(); render(); flash('Prop replaced');
+        }catch(err){ console.warn(err); flash('Could not replace prop'); }
+      };
+      inp.click();
+    }
+    else if(tab==='audio'){
+      if(!it) return flash('Select an audio item to replace');
+      if(it.kind==='fx'){ flash('Remove the FX clip then add a new one at the desired frame.'); return; }
+      doImport();
+    }
+    else if(tab==='fonts'){ doImport(); }
+    else if(tab==='poses'){
+      if(!it || typeof POSES==='undefined' || !POSES[it.i]) return flash('Select a pose to replace');
+      if(typeof getEditPose!=='function' || typeof rigCopy!=='function') return flash('Pose replace unavailable');
+      POSES[it.i].d = rigCopy(getEditPose()); if(typeof renderPoseList==='function') renderPoseList(); if(typeof save==='function') save(); render(); flash('Pose replaced: '+(POSES[it.i].n||'Pose'));
+    }
+  }
+  function doRemove(){
+    const it=currentItem();
+    if(tab==='symbols'){ const b=byId('symDel'); if(b) b.click(); setTimeout(render,0); }
+    else if(tab==='props'){ const b=byId('stD'); if(b) b.click(); setTimeout(render,0); }
+    else if(tab==='audio'){
+      if(!it) return flash('Select an audio item');
+      if(it.kind==='dialogue'){
+        const sc=(typeof SC!=='undefined'&&SC&&SC[typeof si!=='undefined'?si:0])?SC[typeof si!=='undefined'?si:0]:null;
+        if(sc){ sc.au=''; sc.auName=''; sc.auDur=0; if(typeof auSetDur==='function') auSetDur(0,sc); if(typeof syncUI==='function') syncUI(); if(typeof save==='function') save(); flash('Dialogue removed'); }
+      } else if(it.kind==='music'){
+        if(typeof UP!=='undefined'&&UP){ UP.music=''; UP.musicName=''; UP.musicDur=0; UP.musicTrimIn=0; UP.musicTrimOut=0; if(typeof muSetDur==='function') muSetDur(0); if(typeof syncUI==='function') syncUI(); if(typeof save==='function') save(); flash('Music removed'); }
+      } else if(it.kind==='fx' && typeof FX!=='undefined' && FX[it.fxIndex]){
+        FX.splice(it.fxIndex,1); if(typeof fxUI==='function') fxUI(); if(typeof save==='function') save(); flash('FX clip removed');
+      } else { flash('No FX clip selected'); }
+      setTimeout(render,0);
+    }
+    else if(tab==='fonts'){
+      const selEl=byId('txtFont'); if(!selEl || !it) return flash('Select a font');
+      const opt=selEl.options[it.i]; if(!opt) return;
+      const v=String(opt.value||'');
+      const isBuiltIn = /Impact|Arial|Georgia|Courier New|sans-serif|serif|monospace/i.test(v) && selEl.options.length<=6;
+      if(isBuiltIn) return flash('Built-in font cannot be removed');
+      selEl.remove(it.i); if(selEl.options.length) selEl.selectedIndex=Math.max(0,it.i-1); render(); flash('Font removed from list');
+    }
+    else if(tab==='poses'){
+      if(!it || typeof POSES==='undefined' || !POSES[it.i]) return flash('Select a pose');
+      const name=POSES[it.i].n||'Pose'; POSES.splice(it.i,1); if(typeof renderPoseList==='function') renderPoseList(); if(typeof save==='function') save(); render(); flash('Pose removed: '+name);
+    }
+  }
+  function bind(){
+    const map={assetTabSymbols:'symbols',assetTabProps:'props',assetTabAudio:'audio',assetTabFonts:'fonts',assetTabPoses:'poses'};
+    Object.keys(map).forEach(id=>{ const b=byId(id); if(b) b.onclick=()=>setTab(map[id]); });
+    const u=byId('assetUse'); if(u) u.onclick=doUse;
+    const im=byId('assetImport'); if(im) im.onclick=doImport;
+    const rp=byId('assetReplace'); if(rp) rp.onclick=doReplace;
+    const rm=byId('assetRemove'); if(rm) rm.onclick=doRemove;
+    const rf=byId('assetRefresh'); if(rf) rf.onclick=render;
+    const _oldSyncUI = window.syncUI;
+    if(typeof _oldSyncUI==='function' && !_oldSyncUI.__assetWrapped){
+      const wrapped=function(){ const r=_oldSyncUI.apply(this, arguments); try{render()}catch(e){} return r; };
+      wrapped.__assetWrapped=true; window.syncUI=wrapped;
+    }
+    setTab('symbols');
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
 function symFind(id){ if(!id) return null; return (UP.syms||[]).find(s=>s && s.id===id) || null; }
-function drawSymbolLayer(target,m,i,fr,ox,oy,tFloat,_tMat){
-  const s=symFind(m.symId); if(!s || !s.frames || !s.frames.length) return false;
+function symUsage(s){
+  const id=s&&s.id; if(!id) return {total:0, scenes:[]};
+  const scenes = (typeof SC!=='undefined' && Array.isArray(SC) && SC.length) ? SC : [{n:(SC&&SC[si]&&SC[si].n)||'Scene', LM: (typeof LM!=='undefined'?LM:[])}];
+  let total=0; const out=[];
+  scenes.forEach((sc,idx)=>{
+    const lm = (sc && Array.isArray(sc.LM)) ? sc.LM : [];
+    const layers=[];
+    lm.forEach((m,li)=>{ if(m && m.type==='symbol' && m.symId===id) layers.push({li, name:m.n||('Layer '+(li+1))}); });
+    if(layers.length){ total+=layers.length; out.push({sceneIndex:idx, sceneName:(sc&&sc.n)||('Scene '+(idx+1)), count:layers.length, layers}); }
+  });
+  return {total, scenes:out};
+}
+function symUsageLabel(s){
+  const u=symUsage(s);
+  if(!u.total) return 'unused';
+  return u.total+' instance'+(u.total===1?'':'s')+' / '+u.scenes.length+' scene'+(u.scenes.length===1?'':'s');
+}
+function symRenderList(){
+  const host=$('symLibList'); if(!host) return;
+  const sel=symCurrent();
+  host.innerHTML='';
+  if(!UP.syms.length){ host.innerHTML='<div style="color:var(--mu)">No symbols in library.</div>'; return; }
+  const groups=new Map();
+  UP.syms.forEach((s,i)=>{
+    const folder=(s&&typeof s.folder==='string'&&s.folder.trim())?s.folder.trim():'(root)';
+    if(!groups.has(folder)) groups.set(folder,[]);
+    groups.get(folder).push({s,i});
+  });
+  [...groups.keys()].sort((a,b)=> (a==='(root)'?-1:0) - (b==='(root)'?-1:0) || a.localeCompare(b)).forEach(folder=>{
+    const head=document.createElement('div');
+    head.textContent=folder;
+    head.style.cssText='font-weight:700;color:var(--tx);margin-top:2px;opacity:.85';
+    host.appendChild(head);
+    (groups.get(folder)||[]).forEach(({s,i})=>{
+      const row=document.createElement('button');
+      row.type='button';
+      const u=symUsage(s);
+      const typeLabel=s.type==='movieclip'?'MC':(s.type==='button'?'Btn':'Gfx');
+      row.textContent=(s===sel?'• ':'')+(s.n||('Symbol '+(i+1)))+' ['+typeLabel+'] '+(s.frames&&s.frames.length?s.frames.length:(s.srcFrames&&s.srcFrames.length?s.srcFrames.length:0))+'f · '+u.total+' use'+(u.total===1?'':'s');
+      row.title=(s.n||'Symbol')+' | folder: '+folder+' | type: '+(s.type||'graphic')+' | uses: '+u.total;
+      row.style.cssText='text-align:left;border:1px solid '+(s===sel?'var(--ac,#5aa2ff)':'var(--ln,#2a3340)')+';background:'+(s===sel?'rgba(90,162,255,.12)':'transparent')+';color:var(--tx);padding:3px 5px;border-radius:4px;cursor:pointer';
+      row.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; UP.syms.forEach(q=>q.sel=(q===s)); syncUI(); save(); };
+      host.appendChild(row);
+    });
+  });
+}
+function symFrameIndex(s, m, tFloat){
+  const len=(s.frames&&s.frames.length)|| (s.srcFrames&&s.srcFrames.length) || 0;
+  if(!len) return 0;
+  const type=String((s&&s.type)||'graphic').toLowerCase();
+  if(type==='button'){
+    const state=String((m&&m.symBtnState)||'up').toLowerCase();
+    const map=(s&&s.buttonMap&&typeof s.buttonMap==='object')?s.buttonMap:null;
+    if(map && map[state]!=null && isFinite(+map[state])) return ((Math.floor(+map[state]))%len+len)%len;
+    const order=['up','over','down','hit'];
+    const idx=order.indexOf(state);
+    if(idx>=0 && len>=4) return idx;
+    if(idx>=0) return Math.min(len-1, idx);
+    return 0;
+  }
   const fi = (typeof tFloat==='number'&&isFinite(tFloat)) ? tFloat : 0;
-  const len=s.frames.length;
   const rate=(+m.symRate)||1;
   const off=+m.symOff||0;
   const mode=m.symLoop||'loop';
-  let k;
-  if(mode==='single'){ k=((Math.floor(off))%len+len)%len; }
-  else if(mode==='once'){ const raw=Math.floor(fi*rate+off); k=Math.max(0, Math.min(len-1, raw)); }
-  else { k=((Math.floor(fi*rate+off))%len+len)%len; }
+  if(mode==='single'){ return ((Math.floor(off))%len+len)%len; }
+  if(mode==='once'){ const raw=Math.floor(fi*rate+off); return Math.max(0, Math.min(len-1, raw)); }
+  // graphic: synced to main timeline tFloat. movieclip: time-driven loop (same deterministic timebase in editor/export; independent runtime semantics come in queue 43).
+  return ((Math.floor(fi*rate+off))%len+len)%len;
+}
+
+let _symRenderDepth=0;
+function symRenderSourceFrame(s, k, tFloat){
+  if(!s || !Array.isArray(s.srcFrames) || !s.srcFrames.length) return null;
+  if(!Array.isArray(s.srcLM) || !s.srcLM.length) return null;
+  if(_symRenderDepth>4) return null;
+  const srcLen=s.srcFrames.length;
+  const idx=((k%srcLen)+srcLen)%srcLen;
+  const fr=s.srcFrames[idx];
+  if(!fr) return null;
+  const _LM=LM, _frames=frames, _cur=cur, _SC=SC, _si=si, _renderFrame=window._renderFrame;
+  _symRenderDepth++;
+  try {
+    // Compose symbol source using its own layers/frames. Globals are swapped synchronously.
+    LM = s.srcLM;
+    frames = s.srcFrames;
+    // minimal scene shim so compose can resolve timeline if ever present
+    const shimScene={ LM: s.srcLM, frames: s.srcFrames, layerTimeline: s.layerTimeline||{}, bg: 'transparent', cam: [], cameraTimeline: [] };
+    SC = [shimScene];
+    si = 0;
+    cur = { f: idx, l: 0 };
+    window._renderFrame = idx;
+    const c=mk();
+    const x=c.getContext('2d');
+    // Raw compose only (no upgrade overlays/camera) so symbol source renders deterministically.
+    compose(fr, x, { tFloat: (typeof tFloat==='number'?tFloat:idx), layerTimeline: s.layerTimeline||{}, export: true });
+    if(typeof window.__upgradeVecDraw==='function'){ try { window.__upgradeVecDraw(x, (typeof tFloat==='number'?tFloat:idx)); } catch(_){} }
+    // cache rendered raster for legacy consumers / quick fallback
+    if(!Array.isArray(s.frames)) s.frames=[];
+    s.frames[idx]=c;
+    return c;
+  } catch(_){
+    return null;
+  } finally {
+    LM=_LM; frames=_frames; cur=_cur; SC=_SC; si=_si; window._renderFrame=_renderFrame;
+    _symRenderDepth--;
+  }
+}
+
+function drawSymbolLayer(target,m,i,fr,ox,oy,tFloat,_tMat){
+  const s=symFind(m.symId); if(!s) return false;
+  const hasSrc = Array.isArray(s.srcFrames) && s.srcFrames.length && Array.isArray(s.srcLM) && s.srcLM.length;
+  const hasRaster = Array.isArray(s.frames) && s.frames.length;
+  if(!hasSrc && !hasRaster) return false;
+  const k=symFrameIndex(s,m,tFloat);
+  let frame = hasSrc ? symRenderSourceFrame(s, k, k) : null;
+  if(!frame && hasRaster) frame = s.frames[((k % s.frames.length)+s.frames.length)%s.frames.length] || s.frames[0];
+  if(!frame) return false;
   target.save();
   const tx=ox||0, ty=oy||0;
   const mat=_tMat || (fr && fr.c && fr.c[i] && fr.c[i]._t) || null;
@@ -371,7 +772,7 @@ function drawSymbolLayer(target,m,i,fr,ox,oy,tFloat,_tMat){
   target.rotate(((+m.symA||0)*Math.PI)/180);
   const z=+m.symZ||1; target.scale(z,z);
   target.globalAlpha *= (m.symOp==null?1:m.symOp);
-  target.drawImage(s.frames[k], -W/2, -H/2, W, H);
+  target.drawImage(frame, -W/2, -H/2, W, H);
   target.restore();
   return true;
 }
