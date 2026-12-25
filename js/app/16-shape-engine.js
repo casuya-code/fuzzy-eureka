@@ -2772,7 +2772,7 @@
         if (mat) applyMatrixToShape(s, mat);
         // basic clipPath support (single shape, userSpaceOnUse)
         let toPush = [s];
-        const clipShapes = resolveClipShapes(el);
+        const clipShapes = resolveClipShapes(el, (typeof shapeBounds==='function'?shapeBounds:SH.shapeBounds)(s));
         const _boolFn = (typeof booleanShapes === 'function') ? booleanShapes : (SH && typeof SH.booleanShapes === 'function' ? SH.booleanShapes : null);
         if (clipShapes && clipShapes.length && _boolFn) {
           try {
@@ -2816,17 +2816,28 @@
       const subs = (SH.parsePathD || parsePathD)(d);
       return subs && subs[0] ? subs[0] : null;
     }
-    function resolveClipShapes(el) {
+    function resolveClipShapes(el, shapeBoundsHint) {
       try {
-        const raw = String((el.getAttribute && (el.getAttribute('clip-path') || el.getAttribute('clipPath'))) || '').trim();
-        const styleRaw = String((el.getAttribute && el.getAttribute('style')) || '');
-        const sm = styleRaw.match(/clip-path\s*:\s*url\(#([^\)]+)\)/i);
-        const m = raw.match(/url\(#([^\)]+)\)/i) || sm;
+        let raw = String((el.getAttribute && (el.getAttribute('clip-path') || el.getAttribute('clipPath'))) || '').trim();
+        let styleRaw = String((el.getAttribute && el.getAttribute('style')) || '');
+        let sm = styleRaw.match(/clip-path\s*:\s*url\(#([^\)]+)\)/i);
+        let m = raw.match(/url\(#([^\)]+)\)/i) || sm;
+        // clip-path is inherited; walk up ancestors if not found
+        if (!m) {
+          let p = el && el.parentNode;
+          while (p && p.getAttribute && !m) {
+            raw = String(p.getAttribute('clip-path') || p.getAttribute('clipPath') || '').trim();
+            styleRaw = String(p.getAttribute('style') || '');
+            sm = styleRaw.match(/clip-path\s*:\s*url\(#([^\)]+)\)/i);
+            m = raw.match(/url\(#([^\)]+)\)/i) || sm;
+            if (m) break;
+            p = p.parentNode;
+          }
+        }
         if (!m) return null;
         const cp = getById(m[1]);
         if (!cp) { out.__warnings.push('SVG clipPath #' + m[1] + ' not found.'); return null; }
         const units = String(cp.getAttribute('clipPathUnits') || 'userSpaceOnUse').trim();
-        if (units === 'objectBoundingBox') { out.__warnings.push('SVG clipPath objectBoundingBox not fully supported (skipped).'); return null; }
         const kids = Array.from(cp.children || []).filter(n => n && n.tagName);
         if (kids.length !== 1) { out.__warnings.push('SVG clipPath with multiple/complex shapes not fully supported (skipped).'); return null; }
         const cEl = kids[0];
@@ -2835,6 +2846,13 @@
         let cMat = [1,0,0,1,0,0];
         const cpt = cp.getAttribute('transform'); if (cpt) cMat = matMul(cMat, parseSVGTransform(cpt));
         const ct = cEl.getAttribute('transform'); if (ct) cMat = matMul(cMat, parseSVGTransform(ct));
+        if (units === 'objectBoundingBox') {
+          const bb = shapeBoundsHint;
+          if (!bb || !(bb.w > 0) || !(bb.h > 0)) { out.__warnings.push('SVG clipPath objectBoundingBox needs shape bounds (skipped).'); return null; }
+          cMat = matMul([bb.w,0,0,bb.h,bb.x,bb.y], matMul(cMat, [1,0,0,1,0,0]));
+        } else if (units !== 'userSpaceOnUse') {
+          out.__warnings.push('SVG clipPath units "' + units + '" not supported (skipped).'); return null;
+        }
         applyMatrixToShape(cShape, cMat);
         cShape.closed = true;
         if (!cShape.fill) cShape.fill = { type: 'solid', color: '#000' };
