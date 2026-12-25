@@ -2839,24 +2839,42 @@
         if (!cp) { out.__warnings.push('SVG clipPath #' + m[1] + ' not found.'); return null; }
         const units = String(cp.getAttribute('clipPathUnits') || 'userSpaceOnUse').trim();
         const kids = Array.from(cp.children || []).filter(n => n && n.tagName);
-        if (kids.length !== 1) { out.__warnings.push('SVG clipPath with multiple/complex shapes not fully supported (skipped).'); return null; }
-        const cEl = kids[0];
-        const cShape = shapeFromElementSimple(cEl);
-        if (!cShape) { out.__warnings.push('SVG clipPath shape type not supported (skipped).'); return null; }
-        let cMat = [1,0,0,1,0,0];
-        const cpt = cp.getAttribute('transform'); if (cpt) cMat = matMul(cMat, parseSVGTransform(cpt));
-        const ct = cEl.getAttribute('transform'); if (ct) cMat = matMul(cMat, parseSVGTransform(ct));
-        if (units === 'objectBoundingBox') {
-          const bb = shapeBoundsHint;
-          if (!bb || !(bb.w > 0) || !(bb.h > 0)) { out.__warnings.push('SVG clipPath objectBoundingBox needs shape bounds (skipped).'); return null; }
-          cMat = matMul([bb.w,0,0,bb.h,bb.x,bb.y], matMul(cMat, [1,0,0,1,0,0]));
-        } else if (units !== 'userSpaceOnUse') {
-          out.__warnings.push('SVG clipPath units "' + units + '" not supported (skipped).'); return null;
+        if (!kids.length) { out.__warnings.push('SVG clipPath was empty (skipped).'); return null; }
+        const clipParts = [];
+        for (const cEl of kids) {
+          const cShape = shapeFromElementSimple(cEl);
+          if (!cShape) { out.__warnings.push('SVG clipPath contains unsupported shape type (partial).'); continue; }
+          let cMat = [1,0,0,1,0,0];
+          const cpt = cp.getAttribute('transform'); if (cpt) cMat = matMul(cMat, parseSVGTransform(cpt));
+          const ct = cEl.getAttribute('transform'); if (ct) cMat = matMul(cMat, parseSVGTransform(ct));
+          if (units === 'objectBoundingBox') {
+            const bb = shapeBoundsHint;
+            if (!bb || !(bb.w > 0) || !(bb.h > 0)) { out.__warnings.push('SVG clipPath objectBoundingBox needs shape bounds (skipped).'); return null; }
+            cMat = matMul([bb.w,0,0,bb.h,bb.x,bb.y], cMat);
+          } else if (units !== 'userSpaceOnUse') {
+            out.__warnings.push('SVG clipPath units "' + units + '" not supported (skipped).'); return null;
+          }
+          applyMatrixToShape(cShape, cMat);
+          cShape.closed = true;
+          if (!cShape.fill) cShape.fill = { type: 'solid', color: '#000' };
+          clipParts.push(cShape);
         }
-        applyMatrixToShape(cShape, cMat);
-        cShape.closed = true;
-        if (!cShape.fill) cShape.fill = { type: 'solid', color: '#000' };
-        return [cShape];
+        if (!clipParts.length) return null;
+        if (clipParts.length === 1) return [clipParts[0]];
+        // SVG clipPath is the union of its children (basic)
+        const _boolFn2 = (typeof booleanShapes === 'function') ? booleanShapes : (SH && typeof SH.booleanShapes === 'function' ? SH.booleanShapes : null);
+        if (_boolFn2) {
+          try {
+            let unioned = [clipParts[0]];
+            for (let i = 1; i < clipParts.length; i++) {
+              const res = _boolFn2(unioned.concat([clipParts[i]]), 'union', { steps: 20 });
+              if (res && res.ok && Array.isArray(res.shapes) && res.shapes.length) unioned = res.shapes;
+              else unioned.push(clipParts[i]); // fallback: keep as extra clip part
+            }
+            return unioned;
+          } catch (_) { return clipParts; }
+        }
+        return clipParts;
       } catch (_) { return null; }
     }
 
