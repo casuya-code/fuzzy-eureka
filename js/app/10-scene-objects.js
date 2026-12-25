@@ -193,8 +193,11 @@ $('parBind').onclick=()=>{
   const sock=$('sockSel').value||'hip';const m=LM[cur.l];m.parent=p;m.socket=sock;m.anchor=socketPos(p,cur.f,sock);syncUI();sync();flash('Parent socket bound: '+LM[p].n+' '+sock);
 };
 $('parClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.parent;delete m.socket;delete m.anchor;sync();flash('Parent cleared')};
-$('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer');m.mask=+v; const src=LM[m.mask]; if(src && src!==m) src.maskRole=true; sync();buildLY();render();save();flash('Live mask bound')};
-$('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;delete m.mask;render();flash('Live mask cleared')};
+window.__layerMasks = (m)=>{ if(!m) return []; if(Array.isArray(m.masks)) return m.masks.filter(x=>x!=null); return (m.mask!=null)?[m.mask]:[]; };
+window.__setLayerMasks = (m, arr)=>{ const a=[...new Set((arr||[]).map(x=>+x).filter(x=>Number.isFinite(x)&&x>=0))]; if(a.length){ m.masks=a; m.mask=a[0]; } else { delete m.masks; delete m.mask; } };
+window.__addLayerMask = (m, idx)=>{ if(!m) return; const a=window.__layerMasks(m); const n=+idx; if(!Number.isFinite(n)||n<0) return; if(!a.includes(n)) a.push(n); window.__setLayerMasks(m,a); };
+$('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer'); window.__addLayerMask(m,+v); const src=LM[+v]; if(src && src!==m) src.maskRole=true; sync();buildLY();render();save();flash('Mask added')};
+$('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;window.__setLayerMasks(m,[]);sync();buildLY();render();save();flash('Live mask cleared')};
 $('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
 $('grpClear') && ($('grpClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
 function layerFX(id,key,scale=1){const el=$(id);if(el)el.oninput=()=>{if(window.__procBlock&&window.__procBlock()){const m=LM[cur.l];if(m)el.value=String((m[key]||0)/scale);return;}const m=LM[cur.l];if(!m)return;el.value=String(el.value);m[key]=+el.value*scale;render();markAllThumbs();save()}}
@@ -222,9 +225,12 @@ function sceneDrawLayer(target,c,m,i,fr,ox,oy){
   const fi=window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr));
   const vel=window.__upgradeVelDir?window.__upgradeVelDir(m,fi,fr):null;
   const vb=vel?vel.len:+m.vblur||0,sh=+m.shadow||0;
-  if(m.mask==null&&!vb&&!sh)return false;
+  const masks = (typeof window.__layerMasks==='function') ? window.__layerMasks(m) : ((m.mask!=null)?[m.mask]:[]);
+  if(!masks.length&&!vb&&!sh)return false;
   const tmp=mk(),x=tmp.getContext('2d');drawBase(x,m,i,fr,ox,oy);
-  if(m.mask!=null&&LM[m.mask]){x.save();x.globalCompositeOperation='destination-in';drawMask(x,m.mask,fr);x.restore()}
+  if(masks.length){
+    for(const mi of masks){ if(mi==null||!LM[mi]) continue; x.save(); x.globalCompositeOperation='destination-in'; drawMask(x,mi,fr); x.restore(); }
+  }
   c.save();
   const lo=window.__upgradeLightOffset?window.__upgradeLightOffset(m,fr,fi):null,shx=lo?lo[0]:(+m.sx||6),shy=lo?lo[1]:(+m.sy||6);
   if(sh>0){c.globalAlpha=Math.min(1,(m.o==null?1:m.o)*sh);c.filter='blur('+Math.max(1,sh/2)+'px)';c.drawImage(tmp,shx,shy);c.filter='none'}
