@@ -2770,7 +2770,26 @@
         if (f && fillOpacity < 1) s.fillA = fillOpacity;
         if (s.w > 0 && strokeOpacity < 1) s.sA = strokeOpacity;
         if (mat) applyMatrixToShape(s, mat);
-        out.push(s);
+        // basic clipPath support (single shape, userSpaceOnUse)
+        let toPush = [s];
+        const clipShapes = resolveClipShapes(el);
+        const _boolFn = (typeof booleanShapes === 'function') ? booleanShapes : (SH && typeof SH.booleanShapes === 'function' ? SH.booleanShapes : null);
+        if (clipShapes && clipShapes.length && _boolFn) {
+          try {
+            const clipped = [];
+            for (const cs of clipShapes) {
+              const res = _boolFn([s, cs], 'intersect', { steps: 20 });
+              if (res && res.ok && Array.isArray(res.shapes) && res.shapes.length) {
+                for (const r of res.shapes) { r.c = s.c; r.w = s.w; r.fill = s.fill; r.fillA = s.fillA; r.sA = s.sA; r.cap = s.cap; r.join = s.join; clipped.push(r); }
+              }
+            }
+            if (clipped.length) toPush = clipped;
+            else { out.__warnings.push('SVG clipPath produced no visible result for a shape (skipped).'); toPush = []; }
+          } catch (_) { out.__warnings.push('SVG clipPath intersect failed for a shape (imported unclipped).'); }
+        } else if (clipShapes && clipShapes.length && !_boolFn) {
+          out.__warnings.push('SVG clipPath found but boolean engine unavailable (imported unclipped).');
+        }
+        for (const ps of toPush) out.push(ps);
       }
     }
 
@@ -2782,6 +2801,45 @@
         if (v !== undefined && String(v).trim() !== '') m[k] = v;
       }
       return m;
+    }
+
+    function shapeFromElementSimple(el) {
+      if (!el || !el.tagName) return null;
+      const tag = String(el.tagName).toLowerCase();
+      let d = '';
+      if (tag === 'path') d = el.getAttribute('d') || '';
+      else if (tag === 'rect') { const x=parseStyleNum(el.getAttribute('x'),0), y=parseStyleNum(el.getAttribute('y'),0), w=parseStyleNum(el.getAttribute('width'),0), h=parseStyleNum(el.getAttribute('height'),0); d=`M ${x} ${y} H ${x+w} V ${y+h} H ${x} Z`; }
+      else if (tag === 'circle') { const cxp=parseStyleNum(el.getAttribute('cx'),0), cy=parseStyleNum(el.getAttribute('cy'),0), r=parseStyleNum(el.getAttribute('r'),0); const k=0.5522847498*r; d=`M ${cxp-r} ${cy} C ${cxp-r} ${cy-k} ${cxp-k} ${cy-r} ${cxp} ${cy-r} C ${cxp+k} ${cy-r} ${cxp+r} ${cy-k} ${cxp+r} ${cy} C ${cxp+r} ${cy+k} ${cxp+k} ${cy+r} ${cxp} ${cy+r} C ${cxp-k} ${cy+r} ${cxp-r} ${cy+k} ${cxp-r} ${cy} Z`; }
+      else if (tag === 'ellipse') { const cxp=parseStyleNum(el.getAttribute('cx'),0), cy=parseStyleNum(el.getAttribute('cy'),0), rx=parseStyleNum(el.getAttribute('rx'),0), ry=parseStyleNum(el.getAttribute('ry'),0); const kx=0.5522847498*rx, ky=0.5522847498*ry; d=`M ${cxp-rx} ${cy} C ${cxp-rx} ${cy-ky} ${cxp-kx} ${cy-ry} ${cxp} ${cy-ry} C ${cxp+kx} ${cy-ry} ${cxp+rx} ${cy-ky} ${cxp+rx} ${cy} C ${cxp+rx} ${cy+ky} ${cxp+kx} ${cy+ry} ${cxp} ${cy+ry} C ${cxp-kx} ${cy+ry} ${cxp-rx} ${cy+ky} ${cxp-rx} ${cy} Z`; }
+      else if (tag === 'polygon' || tag === 'polyline') { const pts = String(el.getAttribute('points')||'').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite); if (pts.length>=4){ d=`M ${pts[0]} ${pts[1]}`; for(let k=2;k<pts.length;k+=2) d+=` L ${pts[k]} ${pts[k+1]}`; if(tag==='polygon') d+=' Z'; } }
+      if (!d) return null;
+      const subs = (SH.parsePathD || parsePathD)(d);
+      return subs && subs[0] ? subs[0] : null;
+    }
+    function resolveClipShapes(el) {
+      try {
+        const raw = String((el.getAttribute && (el.getAttribute('clip-path') || el.getAttribute('clipPath'))) || '').trim();
+        const styleRaw = String((el.getAttribute && el.getAttribute('style')) || '');
+        const sm = styleRaw.match(/clip-path\s*:\s*url\(#([^\)]+)\)/i);
+        const m = raw.match(/url\(#([^\)]+)\)/i) || sm;
+        if (!m) return null;
+        const cp = getById(m[1]);
+        if (!cp) { out.__warnings.push('SVG clipPath #' + m[1] + ' not found.'); return null; }
+        const units = String(cp.getAttribute('clipPathUnits') || 'userSpaceOnUse').trim();
+        if (units === 'objectBoundingBox') { out.__warnings.push('SVG clipPath objectBoundingBox not fully supported (skipped).'); return null; }
+        const kids = Array.from(cp.children || []).filter(n => n && n.tagName);
+        if (kids.length !== 1) { out.__warnings.push('SVG clipPath with multiple/complex shapes not fully supported (skipped).'); return null; }
+        const cEl = kids[0];
+        const cShape = shapeFromElementSimple(cEl);
+        if (!cShape) { out.__warnings.push('SVG clipPath shape type not supported (skipped).'); return null; }
+        let cMat = [1,0,0,1,0,0];
+        const cpt = cp.getAttribute('transform'); if (cpt) cMat = matMul(cMat, parseSVGTransform(cpt));
+        const ct = cEl.getAttribute('transform'); if (ct) cMat = matMul(cMat, parseSVGTransform(ct));
+        applyMatrixToShape(cShape, cMat);
+        cShape.closed = true;
+        if (!cShape.fill) cShape.fill = { type: 'solid', color: '#000' };
+        return [cShape];
+      } catch (_) { return null; }
     }
 
     function cumulativeMat(el) {
