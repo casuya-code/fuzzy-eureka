@@ -157,9 +157,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Folder open/collapse, child indent, visibility/lock propagation.
    - Touch: `js/app/01-state-render-timeline.js`, `js/app/08-frames-manual-boot.js`, `js/app/02-project-audio-export.js`.
 
-2. **Guide/mask layer semantics**
-   - Guide exists (export-hidden). Add mask-layer type and explicit masked layer relationship UI.
-   - Touch: `js/app/01-state-render-timeline.js`, `js/app/10-scene-objects.js`.
+2. **Guide/mask layer semantics** - PARTIAL (2026-12-25, scoped)
+   - Guide exists (export-hidden). Added explicit mask relationship UI: +Mask layer button, layer-list badges (GUIDE / MASK* / CLIP:Lx), clearer mask-source/masked-by titles; existing Live mask binding/maskRole rendering kept.
+   - Touch: `js/app/01-state-render-timeline.js`, `js/app/10-scene-objects.js`, `js/app/08-frames-manual-boot.js`, `index.html` / `Flipbook Studio.html`.
+   - Limits: no dedicated ?mask layer type? separate from normal layers beyond maskRole; no drag-to-link mask UI; no multi-mask stack.
 
 3. **Motion guide path (basic)** - DONE (2026-12-25, scoped)
    - Motion path Apply can follow the selected vector stroke as a guide path (existing) and now has an **Orient** option (+ Angle? offset) to rotate the layer to the path tangent while moving (basic). Works for preset paths and selected-vector guide paths; creates timeline transform keys/spans.
