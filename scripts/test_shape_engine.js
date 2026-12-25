@@ -273,4 +273,60 @@ assert.strictEqual(SH.booleanShapes([rectA], 'union').ok, false);
 assert.strictEqual(SH.booleanShapes([rectA, { p: [[0, 0], [5, 5]], closed: false }], 'union').ok, false);
 assert.strictEqual(SH.booleanShapes([rectA, rectB], 'bogus').ok, false);
 
+// paint-bucket gap closing + contour fill helpers
+{
+const mw = 20, mh = 20;
+function maskRect(mask, x0, y0, x1, y1, val) {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * mw + x] = val;
+  return mask;
+}
+// dilateMask expands by radius in Chebyshev distance
+const dot = new Uint8Array(mw * mh); dot[10 * mw + 10] = 1;
+const d1 = SH.dilateMask(dot, mw, mh, 1);
+assert.strictEqual(d1[9 * mw + 9], 1);
+assert.strictEqual(d1[11 * mw + 11], 1);
+assert.strictEqual(d1[8 * mw + 10], 0);
+assert.strictEqual(d1[10 * mw + 10], 1);
+const d2 = SH.dilateMask(dot, mw, mh, 2);
+assert.strictEqual(d2[8 * mw + 8], 1);
+assert.strictEqual(d2[7 * mw + 10], 0);
+assert.deepStrictEqual(Array.from(SH.dilateMask(dot, mw, mh, 0)), Array.from(dot));
+// floodRegionMask: barrier frame with a 1px gap leaks at gap 0 and closes at gap 1
+const frame = new Uint8Array(mw * mh);
+for (let x = 2; x < 18; x++) { frame[2 * mw + x] = 1; frame[17 * mw + x] = 1; }
+for (let y = 2; y < 18; y++) { frame[y * mw + 2] = 1; frame[y * mw + 17] = 1; }
+frame[2 * mw + 10] = 0; // 1px gap in top edge
+const regLeak = SH.floodRegionMask(frame, mw, mh, 10, 10);
+assert.strictEqual(regLeak.touchesBorder, true);
+assert.strictEqual(SH.floodRegionMask(frame, mw, mh, 2, 2), null);
+assert.strictEqual(SH.floodRegionMask(frame, mw, mh, -1, 0), null);
+const frameClosed = SH.dilateMask(frame, mw, mh, 1);
+const regClosed = SH.floodRegionMask(frameClosed, mw, mh, 10, 10);
+assert.strictEqual(regClosed.touchesBorder, false);
+assert(regClosed.count > 100);
+// contour fill shapes: outer ring + hole + styles
+const region = new Uint8Array(mw * mh);
+maskRect(region, 4, 4, 16, 16, 1);
+maskRect(region, 8, 8, 12, 12, 0);
+const cshapes = SH.maskToContourShapes(region, mw, mh, { fillColor: '#ff8800', color: 'none', strokeW: 0, simplify: 0.5 });
+assert.strictEqual(cshapes.length, 1);
+assert.strictEqual(cshapes[0].closed, true);
+assert.strictEqual(cshapes[0].fill.color, '#ff8800');
+assert.strictEqual(cshapes[0].w, 0);
+assert.strictEqual(cshapes[0].c, 'none');
+assert.strictEqual((cshapes[0].holes || []).length, 1);
+assert.strictEqual(SH.hitTestShapes(cshapes, 10, 10), -1); // hole excluded
+assert.strictEqual(SH.hitTestShapes(cshapes, 5, 5), 0);
+const cb = SH.shapeBounds(cshapes[0]);
+assert(cb.x >= 3.5 && cb.x <= 4.01 && cb.w > 11.5 && cb.w < 12.5, JSON.stringify(cb));
+assert(SH.shapeToSVG(cshapes[0], {}).includes('fill-rule="evenodd"'));
+// multiple disjoint outer regions produce multiple shapes
+const two = new Uint8Array(mw * mh);
+maskRect(two, 2, 2, 6, 6, 1);
+maskRect(two, 12, 12, 17, 17, 1);
+const tshapes = SH.maskToContourShapes(two, mw, mh, { fillColor: '#000' });
+assert.strictEqual(tshapes.length, 2);
+assert.strictEqual(SH.maskToContourShapes(new Uint8Array(mw * mh), mw, mh, {}).length, 0);
+
+}
 console.log('shape-engine tests OK');

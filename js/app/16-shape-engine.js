@@ -896,6 +896,167 @@
     return { ok: true, shapes: out };
   }
 
+  /* ---------------- Paint-bucket region helpers (gap closing + contour fill) ---------------- */
+  function dilateMask(mask, w, h, radius) {
+    const r = Math.max(0, Math.round(+radius || 0));
+    const out = new Uint8Array(w * h);
+    if (!mask || w <= 0 || h <= 0) return out;
+    if (!r) { out.set(mask); return out; }
+    const tmp = new Uint8Array(w * h);
+    // horizontal max within +-r (sliding count)
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let cnt = 0;
+      const end0 = Math.min(w - 1, r);
+      for (let x = 0; x <= end0; x++) if (mask[row + x]) cnt++;
+      for (let x = 0; x < w; x++) {
+        tmp[row + x] = cnt > 0 ? 1 : 0;
+        const add = x + r + 1, rem = x - r;
+        if (add < w && mask[row + add]) cnt++;
+        if (rem >= 0 && mask[row + rem]) cnt--;
+      }
+    }
+    // vertical max within +-r
+    for (let x = 0; x < w; x++) {
+      let cnt = 0;
+      const end0 = Math.min(h - 1, r);
+      for (let y = 0; y <= end0; y++) if (tmp[y * w + x]) cnt++;
+      for (let y = 0; y < h; y++) {
+        out[y * w + x] = cnt > 0 ? 1 : 0;
+        const add = y + r + 1, rem = y - r;
+        if (add < h && tmp[add * w + x]) cnt++;
+        if (rem >= 0 && tmp[rem * w + x]) cnt--;
+      }
+    }
+    return out;
+  }
+  function floodRegionMask(barrier, w, h, sx, sy) {
+    if (!barrier || w <= 0 || h <= 0) return null;
+    sx = Math.floor(+sx); sy = Math.floor(+sy);
+    if (!(sx >= 0 && sx < w && sy >= 0 && sy < h)) return null;
+    const si = sy * w + sx;
+    if (barrier[si]) return null;
+    const out = new Uint8Array(w * h);
+    const stack = new Int32Array(w * h);
+    let sp = 0, count = 0, touches = false;
+    out[si] = 1; stack[sp++] = si;
+    while (sp > 0) {
+      const i = stack[--sp]; count++;
+      const x = i % w, y = (i / w) | 0;
+      if (x === 0 || x === w - 1 || y === 0 || y === h - 1) touches = true;
+      if (x > 0 && !out[i - 1] && !barrier[i - 1]) { out[i - 1] = 1; stack[sp++] = i - 1; }
+      if (x < w - 1 && !out[i + 1] && !barrier[i + 1]) { out[i + 1] = 1; stack[sp++] = i + 1; }
+      if (y > 0 && !out[i - w] && !barrier[i - w]) { out[i - w] = 1; stack[sp++] = i - w; }
+      if (y < h - 1 && !out[i + w] && !barrier[i + w]) { out[i + w] = 1; stack[sp++] = i + w; }
+    }
+    return { mask: out, count: count, touchesBorder: touches };
+  }
+  function maskToContourShapes(mask, w, h, opts) {
+    opts = opts || {};
+    const unsimplified = [];
+    // directed lattice edges around filled cells (clockwise around the filled region)
+    const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h) ? (mask[y * w + x] ? 1 : 0) : 0;
+    const edges = new Map();
+    function addEdge(x1, y1, x2, y2, dir) {
+      const key = x1 + ',' + y1;
+      let arr = edges.get(key);
+      if (!arr) { arr = []; edges.set(key, arr); }
+      arr.push({ x1: x1, y1: y1, x2: x2, y2: y2, dir: dir, used: false });
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!mask[y * w + x]) continue;
+        if (!at(x, y - 1)) addEdge(x, y, x + 1, y, 0);
+        if (!at(x + 1, y)) addEdge(x + 1, y, x + 1, y + 1, 1);
+        if (!at(x, y + 1)) addEdge(x + 1, y + 1, x, y + 1, 2);
+        if (!at(x - 1, y)) addEdge(x, y + 1, x, y, 3);
+      }
+    }
+    const starts = [];
+    edges.forEach(function (arr) { for (let i = 0; i < arr.length; i++) starts.push(arr[i]); });
+    const turns = [1, 0, 3, 2]; // right, straight, left, back: hug the filled region on the right
+    for (let si = 0; si < starts.length; si++) {
+      let e = starts[si];
+      if (e.used) continue;
+      const ring = [];
+      let guard = 0;
+      const sx = e.x1, sy = e.y1;
+      while (e && !e.used && guard++ < 8000000) {
+        e.used = true;
+        ring.push([e.x1, e.y1]);
+        const vx = e.x2, vy = e.y2;
+        if (vx === sx && vy === sy) break;
+        const cands = edges.get(vx + ',' + vy) || [];
+        let pick = null;
+        for (let t = 0; t < turns.length && !pick; t++) {
+          const want = (e.dir + turns[t]) % 4;
+          for (let ci = 0; ci < cands.length; ci++) {
+            if (!cands[ci].used && cands[ci].dir === want) { pick = cands[ci]; break; }
+          }
+        }
+        e = pick;
+      }
+      if (ring.length < 4) continue;
+      // keep only corner vertices (drop collinear unit-step points)
+      const corners = [];
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[(i - 1 + ring.length) % ring.length], b = ring[i], c = ring[(i + 1) % ring.length];
+        const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        if (cross !== 0) corners.push(b);
+      }
+      if (corners.length < 3) continue;
+      let area2 = 0;
+      for (let i = 0; i < corners.length; i++) {
+        const a = corners[i], b = corners[(i + 1) % corners.length];
+        area2 += a[0] * b[1] - b[0] * a[1];
+      }
+      if (Math.abs(area2) / 2 < Math.max(0.5, +(opts.minArea) || 1)) continue;
+      const eps = (+opts.simplify != null) ? Math.max(0, +opts.simplify) : 0.8;
+      const simp = eps > 0 ? simplifyRingRDP(corners, eps) : corners;
+      if (simp.length < 3) continue;
+      unsimplified.push({ pts: simp, signed: area2, area: Math.abs(area2) / 2 });
+    }
+    const outers = [];
+    const holes = [];
+    for (let i = 0; i < unsimplified.length; i++) {
+      if (unsimplified[i].signed > 0) outers.push({ pts: unsimplified[i].pts, area: unsimplified[i].area, holes: [] });
+      else holes.push(unsimplified[i]);
+    }
+    for (let hi = 0; hi < holes.length; hi++) {
+      const hring = holes[hi].pts;
+      let hx = 0, hy = 0;
+      for (let k = 0; k < hring.length; k++) { hx += hring[k][0]; hy += hring[k][1]; }
+      hx /= hring.length; hy /= hring.length;
+      let best = -1, bestArea = Infinity;
+      for (let oi = 0; oi < outers.length; oi++) {
+        if (outers[oi].area < holes[hi].area) continue;
+        if (outers[oi].area >= bestArea) continue;
+        if (pointInPolygon(outers[oi].pts, hx, hy)) { best = oi; bestArea = outers[oi].area; }
+      }
+      if (best >= 0) outers[best].holes.push(hring);
+    }
+    const ox = +opts.ox || 0, oy = +opts.oy || 0;
+    const fill = normalizeFill(opts.fill != null ? opts.fill : (opts.fillColor || opts.color || '#3e9fe8')) || { type: 'solid', color: (opts.fillColor || opts.color || '#3e9fe8') };
+    const strokeW = Math.max(0, +opts.strokeW || 0);
+    const strokeColor = opts.color != null ? opts.color : 'none';
+    const shapes = [];
+    for (let oi = 0; oi < outers.length; oi++) {
+      const o = outers[oi];
+      const p = [];
+      for (let k = 0; k < o.pts.length; k++) p.push([o.pts[k][0] + ox, o.pts[k][1] + oy, 0.6, 0, 0, 0, 0, 'corner']);
+      const ns = { p: p, closed: true, fill: cloneStyleValue(fill), c: strokeColor, w: strokeW };
+      if (o.holes.length) {
+        ns.holes = o.holes.map(function (hr) {
+          const arr = [];
+          for (let k = 0; k < hr.length; k++) arr.push([hr[k][0] + ox, hr[k][1] + oy]);
+          return arr;
+        });
+      }
+      shapes.push(ns);
+    }
+    return shapes;
+  }
+
   const api = {
     clamp01: clamp01,
     fmt: fmt,
@@ -906,6 +1067,9 @@
     flattenShape: flattenShape,
     shapeHoleRings: shapeHoleRings,
     booleanShapes: booleanShapes,
+    dilateMask: dilateMask,
+    floodRegionMask: floodRegionMask,
+    maskToContourShapes: maskToContourShapes,
     widthAtNode: widthAtNode,
     shapeWidthProfile: shapeWidthProfile,
     hasWidthProfile: hasWidthProfile,
@@ -1024,7 +1188,74 @@
   }
   window.__upgradeVecBase = shapeVecBase;
 
-  /* Fill tool integration: fill topmost closed vector shape under the pointer. */
+  /* Fill tool integration (contour fill): when the click is not inside an existing closed
+     shape, flood-fill the area bounded by vector strokes (Gap close bridges small gaps in the
+     linework), trace the closed region contour, and add an editable filled vector shape.
+     Returns false when no closed region is found so the raster fill fallback can run. */
+  function tryContourFillAt(list, x, y) {
+    const Wc = (typeof W !== 'undefined' && +W > 0) ? Math.round(+W) : 0;
+    const Hc = (typeof H !== 'undefined' && +H > 0) ? Math.round(+H) : 0;
+    if (!Wc || !Hc) return false;
+    if (!(x >= 0 && y >= 0 && x < Wc && y < Hc)) return false;
+    let strokeCount = 0;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (s && (+s.w || 0) > 0 && s.c && s.c !== 'none') strokeCount++;
+    }
+    if (!strokeCount) return false;
+    const c = document.createElement('canvas');
+    c.width = Wc; c.height = Hc;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return false;
+    g.clearRect(0, 0, Wc, Hc);
+    g.strokeStyle = '#000';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.globalAlpha = 1;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s || !((+s.w || 0) > 0) || !s.c || s.c === 'none') continue;
+      g.lineWidth = Math.max(1, +s.w || 1);
+      SH.traceShape(g, s, false);
+      g.stroke();
+    }
+    let img;
+    try { img = g.getImageData(0, 0, Wc, Hc).data; } catch (e) { return false; }
+    const barrier = new Uint8Array(Wc * Hc);
+    let any = 0;
+    for (let i = 0, p = 3; i < barrier.length; i++, p += 4) { if (img[p] > 24) { barrier[i] = 1; any++; } }
+    if (!any) return false;
+    const gapEl = document.getElementById('fillGap');
+    const gap = Math.max(0, Math.min(12, Math.round(+(gapEl ? gapEl.value : 2) || 0)));
+    const closed = gap > 0 ? SH.dilateMask(barrier, Wc, Hc, gap) : barrier;
+    const region = SH.floodRegionMask(closed, Wc, Hc, Math.floor(x), Math.floor(y));
+    if (!region || !region.count) return false;
+    if (region.touchesBorder) {
+      flashMsg('No closed vector region here (open to canvas edge); using raster fill');
+      return false;
+    }
+    const grown = gap > 0 ? SH.dilateMask(region.mask, Wc, Hc, gap) : region.mask;
+    const shapes = SH.maskToContourShapes(grown, Wc, Hc, {
+      fillColor: (typeof color !== 'undefined' ? color : '#3e9fe8'),
+      color: 'none', strokeW: 0, simplify: 1.4
+    });
+    if (!shapes.length) return false;
+    if (typeof vecPush === 'function') vecPush();
+    // Insert beneath existing vector shapes so the new fill tucks under the linework.
+    for (let k = shapes.length - 1; k >= 0; k--) list.unshift(shapes[k]);
+    if (typeof PATH !== 'undefined') { PATH.sels = []; PATH.sel = 0; PATH.node = -1; }
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
+    if (typeof window.__syncVecStopsUI === 'function') window.__syncVecStopsUI();
+    syncVecWidthUI();
+    if (typeof render === 'function') render();
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    flashMsg('Closed region filled with vector shape' + (gap > 0 ? ' (gap close ' + gap + 'px)' : ''));
+    return true;
+  }
+  window.__tryContourFillAt = tryContourFillAt;
+
+  /* Fill tool integration: fill topmost closed vector shape under the pointer, otherwise try contour fill. */
   function shapeFillAt(p) {
     if (typeof cur === 'undefined' || typeof frames === 'undefined' || typeof LM === 'undefined') return false;
     if (!LM[cur.l] || LM[cur.l].v === 0 || isRig(cur.l)) return false;
@@ -1045,7 +1276,7 @@
       x = lp[0]; y = lp[1];
     }
     const idx = SH.hitTestShapes(list, x, y);
-    if (idx < 0) return false;
+    if (idx < 0) return tryContourFillAt(list, x, y);
     if (typeof vecPush === 'function') vecPush();
     const s = list[idx];
     s.closed = true;
