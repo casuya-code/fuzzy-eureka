@@ -1894,6 +1894,22 @@
         ctx.fillText('F' + (p.f + 1) + ' ' + meFmt(prop, p.val, true), kx, ly);
       }
     }
+    // Bezier tangent handles for current segment (scoped: edits segment cubic-bezier ease)
+    const g = { w:w, h:h, x0:x0, x1:x1, y0:y0, y1:y1, min:min, max:max, n:n };
+    const segCur = meCurrentSegment();
+    const ch = meCurveHandles(g, prop, segCur);
+    if (ch) {
+      ctx.save();
+      ctx.strokeStyle='rgba(255,210,120,.72)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(ch.x0,ch.y0); ctx.lineTo(ch.p1.x,ch.p1.y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ch.x1,ch.y1); ctx.lineTo(ch.p2.x,ch.p2.y); ctx.stroke();
+      const drawH=(p,fill)=>{ ctx.fillStyle=fill; ctx.strokeStyle='#fff3c4'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(p.x,p.y,4.5,0,Math.PI*2); ctx.fill(); ctx.stroke(); };
+      drawH(ch.p1,'#ffb454');
+      drawH(ch.p2,'#ffd37a');
+      ctx.fillStyle='rgba(255,226,160,.92)'; ctx.font='10px "Cascadia Mono", ui-monospace, monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
+      ctx.fillText('segment bezier (ease)', Math.min(w-150, Math.max(x0+4, (ch.p1.x+ch.p2.x)/2 - 40)), y0+4);
+      ctx.restore();
+    }
     if (_meBox) {
       const bx0=Math.min(_meBox.x0,_meBox.x1), bx1=Math.max(_meBox.x0,_meBox.x1), by0=Math.min(_meBox.y0,_meBox.y1), by1=Math.max(_meBox.y0,_meBox.y1);
       ctx.save(); ctx.strokeStyle='rgba(125,249,255,.9)'; ctx.fillStyle='rgba(125,249,255,.12)'; ctx.lineWidth=1;
@@ -1950,6 +1966,50 @@
     const t = (g.y1 - y) / Math.max(1, g.y1 - g.y0);
     return g.min + t * (g.max - g.min);
   }
+  let _meCurveDrag = null;
+  function meCurrentSegment() {
+    const s = timelineScene();
+    const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+    if (!tr || !Array.isArray(tr.keyframes)) return null;
+    const keys = tr.keyframes.slice().filter(k=>Number.isFinite(+k.f)).sort((a,b)=>+a.f-+b.f);
+    if (keys.length < 2) return null;
+    let a = null, b = null;
+    for (let i=0;i<keys.length-1;i++){ const k0=keys[i], k1=keys[i+1]; if (cur.f >= +k0.f && cur.f <= +k1.f){ a=k0; b=k1; break; } }
+    if (!a){ // fallback: segment starting at current key
+      const i = keys.findIndex(k=>+k.f===+cur.f);
+      if (i>=0 && i<keys.length-1){ a=keys[i]; b=keys[i+1]; }
+    }
+    if (!a || !b) return null;
+    return {a,b,tr};
+  }
+  function meSegmentEase(seg){
+    if(!seg) return 'linear';
+    // prefer span starting at a.f
+    if(seg.tr && Array.isArray(seg.tr.spans)){
+      const sp = seg.tr.spans.find(x=>x && +x.from===+seg.a.f && +x.to===+seg.b.f);
+      if(sp && sp.ease!=null) return sp.ease;
+    }
+    return seg.a.ease != null ? seg.a.ease : 'linear';
+  }
+  function meCurveHandles(g, prop, seg){
+    if(!g || !seg) return null;
+    const c = easeToControl(meSegmentEase(seg));
+    const f0=+seg.a.f, f1=+seg.b.f; if(!(f1>f0)) return null;
+    const v0 = meRawToDisp(prop, meValueAtFrame(seg.tr, prop, f0));
+    const v1 = meRawToDisp(prop, meValueAtFrame(seg.tr, prop, f1));
+    const x0 = g.x0 + ((f0 - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+    const x1p= g.x0 + ((f1 - 0) / Math.max(1,g.n-1)) * (g.x1-g.x0);
+    const y0 = g.y1 - ((v0-g.min)/Math.max(1e-9,(g.max-g.min))) * (g.y1-g.y0);
+    const y1p= g.y1 - ((v1-g.min)/Math.max(1e-9,(g.max-g.min))) * (g.y1-g.y0);
+    const dx = x1p-x0; const dv = v1-v0;
+    const p1x = x0 + dx * c.x1;
+    const p1v = v0 + dv * c.y1;
+    const p2x = x0 + dx * c.x2;
+    const p2v = v0 + dv * c.y2;
+    const p1y = g.y1 - ((p1v-g.min)/Math.max(1e-9,(g.max-g.min))) * (g.y1-g.y0);
+    const p2y = g.y1 - ((p2v-g.min)/Math.max(1e-9,(g.max-g.min))) * (g.y1-g.y0);
+    return {seg,c,f0,f1,v0,v1,x0,x1:x1p,y0,y1:y1p,p1:{x:p1x,y:p1y},p2:{x:p2x,y:p2y}};
+  }
   function onMotionGraphPointerDown(ev) {
     if (window.__procBlock && window.__procBlock()) return;
     if (!motionEditorOpen() || !_meGeom) return;
@@ -2005,6 +2065,24 @@
       if (ev.preventDefault) ev.preventDefault();
       return;
     }
+    // tangent handle hit (value-curve bezier, per segment) - scoped
+    if (motionEditorEditable()) {
+      const seg = meCurrentSegment();
+      const prop = motionSelectedProp();
+      const ch = meCurveHandles(g, prop, seg);
+      if (ch) {
+        const d1 = Math.hypot(pos.x-ch.p1.x, pos.y-ch.p1.y);
+        const d2 = Math.hypot(pos.x-ch.p2.x, pos.y-ch.p2.y);
+        const which = (d1<=8 && d1<=d2) ? 'p1' : (d2<=8 ? 'p2' : null);
+        if (which) {
+          _meCurveDrag = { pointerId: ev.pointerId, which, prop, ch, before: captureTimeline(), moved:false };
+          const cv = el('meGraph');
+          if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+          if (ev.preventDefault) ev.preventDefault();
+          return;
+        }
+      }
+    }
     // box select on empty area
     if (ev.shiftKey || ev.ctrlKey || ev.metaKey || !ev.altKey) {
       _meBox = { pointerId: ev.pointerId, x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y, additive: !!ev.shiftKey };
@@ -2022,6 +2100,40 @@
       const pos = motionGraphPos(ev); if (!pos) return;
       _meBox.x1 = pos.x; _meBox.y1 = pos.y;
       drawMotionGraph();
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (_meCurveDrag && ev.pointerId === _meCurveDrag.pointerId) {
+      const pos = motionGraphPos(ev); if (!pos) return;
+      const g = _meGeom; const cd = _meCurveDrag; const ch = cd.ch;
+      if (!g || !ch) return;
+      const dx = ch.x1 - ch.x0; const dv = ch.v1 - ch.v0;
+      const t = Math.max(0, Math.min(1, (pos.x - ch.x0) / Math.max(1e-9, dx)));
+      const vAt = g.min + ((g.y1 - pos.y) / Math.max(1, g.y1-g.y0)) * (g.max-g.min);
+      const yNorm = dv === 0 ? 0 : ((vAt - ch.v0) / dv);
+      const ctrl = Object.assign({}, ch.c);
+      if (cd.which === 'p1') { ctrl.x1 = t; ctrl.y1 = Math.max(-2, Math.min(2, yNorm)); }
+      else { ctrl.x2 = t; ctrl.y2 = Math.max(-2, Math.min(2, yNorm)); }
+      // keep ordering sane
+      if (ctrl.x1 > ctrl.x2) { if (cd.which==='p1') ctrl.x2 = ctrl.x1; else ctrl.x1 = ctrl.x2; }
+      const ease = { type:'cubic-bezier', x1:+ctrl.x1.toFixed(4), y1:+ctrl.y1.toFixed(4), x2:+ctrl.x2.toFixed(4), y2:+ctrl.y2.toFixed(4) };
+      const s = timelineScene();
+      if (s) {
+        // apply to span for segment if possible, else key
+        if (window.AvaTimeline && typeof window.AvaTimeline.setLayerSpan === 'function') {
+          const kind = (function(){ try{ const tr=s.layerTimeline&&s.layerTimeline[String(cur.l)]; const sp=tr&&Array.isArray(tr.spans)?tr.spans.find(x=>x&&+x.from===ch.f0&&+x.to===ch.f1):null; return (sp&&sp.kind)||'motion'; }catch(_){ return 'motion'; } })();
+          window.AvaTimeline.setLayerSpan(s, cur.l, ch.f0, ch.f1, kind, ease);
+        }
+        const tr = window.AvaTimeline.getLayerTrack(s, cur.l);
+        const k = tr && Array.isArray(tr.keyframes) ? tr.keyframes.find(x=>+x.f===ch.f0) : null;
+        if (k) k.ease = ease;
+        commitTimelineScene();
+        setMotionEaseControls(ease);
+        syncMotionEaseUI();
+      }
+      cd.moved = true;
+      if (typeof sync === 'function') sync();
+      refreshMotionEditor();
       if (ev.preventDefault) ev.preventDefault();
       return;
     }
@@ -2105,6 +2217,20 @@
         _meSel = new Set();
       }
       drawMotionGraph();
+      return;
+    }
+    if (_meCurveDrag && ev.pointerId === _meCurveDrag.pointerId) {
+      const d = _meCurveDrag; _meCurveDrag = null;
+      const cv = el('meGraph');
+      if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      if (d.moved) {
+        commitTimelineScene();
+        pushTimelineHistory(d.before, captureTimeline(), 'Edit value curve segment');
+        notify('Value curve updated');
+        if (typeof sync === 'function') sync();
+      } else {
+        drawMotionGraph();
+      }
       return;
     }
     if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
