@@ -290,31 +290,31 @@ function buildLocalDirectorPlan(promptText){
   const isPunch=has('punch','hit','strike','jab');
   const isBounce=has('bounce','bounc');
   const isDash=has('dash','rush','sprint','charge');
-  const isWindow=has('window','desktop','dialog','popup','error');
+  const isWindow=has('window','desktop','dialog','popup','error','notification','button','file','folder');
   const moveMotion=isBounce?'dampedBounce':isDash?'anticipationSnap':'parabolicArc';
   const movePose=isBounce?'landingCrouch':isDash?'hoverGuard':'tuckedFlip';
   const moveName=isKick?'kick':(isPunch?'punch':'kick');
   const moveVerb=moveName==='kick'?'Flying kick':'Punch';
   const hitMotion=isDash?'anticipationSnap':'parabolicArc';
-  const title=isWindow?'Local Quick Plan: Window Smash':(isBounce?'Local Quick Plan: Bounce Assault':'Local Quick Plan: Hero Strike');
+  const title=isWindow?'Local Quick Plan: Everyday Problem -> Payoff':'Local Quick Plan: Problem -> Escalation -> Payoff';
   const steps=[{
-    instruction:'At 0.0s, click +Rig to create the hero, choose Overshoot settle + Hover Guard, then click (180, 420).',
-    shortHint:'Place hero (0.0s)',atTime:0,requiredTool:'addStickman',requiredMotion:'overshootSettle',requiredPose:'hoverGuard',
+    instruction:'At 0.0s, set up the familiar problem: click +Rig to place the hero, choose Overshoot settle + Hover Guard, then click (180, 420).',
+    shortHint:'Setup problem (0.0s)',atTime:0,requiredTool:'addStickman',requiredMotion:'overshootSettle',requiredPose:'hoverGuard',
     from:{x:180,y:420},target:{x:180,y:420},tolerance:40
   }];
   if(isWindow) steps.push({
-    instruction:'At 0.0s, click Desktop window to draw the UI target near (640, 250), then click (640, 250).',
-    shortHint:'Add window target (0.0s)',atTime:0,requiredTool:'addWindow',
+    instruction:'At 0.0s, add the visual twist/obstacle: click Desktop window and place the UI target near (640, 250), then click (640, 250).',
+    shortHint:'Add twist/obstacle (0.0s)',atTime:0,requiredTool:'addWindow',
     from:{x:640,y:250},target:{x:640,y:250},tolerance:40
   });
   steps.push({
-    instruction:`At 1.0s, select Move, ${DIRECTOR_MOTION_LABELS[moveMotion]} and ${DIRECTOR_POSE_LABELS[movePose]}, then click (360, 190).`,
-    shortHint:'Approach / wind-up (1.0s)',atTime:1,requiredTool:'selectMove',requiredMotion:moveMotion,requiredPose:movePose,
+    instruction:`At 1.0s, escalate the action: select Move, ${DIRECTOR_MOTION_LABELS[moveMotion]} and ${DIRECTOR_POSE_LABELS[movePose]}, then click (360, 190) for the wind-up/approach.`,
+    shortHint:'Escalation (1.0s)',atTime:1,requiredTool:'selectMove',requiredMotion:moveMotion,requiredPose:movePose,
     from:{x:180,y:420},target:{x:360,y:190},tolerance:40
   });
   steps.push({
-    instruction:`At 1.7s, click Impact shake (or Impact flash) with ${DIRECTOR_MOTION_LABELS[hitMotion]} + Flying Kick, then click (640, 250).`,
-    shortHint:moveVerb+' impact (1.7s)',atTime:1.7,requiredTool:'addImpact',requiredMotion:hitMotion,requiredPose:'flyingKick',
+    instruction:`At 1.7s, deliver the clever payoff: click Impact shake (or Impact flash) with ${DIRECTOR_MOTION_LABELS[hitMotion]} + Flying Kick, then click (640, 250) for the impact/reversal beat.`,
+    shortHint:moveVerb+' payoff (1.7s)',atTime:1.7,requiredTool:'addImpact',requiredMotion:hitMotion,requiredPose:'flyingKick',
     from:{x:360,y:190},target:{x:640,y:250},tolerance:40
   });
   return {title,sceneScore:78,missingSuggestions:[],qaReport:{passed:true,warnings:[]},steps};
