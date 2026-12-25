@@ -65,6 +65,8 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 
 ## Remaining work (planned slices)
 
+> **Execution mode:** go straight down `Direct execution order (all remaining work)` below. One verified slice per step; keep moving forward instead of re-listing partial status.
+
 ### 1) Symbols/library: live symbol definitions + instances (highest value)
 **Goal:** move from raster-cycle/nested-cycle foundations to reusable symbol definitions with live instance editing.
 
@@ -272,19 +274,57 @@ Safety: no `eval` for user scripts; whitelist actions.
 3. **Plugin/extension hooks**: documented `window.__*` extension points + command registry.
 4. **Desktop packaging**: PWA install/desktop wrapper (Tauri/Electron decision) after web parity stabilizes.
 
-## Recommended execution order (next 12 slices)
-1. Symbol definition model + instance references definition (data/render).
-2. Edit-in-place symbol mode (open/save/exit breadcrumb).
-3. Instance properties panel (loop/start/speed).
-4. Brush stabilizer/smoothing (drawing feel quick win).
-5. Pointer pressure + taper + small brush presets.
-6. Folder nesting semantics (true parent/child).
-7. Mask-layer type semantics/UI.
-8. Vector transform box + multi-select basics.
-9. Gradient on-canvas handles.
-10. Stroke profile/width tool (basic).
-11. Motion editor panel (basic property graph).
-12. Audio per-track mute/solo/fade/trim (playback + export).
+## Direct execution order (all remaining work)
+Execution rule: work straight down this list, one verified slice per step; do not pause to re-summarize partial status. Update only the item you finish.
+
+1. Symbols: symbol definition model + instance references (1.1, 1.2).
+2. Symbols: finish edit-in-place symbol mode (1.3).
+3. Symbols: finish instance properties panel (1.4).
+4. Brush: finish stabilizer/smoothing polish (2.1).
+5. Brush: finish pointer pressure + taper presets (2.2).
+6. Brush: finish brush presets persistence (2.3).
+7. Vector: finish selection/transform box + multi-select workflow (3.1).
+8. Vector: finish stroke profiles & width tool (3.2).
+9. Vector: finish gradient on-canvas handles (3.3).
+10. Vector: finish snapping/guides snap targets + smart guides (3.6).
+11. Vector: finish SVG import/export fidelity gaps (3.7).
+12. Timeline: folder reorder/block semantics + multi-select drag (4.1).
+13. Timeline: finish mask-layer semantics/UI (4.2).
+14. Timeline: shape tween v2 topology remap / preview / hint editor (4.4).
+15. Timeline: motion editor independent value curves, graph span editing, box-transform tools (4.5).
+16. Timeline: drag-box/discontinuous selection + thumbnail reorder (4.6).
+17. Audio: finish per-track controls consistency (7.1).
+18. Audio: finish fade/trim handles UX (7.2).
+19. Audio: waveform region selection/markers UX (7.3).
+20. Audio: finish export mix alignment + per-track envelopes (7.4).
+21. Audio: finish lip-sync cue mapping / viseme mapping (7.5).
+22. Rigging: bone layer UX hardening (5.1).
+23. Rigging: IK constraints / pole targets (5.2).
+24. Rigging: mesh warp (5.3).
+25. Rigging: weight painting (5.4).
+26. Rigging: rig presets/templates (5.5).
+27. Text/filters/camera: finish text object + text-to-vector parity (6.1, 6.2).
+28. Text/filters/camera: filter stack UI (6.3).
+29. Text/filters/camera: 3D camera / parallax (6.4).
+30. Text/filters/camera: blend/effect presets (6.5).
+31. Workflow polish: color palette/swatches + saved styles (9.1).
+32. Workflow polish: unified library/assets panel (9.2).
+33. Workflow polish: onion-skin + transform ergonomics (9.3).
+34. Workflow polish: recovery snapshots / versions (9.4).
+35. Workflow polish: keyboard shortcut map/customization (9.5).
+36. Runtime/export: runtime player model (8.1).
+37. Runtime/export: action editor UI (8.2).
+38. Runtime/export: components (8.3).
+39. Runtime/export: HTML5 export bundle (8.4).
+40. Runtime/export: input events (8.5).
+41. Interop: PSD/AI best-effort import (10.1).
+42. Interop: GIF export + metadata (10.2).
+43. Interop: SWF/FLA real converter path or guidance only (10.3).
+44. Interop: project interchange schema versioning/migrations (10.4).
+45. Desktop/perf: performance pass (11.1).
+46. Desktop/perf: large project memory handling (11.2).
+47. Desktop/perf: plugin/extension hooks + command registry (11.3).
+48. Desktop/perf: PWA/desktop packaging (11.4).
 
 ## Definition of done for a slice
 - Feature works in UI and in playback/render where applicable.
