@@ -415,6 +415,24 @@ assert.strictEqual(swScene.cameraTimeline, swCam);
 T.swapFrames(swScene, 1, 1);
 assert.deepStrictEqual(swScene.layerTimeline[1].keyframes.map(k => k.f), [0, 2, 4], 'swap same frame is a no-op');
 
+// reorderFrames remaps keys/spans/camera/fx/flash/caps to the new frame positions
+{
+  const ro = makeFrScene();
+  ro.fx = [{ f: 0 }, { f: 2 }];
+  ro.flashes = [{ f: 4 }];
+  ro.caps = [{ a: 0, b: 1 }, { a: 2, b: 4 }];
+  assert.strictEqual(T.reorderFrames(ro, [1, 2, 3, 4, 0]), true);
+  assert.deepStrictEqual(ro.layerTimeline[1].keyframes.map(k => [k.f, k.props.x]), [[1, 20], [3, 40], [4, 0]]);
+  assert.deepStrictEqual(ro.layerTimeline[1].spans.map(sp => [sp.from, sp.to]), [[1, 3], [1, 4]]);
+  assert.deepStrictEqual(ro.cameraTimeline.map(k => [k.f, k.x]), [[1, 20], [3, 40], [4, 10]]);
+  assert.deepStrictEqual(ro.fx.map(c => c.f), [1, 4]);
+  assert.deepStrictEqual(ro.flashes.map(c => c.f), [3]);
+  assert.deepStrictEqual(ro.caps.map(c => [c.a, c.b]), [[0, 4], [1, 3]]);
+  assert.strictEqual(T.reorderFrames(ro, [0, 0, 1, 2, 3]), false, 'duplicate order rejected');
+  assert.strictEqual(T.reorderFrames(ro, [1, 2]), false, 'short order rejected (must cover all frames)');
+  assert.strictEqual(T.reorderFrames(ro, null), false);
+}
+
 // --- Motion editor helpers: sampleLayerProp + setLayerEase ---
 const meTrack = {
   keyframes: [

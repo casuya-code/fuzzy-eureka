@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-24.4` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-25.117` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -205,7 +205,7 @@ This chapter explains every top bar control and what it does.
   3. Wait for export to finish and save/download the file.
 
 ### 4.4 Frame PNG
-- **What it does:** exports the current frame as a PNG image.
+- **What it does:** exports the current frame as a PNG image using the shared deterministic frame-at-time render contract (same frame/camera/layer/caption/flash sampling as playback/video).
 - **Alpha behavior:** if **Alpha** is checked, background is transparent.
 - **How to use:**
   1. Go to the frame you want.
@@ -213,7 +213,7 @@ This chapter explains every top bar control and what it does.
   3. Click **Frame PNG**.
 
 ### 4.5 Spritesheet
-- **What it does:** exports the selected frame range (From/To) into one PNG spritesheet grid.
+- **What it does:** exports the selected frame range (From/To) into one PNG spritesheet grid, rendering each frame through the same shared contract.
 - **Alpha behavior:** if **Alpha** is checked, background is transparent.
 - **How to use:**
   1. Set **From** and **To**.
@@ -221,7 +221,7 @@ This chapter explains every top bar control and what it does.
   3. Click **Spritesheet**.
 
 ### 4.6 PNG Seq
-- **What it does:** exports the selected frame range (From/To) as individual PNG files inside a ZIP.
+- **What it does:** exports the selected frame range (From/To) as individual PNG files inside a ZIP, rendering each frame through the same shared contract.
 - **Alpha behavior:** if **Alpha** is checked, frames are transparent.
 - **How to use:**
   1. Set **From** and **To**.
@@ -517,6 +517,12 @@ The timeline is at the bottom. This is where you control frames, playback, timin
 
 ### 7.9 12 FPS / 24 FPS
 - **What they do:** quick FPS presets.
+- **12/24 dual:** click `12/24 dual` in the timeline bar to switch to a 24 fps render timeline with a 12 fps pose lane strip under the thumbnails. Slots P1, P2, ... group frame pairs (1-2, 3-4, ...); click the numbered frame buttons to jump to either 24 fps frame.
+- **Pose key 12:** snaps to the even frame of the current slot, marks it as a pose frame and sets the active-layer transform key.
+- **Render key 24:** sets a transform key on the exact current 24 fps frame.
+- **Sync slots:** marks even frames as 12 fps pose frames and clears stale pose marks on odd frames.
+- **Turning it off:** restores the previous FPS, on-twos setting and pose-step flag.
+- **Limit:** the lane is an authoring view over the same frame list, not a second stored animation track; rig poses still use pose keys.
 
 ### 7.10 Auto-key
 - **What it does:** when on, Move/Rotate/Scale drags and toolbar Spin buttons create or update a transform keyframe on the active raster layer at the current frame instead of only changing that frame.
@@ -533,7 +539,10 @@ This row controls timeline animation for the active layer.
 - **Type:** Motion / Classic / Shape.
 - **Ease:** Linear, Ease in-out, Ease out, Ease in, Hold, Custom cubic.
 - **Custom cubic:** P1x,P1y,P2x,P2y bezier control points.
-- **Add span:** creates an interpolation span between From and To frames (creates keys at endpoints if missing).
+- **Rot:** classic tween rotation mode for the span (Auto/CW/CCW/None).
+- **Orient path:** rotates the layer to follow the motion path tangent.
+- **Create/Edit path / Clear path:** creates or edits an on-stage motion path for the selected Motion/Classic span. Drag middle points to reshape, drag handles to curve a segment, click the path to add a point, double-click a middle point to delete it. Endpoints follow the span start/end key positions. Clear path removes the custom path.
+- **Add span:** creates an interpolation span between From and To frames (creates keys at endpoints if missing) and stores the selected tween controls/path as a span tween object.
 - **Remove span:** removes explicit span(s) covering the current frame.
 - **Auto spans:** removes explicit span list so adjacent keys interpolate automatically.
 - **Hold only:** keeps keys as holds with no interpolation.
@@ -546,15 +555,17 @@ Important notes:
 ### 7.12 Motion editor
 - **What it does:** opens/closes a graph panel for the active layer.
 - **Property options:** X, Y, Rotation (degrees), Scale X, Scale Y, Opacity (0-1).
-- **What the graph shows:** sampled timeline values with key diamonds, frame ticks, a playhead, and value labels.
+- **What the graph shows:** sampled timeline values with key diamonds, frame ticks, a playhead, value labels, bezier tangent handles, and orange span-boundary handles.
 - **How to use:**
   1. Click **Motion editor**.
   2. Pick a Property.
-  3. Click a key diamond (or frame position) to jump/select a key.
-  4. Drag a key diamond up/down to edit its value in one undo step (converted to radians for Rotation, clamped 0-1 for Opacity).
-  5. Use Key dropdown and `â—€ Key` / `Key â–¶` to jump between keys.
-  6. Edit Value and press Enter or click Add key / Update key to create or update a full transform key with that property and selected ease.
-- **Easing in motion editor:** edits the key at the current frame and any explicit outgoing span starting at that key. If the frame has no key yet, chosen ease is stored when Add key creates one.
+  3. Click/drag a key diamond to select and edit value (Alt for finer control).
+  4. Drag horizontally to retime key(s). Alt+drag a multi-key selection to scale values/retime around the selection.
+  5. Box-select with Shift/Alt drag. Drag selected box handles to scale/retime. Ctrl-drag on empty graph area creates a span range.
+  6. Click a segment to select that span and sync From/To/Ease controls; drag orange span-edge/body handles to edit/move explicit spans (span-body drag also moves keys inside the span).
+  7. Use Key dropdown and jump buttons to move between keys.
+  8. Edit Value and press Enter or Add key / Update key to create/update a full transform key.
+- **Easing in motion editor:** tangent-handle edits update segment easing; per-property curve edits are stored as per-key `propEase` for that property (separate from shared key/span ease where set). Use **Prop curves** to see/select per-property curves on the current segment key, **Apply ease to all props** to copy the selected property ease/curve to every property, **Clear prop curve** to remove the selected property's curve, or **Clear all prop curves** to reset all. **All props** overlays normalized curves for all properties; click an overlay curve to select/edit that property. Span controls still edit shared span/key ease.
 - **Undo:** motion editor edits use timeline undo snapshots (Ctrl/Cmd+Z).
 - **Rig layers:** use pose keyframes and show a graph hint instead of editable keys.
 - **Nested edit mode:** disables scene timeline editing.
@@ -604,27 +615,32 @@ Each frame thumbnail can show markers:
 - **What they do:** move current frame earlier/later in timeline, swapping layer timeline keys, camera keys and legacy layer keys between the two frames.
 
 ### 7.24 Reverse range
-- **What it does:** reverses frame order inside the From/To range and remaps timeline/camera/FX/flash markers in that range.
+- **What it does:** reverses frame order inside the contiguous From/To range and remaps timeline/camera/FX/flash/caption markers in that range.
+- **Needs:** a contiguous From/To range or contiguous selection; non-contiguous selections are rejected.
 
 ### 7.25 Duplicate range
-- **What it does:** duplicates the From/To frame range and appends the copies to the end of the scene.
+- **What it does:** duplicates the selected frames (discontinuous multi-selection or From/To range) and appends the copies to the end of the scene.
+- **Remap:** timeline/camera/FX/flash/caption markers shift to stay attached to their frames.
 
 ### 7.26 Insert / Remove range
-- **Insert range:** adds blank frames after To, matching the From/To frame count, and shifts layer timeline keys/spans, camera keys, legacy layer keys, FX clips, flashes, captions and frame range selection forward.
-- **Remove range:** deletes the From/To frames (keeps at least one frame), drops keys/clips on those frames and shifts later ones back; captions are trimmed/dropped if they no longer cover a frame.
+- **Insert range:** adds blank frames after To, matching the contiguous From/To frame count (non-contiguous selections are rejected), and shifts layer timeline keys/spans, camera keys, legacy layer keys, FX clips, flashes, captions and frame range selection forward.
+- **Remove range:** deletes the From/To frames or the selected multi-frame set (keeps at least one frame), drops keys/clips on those frames and shifts later ones back; captions are trimmed/dropped if they no longer cover a frame.
 
 ### 7.27 Copy / Paste range
-- **Copy range:** stores the From/To frames.
+- **Copy range:** stores the selected frames (discontinuous multi-selection or From/To range).
 - **Paste range:** inserts independent copies after the current frame (requires same layer count).
-- **Behavior:** timeline keyframes/spans, camera keys, legacy layer keys and scene FX/flash/caption markers shift to stay attached to their frames.
+- **Behavior:** timeline keyframes/spans, camera keys, legacy layer keys, scene FX/flash/caption markers and frame selection shift to stay attached to their frames. Normal Copy/Paste buttons also act on the selected frames when a range or frame selection is active.
 
 ### 7.28 Multi-frame selection
-- **How:** click a frame then Shift+click another frame to select the contiguous range.
-- **Result:** From/To fields update and selected thumbnails are outlined.
-- **Also:** typing From/To highlights the selected range.
+- **Click:** selects that frame on its own; a single selection updates From/To to that frame and clears other selected frames.
+- **Shift+click:** selects a contiguous range; the From/To fields update and selected thumbnails are outlined.
+- **Ctrl/Cmd+click:** toggles individual frames for a discontinuous selection.
+- **Drag-box:** Alt+drag on thumbnails, or drag on an empty timeline area, draws a dashed selection box; hold Ctrl/Cmd while dragging to add hits to the existing selection.
+- **Result:** contiguous selections update From/To; discontinuous selections clear From/To and the info line shows the selected count. Delete, Copy, Duplicate, Remove range, Tag range and drag-reorder act on the selected frames.
+- **Also:** typing From/To highlights the selected range. Set In / Set Out or Alt/Shift+click on the waveform set range endpoints.
 
 ### 7.29 Tag range
-- **What it does:** applies the current Label field (if non-empty) and Tag color to every frame in the From/To range.
+- **What it does:** applies the current Label field (if non-empty) and Tag color to the selected frames (or the From/To range when nothing is selected). If the Label field is empty, Tag range clears labels/colors on those frames.
 
 ### 7.30 Hold + / Hold -
 - **What they do:** change how long current frame is held (frame exposure).
@@ -633,7 +649,22 @@ Each frame thumbnail can show markers:
 ### 7.31 Frame thumbnails
 - **Click:** select frame.
 - **Shift+click:** select a contiguous From/To range (outlined).
+- **Ctrl/Cmd+click:** toggle discontinuous selection.
+- **Alt+drag:** draw a selection box; drag on an empty timeline area also draws one (Ctrl/Cmd adds to the selection).
+- **Drag reorder:** drag a thumbnail (or the selected thumbnails as a block) left/right; a cyan drop line marks the insertion point. On drop, frame order changes and timeline keys/spans, camera keys, FX/flash markers, captions and legacy layer keys are remapped to the new positions; the moved frames stay selected.
 - **Shows:** hold count, camera-key marker, FX marker, label (when set), and layer timeline marker strip when keys/spans are present.
+
+### 7.32 Multi-frame edit
+- **How:** select one or more other frames (Ctrl/Cmd-click, Shift-click or drag-box), then turn on `Multi-frame edit` in the timeline bar.
+- **Stage feedback:** selected target frames appear as alternating cyan/pink ghosts on the stage while you stay on the current frame. Ghosts are editor-only and never exported.
+- **What copies:** canvas edits that commit through the active layer (brush, eraser, line, box, ellipse, fill, stamp, move/rotate/scale, text, lasso cut, rig pose) copy the active layer content from the current frame to each selected target frame.
+- **Apply to selected:** copies the active layer's current-frame content to the selected frames on demand without turning the mode on.
+- **Limit:** only the active layer is copied; other layers are untouched and non-canvas operations are not replayed.
+
+### 7.33 12/24 dual track
+- **How:** click `12/24 dual` in the timeline bar. See 7.9 for the slot strip and Pose key 12 / Render key 24 / Sync slots actions.
+- **Pose marks:** even frames can carry a pose mark shown as `*` on the slot and saved with the project; clicking a numbered frame button jumps to that 24 fps frame.
+- **Limit:** one shared frame list is authored through two views; there is no separate stored pose track.
 
 ---
 
@@ -650,7 +681,10 @@ Each row selects a layer and gives controls:
 - **Solo (S):** isolates layer(s).
 - **Guide (G):** marks guide (hidden in export).
 - **Mask (M):** marks a mask-source layer (not drawn directly, used as mask).
+- **Mask mode:** Alpha / Luma / Alpha inverted / Luma inverted controls how mask pixels clip (alpha uses opacity, luma uses brightness; inverted flips mask). Mask stacks support multiple masks and nested mask sources (cycle-safe).
 - **Opacity slider:** controls layer opacity.
+- **Multi-select:** Ctrl/Cmd-click toggles a layer in selection; Shift-click selects a range.
+- **Drag reorder:** drag selected layer(s) to reorder. Dragging a folder moves the folder and its descendants as a block. Drop on a folder middle area to nest/unnest (mask-source drag assignment still works).
 
 ### 8.2 Add
 - **What it does:** adds a new raster layer above current layer.
@@ -1073,20 +1107,24 @@ How to place text:
 - **Chroma:** chromatic offset effect.
 - **Scope:** per active layer visual effects.
 
-### 17.4 Shape tween (basic)
-Shape tween morphs a simple shape from one form to another.
+### 17.4 Shape tween (vector v2)
+Shape tween morphs vector shapes across a frame range.
 
 Workflow:
-1. Draw a shape.
-2. Select with Lasso.
-3. Click **Set Shape A**.
-4. Modify/draw target shape on same layer.
-5. Click **Shape Tween** to generate frames.
+1. Draw/select vector shape(s) on a layer at the From frame.
+2. Set Shape A / prepare start shape (and use hints if needed).
+3. Draw/edit target shape(s) on the same layer at the To frame.
+4. Use **Check compat** (optional), then **Preview frame** (move playhead inside range), then **Shape tween range** to generate frames.
 
-Tips:
-- Best for simple shapes.
-- Use same layer.
-- Keep shapes simple for better results.
+V2 improvements:
+- Auto-remaps point topology when point counts differ (linear resample).
+- Auto-corresponds same-count shapes by centroid when order differs.
+- Preview frame shows a non-destructive morph preview at current frame.
+
+Limits:
+- Hint editor is still basic pair selectors (not a draggable hint map).
+- Correspondence is centroid-based (not semantic).
+- Preview is per-frame (not continuous scrub overlay mode).
 
 ---
 
@@ -1229,13 +1267,13 @@ Gradient stops editor:
 - Move/Rotate/Scale and motion spans affect vector strokes consistently.
 
 ### 21.4 SVG frame export
-- **SVG frame** exports current frame as SVG file.
-- Vector paths/fills/gradients remain real SVG paths.
-- Raster/rig layers and overlays are embedded as images.
-- Camera transform is preserved.
+- **SVG frame** exports the current frame as an SVG file using the same frame/camera/layer timeline sample (`AvaRender` tFloat contract) as canvas exports.
+- Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text.
+- Raster/rig layers and caption/flash overlays are embedded as PNG images.
+- Camera transform and depth-parallax layer offset are preserved.
 
 ### 21.5 SVG sequence export
-- **SVG seq** exports selected From/To range as an SVG ZIP sequence (one SVG per frame), preserving vector paths.
+- **SVG seq** exports the selected From/To range as an SVG ZIP sequence (one SVG per frame), using the same per-frame sample contract and preserving vector paths.
 
 ### 21.6 SVG import (expanded)
 - **Import SVG** imports supported SVG shapes (path/rect/circle/ellipse/line/polygon/polyline; basic M/L/H/V/C/S/Q/T/Z/A path commands, arcs approximated) as editable vector shapes.
@@ -1332,49 +1370,73 @@ This is an Animate-class foundation slice, not full parity:
 
 Symbols let you reuse animation/cycles.
 
-### 22.1 Cycle from range / library symbol
-- Captures selected frame range as a reusable library cycle (graphic symbol foundation) with its own transform/play state.
+### 22.1 Cycle from range / Capture as symbol
+- **Cycle from range** captures the selected frame range as a reusable library symbol definition.
+- **Capture as symbol** (same capture path) also captures the selected frame range as a normal library symbol definition/timeline.
+- New captures use the normal symbol-definition/timeline system (source frames/layers/layerTimeline preserved; raster frames kept as fallback/compatibility cache). Legacy nested-overlay capture behavior is retired for new captures; old nested-overlay projects still load/edit/render.
 
 ### 22.2 Update frames
-- Re-captures current From/To range into selected library symbol.
+- Re-captures current From/To range into selected library symbol (updates source frames/layers/layerTimeline and fallback frames).
 
-### 22.3 Symbol select / Name / Rename
-- Choose a library symbol, rename it, and see frame count/info.
+### 22.3 Symbol select / Name / Rename / Type
+- Choose a library symbol, rename it, set type, and see frame count/type/info.
+- Types (foundation): **Graphic** (syncs to main timeline time), **Movie Clip** (independent-loop foundation; deterministic tFloat timebase now, runtime independence/actions later), **Button** (state-frame foundation).
 
-### 22.4 Place instance
-- Places selected library symbol as a symbol-instance layer (reusable instance with transform/timing).
+### 22.4 Library management panel
+- The symbol list shows symbols grouped by folder with type, frame count, and instance-use count.
+- Click a symbol in the list to select it.
+- **Set folder** assigns the selected symbol to a folder (blank = root).
+- **Move up / Move down** reorders symbols in the library.
+- **Usage** shows where the selected symbol is used (scene/layer instance list in the status bar).
+- **Delete** remains blocked while instance layers still use the symbol (retarget/remove instances first).
 
-### 22.5 Convert layer to symbol
-- Captures active layer over From/To range as a new library symbol and converts that layer into a symbol instance.
+### 22.5 Button state (instance)
+- For a selected button-symbol instance, choose Up/Over/Down/Hit state.
+- Button instances render the mapped state frame (Up/Over/Down/Hit = frames 0-3 by default, or `buttonMap` when present) instead of auto-playing timeline frames.
 
-### 22.6 Apply (symbol or instance)
-- If a symbol-instance layer is selected, Apply updates that instance (and can retarget it to selected library symbol).
+### 22.6 Place instance
+- Places selected library symbol as a symbol-instance layer (reusable instance with transform/timing/state).
+
+### 22.7 Convert layer to symbol
+- Captures active layer over From/To range as a new library symbol (single-layer source definition) and converts that layer into a symbol instance.
+
+### 22.8 Apply (symbol or instance)
+- If a symbol-instance layer is selected, Apply updates that instance (transform/timing/loop/blend/button state and can retarget it to selected library symbol).
 - Otherwise Apply updates selected library symbol defaults.
 - Loop mode supports Loop / Play once / Single frame.
 
-### 22.7 Select symbol instance on stage
+### 22.9 Select symbol instance on stage
 - With Move/Rotate/Scale tool, clicking a symbol instance on canvas can select its layer (hit-tested).
 
-### 22.8 Play/Duplicate/Remove symbol
+### 22.10 Play/Duplicate/Remove symbol
 - Play/pause, duplicate, or remove selected library symbol.
 
-### 22.9 Edit symbol / nested timeline
-- **Capture nested** for a keyframed nested cycle.
+### 22.11 Edit symbol / nested timeline
 - **Edit symbol / Save symbol:** open any library symbol (including graphic symbols with source data) in an isolated edit context and save changes back.
-- Saving regenerates symbol frames so placed symbol-instance layers (same symbol id) update live.
+- Saving stores source frames/layers/layerTimeline and regenerates fallback frames so placed symbol-instance layers (same symbol id) update live.
 - **Retarget instance:** switches selected symbol-instance layer to currently selected library symbol (keeps instance transform).
 - **Pick from layer:** selects library symbol used by current symbol-instance layer.
 - **Find instance:** cycles selection to next layer instance that uses selected library symbol.
 - **Remove symbol:** blocked while symbol edit is open or when instance layers still use that symbol (retarget/remove instances first).
 - Placing/retargeting for instance use disables legacy overlay double-draw for that symbol.
-- Use Set key / Frame/Length/Play/Loop for nested cycle animation.
+- **Legacy nested overlay (old projects only):** existing nested-overlay symbols still load and render, and the nested controls (Frame/Length/Set key/Play/Loop) still edit that legacy overlay data. New captures no longer create legacy nested-overlay symbols; use normal symbol capture + symbol-instance layers/timeline instead.
 
-### 22.10 Symbol limits (current)
+### 22.12 Assets / Library panel (unified hub)
+- One place to browse/manage Symbols, Props, Audio, Fonts, and Poses.
+- Select a category tab to list assets in that category.
+- **Insert / Use:** place/select/apply the selected asset (symbol instance, prop stamp selection, audio import/use action, font selection, pose apply).
+- **Import / Add:** import/create an asset in the selected category.
+- **Replace:** update selected asset (symbol frames from range, prop image replace, pose replaced from current rig pose, audio/font import flow).
+- **Remove:** remove/clear selected asset (symbol delete remains blocked while instances use it; built-in fonts are not removed).
+- Existing detailed controls (symbol transform, prop stamp settings, pose preset grid, audio mixer/waveform, font/text controls) remain available.
+
+### 22.13 Symbol limits (current)
 Foundation step only:
-- raster-frame symbols/cycles with IDs, source metadata, instance layers, and basic edit-in-place symbol save-back exist.
-- Not yet full Animate-style Movie Clip/Graphic/Button authoring.
-- Not yet live multi-instance stage preview semantics.
-- Not yet full nested timeline parity.
+- vector-preserving symbol source definitions (source frames/layers/layerTimeline) with raster fallback, symbol IDs, instance layers, Graphic/Movie Clip/Button type field, button-state instance model, and basic edit-in-place symbol save-back exist.
+- New captures use normal symbol definitions/timelines; legacy nested-overlay capture path is retired for new captures (old nested-overlay data still loads/edits/renders).
+- Not yet full Animate-style Movie Clip runtime independence/actions or Button runtime hit-testing/events.
+- Library management panel is compact (grouped list/folder/reorder/usage), not a full Animate-style library with drag-drop tree or cross-project transfer.
+- Not yet live multi-instance stage preview semantics or full nested timeline parity.
 
 ---
 
@@ -1475,12 +1537,14 @@ Director Coach helps plan a scene as a checklist/overlay.
 
 ### 25.2 Save project (.flipbook.json)
 - **Best for:** full editable backup/sharing.
-- **Includes:** project structure (scenes, frames, layers, rigs, camera, props, etc.).
+- **Includes:** project structure (scenes, frames, layers, rigs, camera, props, etc.) in project format **v3** (`v: 3`, `format: "flipbook"`, `tlv: 1`), plus a project-level symbol `library`.
 - **How:** click **Save project**.
 - **Filename:** uses the current scene name (for example `My-Scene.flipbook.json`).
 
 ### 25.3 Open project
 - Loads a saved `.flipbook.json` project.
+- **Automatic migrations:** flat legacy projects (frames at top level), v1 projects without a version, v2 / timeline-v1 (`tlv: 1`) projects, and old nested-cycle projects (project-level symbols or layer `nest` data) are upgraded to v3 on open. Legacy `syms` lists are normalized to `symbols`; project-level symbols seed the v3 symbol library when a scene has none.
+- **Validation:** malformed files show a plain-language reason in the status bar (invalid JSON, unrecognized file, no scenes, invalid canvas size, damaged symbol library/assets, or a project from a newer app version) instead of a generic failure.
 - Also accepts external **scene-script JSON** and **rig-spec JSON** files (static or animated); those open as read-only procedural previews (see 25.12).
 - **How:** click **Open project** and select file.
 - **Drag & drop:** you can also drag and drop a `.json` project/pose-library file onto the app window to open/import it.
@@ -1493,36 +1557,46 @@ Director Coach helps plan a scene as a checklist/overlay.
 - **What:** single frame image export.
 - **Good for:** thumbnails or quick sharing.
 - **Alpha:** use Alpha checkbox for transparent background.
+- **Parity:** uses the same deterministic frame-at-`tFloat` render contract as playback/video (`AvaRender`).
 
 ### 25.5 Spritesheet
 - **What:** one image containing a frame range in a grid.
 - **Good for:** game engines/pipelines.
 - **Uses:** From/To range.
 - **Alpha:** supported.
+- **Parity:** each cell is rendered through the same per-frame contract.
 
 ### 25.6 PNG Seq (ZIP)
 - **What:** one PNG per frame in a ZIP.
 - **Good for:** external video editors/compositors.
 - **Uses:** From/To range.
 - **Alpha:** supported.
+- **Parity:** each frame is rendered through the same per-frame contract.
 
 ### 25.7 Export clip
 - **What:** video export of current scene range.
 - **Uses:** From/To.
 - **Format:** tries fast MP4 when supported; otherwise browser recorder (WebM/video).
 - **Audio:** includes loaded audio tracks when possible.
+- **Parity:** video frames are sampled by the same frame-at-time contract used by preview playback.
 
 ### 25.8 Export film
 - **What:** exports all scenes in order as one video file.
 - **Format:** tries fast MP4 path when supported; falls back to browser recording.
+- **Parity:** film frames are sampled by the same frame-at-time contract.
 
 ### 25.9 Alpha exports
-- Use Alpha checkbox for transparent PNG/Spritesheet/PNG Seq.
+- Use Alpha checkbox for transparent PNG/Spritesheet/PNG Seq/Export HTML.
 - Video export does not use the same transparent-alpha workflow.
 
 ### 25.10 SVG frame / SVG seq (advanced)
-- **SVG frame:** exports current frame as SVG. Vector paths/fills/gradients remain real SVG paths; raster/rig layers and overlays embedded as images; camera transform preserved.
-- **SVG seq:** exports From/To range as SVG ZIP sequence.
+- **SVG frame:** exports current frame as SVG using the same tFloat/camera/layer timeline sample as canvas exports. Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text; raster/rig layers and caption/flash overlays are embedded as PNG images; camera transform and depth parallax are preserved.
+- **SVG seq:** exports From/To range as SVG ZIP sequence with the same per-frame sample contract.
+
+### 25.11 Export HTML (playback runtime)
+- **What:** standalone HTML playback file for the selected frame range.
+- **How:** frames are rendered through the shared deterministic contract (same as PNG/video sampling), then embedded as flattened images with simple play/pause/scrub.
+- **Limit:** not a full interactive/actions runtime.
 
 ### 25.11 Export timing and audio behavior
 - Video frames are sampled continuously at scene FPS (fractional timeline interpolation included), with total duration and audio timing preserved.
@@ -1811,13 +1885,14 @@ At impact/fast frame, use:
 
 ### 28.10 Current limits (important)
 - No full bone/mesh IK rig.
-- No full Animate-style Movie Clip/Graphic/Button symbol authoring system (nested-cycle editing/symbol-instance foundations exist).
+- No full Animate-style Movie Clip/Graphic/Button symbol authoring system (vector-preserving symbol definitions, type field, and button-state foundations exist; runtime actions/hit-testing/library management still limited).
 - No 3D/parallax camera.
 - No full shape boolean/paint-bucket workflow.
 - No node compositor.
 - No arbitrary AI image generation.
 - Shape tween/physics are still basic.
 - Vector paths support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap), but not full parity.
+- Deterministic render/export contract is in place for preview playback, Frame PNG, Spritesheet, PNG Seq, Export HTML playback, SVG frame/sequence sampling, and video/film export (`AvaRender` frame-at-`tFloat`). The editor canvas remains an un-cammed workspace view (camera box guide); playback/export render the camera result. SVG still embeds raster/rig layers and caption/flash overlays as PNG images and does not vectorize every editor overlay/effect.
 - Imported scene-script and rig-spec scenes are read-only procedural previews with one render layer; edit the JSON and reopen rather than editing frames in the studio.
 
 ### 28.11 Master reference note
@@ -1873,7 +1948,7 @@ This is a compact inventory checklist of everything the app includes.
 - Color, brush size, smoothing, beam length, fill tolerance, gap close, rotate CW/CCW, X-spin/Y-spin, swatches.
 
 ### Timeline/frame
-- Play/stop, play from here, scrub, frame picker, prev/next, FPS, 12/24 presets, auto-key, loop, new/duplicate/delete/copy/paste frame, hold +/-, frame labels/notes/tags, range select, reverse/duplicate/insert/remove/copy/paste/tag range.
+- Play/stop, play from here, scrub, frame picker, prev/next, FPS, 12/24 presets, 12/24 dual track, auto-key, multi-frame edit/Apply to selected, loop, new/duplicate/delete/copy/paste frame, hold +/-, frame labels/notes/tags, multi-frame click/Shift/Ctrl selection and drag-box selection, thumbnail drag-reorder, reverse/duplicate/insert/remove/copy/paste/tag range.
 
 ### Layer/timeline animation
 - Layer transform keys, spans (Motion/Classic/Shape), easing/custom cubic, auto spans, hold only, clear track, motion editor graph.

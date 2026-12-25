@@ -162,6 +162,7 @@ function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||
   function scheduleSource(a,sl,kind){
     const startOff=Math.max(0,sl.offset);
     const startAt=Math.max(0,sl.at);
+    const mode=_syncMode(kind);
     try{ a.pause(); }catch(e){}
     const startEl=()=>{
       const cur=AM.normAmix(cs&&cs.amix);
@@ -169,9 +170,17 @@ function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||
       if(AM.anySolo(cur)&&!cur[kind].solo) return;
       try{ a.currentTime=startOff; a.play().catch(()=>{}); }catch(e){}
     };
+    if(mode==='stream'){
+      // Stream: lock to timeline position (scrub/playhead). Start immediately at computed offset.
+      startEl();
+      if(sl.dur>0) adt.push(setTimeout(()=>{ try{a.pause()}catch(e){} }, Math.max(0,sl.dur*1000)));
+      return;
+    }
+    // Event/Start/Stop: trigger as scheduled one-shot.
     if(startAt<=0.02) startEl(); else adt.push(setTimeout(startEl,startAt*1000));
     adt.push(setTimeout(()=>{ try{a.pause()}catch(e){} }, Math.max(0,(startAt+sl.dur)*1000)));
   }
+  const _syncMode=(kind)=>{ const sc2=cs||{}; const v=(kind==='d'?sc2.dSync:kind==='m'?sc2.mSync:sc2.fSync)||'event'; return (v==='start'||v==='stop'||v==='stream'||v==='event')?v:'event'; };
   const tracks=[
     {el:(typeof aud!=='undefined'?aud:null), d:d1, kind:'d', g:(typeof G1!=='undefined'?G1:null), voice:null},
     {el:(typeof aud2!=='undefined'?aud2:null), d:d2, kind:'m', g:(typeof G2!=='undefined'?G2:null), voice:null},

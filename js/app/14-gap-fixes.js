@@ -180,6 +180,128 @@ function decoratePoseSteps(){
 window.__gapDecorateTL=decoratePoseSteps;
 window.__gapPoseStep=()=>GF.poseStep;
 
+/* Queue 12: live 12/24 dual-track authoring.
+   The 24 fps timeline stays the render track; the dual strip groups pairs
+   (2k, 2k+1) into 12 fps pose slots and lets either track be targeted. */
+GF.dualTrack=false;
+function dualTrackSyncUI(){
+  const btn=document.getElementById('dualFps');
+  const strip=document.getElementById('dualTrack');
+  if(btn){
+    btn.classList.toggle('on',!!GF.dualTrack);
+    btn.textContent=GF.dualTrack?'12/24 dual: on':'12/24 dual';
+    btn.setAttribute('aria-pressed',GF.dualTrack?'true':'false');
+  }
+  if(strip) strip.style.display=GF.dualTrack?'flex':'none';
+  if(GF.dualTrack) renderDualTrack();
+}
+function renderDualTrack(){
+  const strip=document.getElementById('dualTrack');
+  if(!strip) return;
+  if(!GF.dualTrack){ strip.style.display='none'; return; }
+  strip.style.display='flex';
+  strip.innerHTML='';
+  const n=frames.length;
+  const slots=Math.max(1,Math.ceil(n/2));
+  const tag=document.createElement('span');
+  tag.className='tltag';
+  tag.textContent='12fps pose lane';
+  tag.style.cssText='flex:none;color:var(--mu);font:10px var(--mono)';
+  strip.appendChild(tag);
+  for(let k=0;k<slots;k++){
+    const a=2*k, b=Math.min(n-1,2*k+1);
+    const cell=document.createElement('div');
+    cell.className='dualSlot';
+    cell.dataset.slot=String(k);
+    const active=(cur.f===a||cur.f===b);
+    cell.style.cssText='flex:none;display:flex;align-items:center;gap:3px;padding:2px 4px;border:1px solid '+(active?'#5da8f0':'var(--line)')+';border-radius:4px;background:'+(active?'rgba(93,168,240,.18)':'var(--panel3)')+';';
+    const lab=document.createElement('span');
+    lab.textContent='P'+(k+1);
+    lab.title='12 fps pose slot '+(k+1)+' (render frames '+(a+1)+(b>a?'- '+(b+1):'')+')';
+    lab.style.cssText='font:10px var(--mono);color:var(--mu)';
+    cell.appendChild(lab);
+    [a,b].forEach(function(fi){
+      if(fi>=n) return;
+      const fb=document.createElement('button');
+      fb.type='button';
+      fb.className='dualFrame';
+      fb.dataset.frame=String(fi);
+      fb.textContent=String(fi+1);
+      fb.title='24 fps render frame '+(fi+1)+(fi===a?' (12 fps pose frame)':'');
+      fb.style.cssText='padding:1px 4px;min-height:18px;font-size:10px;border-radius:3px;background:'+(cur.f===fi?'#5da8f0':'transparent')+';color:'+(cur.f===fi?'#0b1016':'var(--ink)')+';border:1px solid '+(cur.f===fi?'#5da8f0':'transparent')+';';
+      fb.onclick=function(ev){ ev.stopPropagation(); if(typeof go==='function') go(fi); else { cur.f=fi; if(typeof sync==='function') sync(); } };
+      cell.appendChild(fb);
+    });
+    if(frames[a]&&frames[a].poseKey){
+      const dot=document.createElement('span');
+      dot.className='dualPoseMark';
+      dot.textContent='*';
+      dot.title='Pose key on frame '+(a+1);
+      dot.style.cssText='color:#ffd166;font:11px var(--mono)';
+      cell.appendChild(dot);
+    }
+    strip.appendChild(cell);
+  }
+  const actions=document.createElement('span');
+  actions.style.cssText='flex:none;display:flex;gap:3px;align-items:center;margin-left:4px';
+  const mkBtn=function(id,text,title,fn){
+    const b=document.createElement('button');
+    b.type='button'; b.id=id; b.textContent=text; b.title=title;
+    b.style.cssText='padding:2px 6px;min-height:20px;font-size:10px';
+    b.onclick=fn;
+    actions.appendChild(b);
+    return b;
+  };
+  mkBtn('dualPoseKey','Pose key 12','Set a transform key on the 12 fps pose frame of the current slot (snaps to the even frame)',function(){
+    if(window.__procBlock&&window.__procBlock()) return;
+    if(!GF.dualTrack) return;
+    const a=Math.floor(cur.f/2)*2;
+    if(cur.f!==a){ cur.f=a; if(typeof sync==='function') sync(); }
+    if(frames[a]) frames[a].poseKey=true;
+    if(typeof window.__timelineSetKey==='function') window.__timelineSetKey();
+    if(typeof buildTL==='function') buildTL();
+  });
+  mkBtn('dualRenderKey','Render key 24','Set a transform key on the exact current 24 fps frame',function(){
+    if(window.__procBlock&&window.__procBlock()) return;
+    if(typeof window.__timelineSetKey==='function') window.__timelineSetKey();
+  });
+  mkBtn('dualSync','Sync slots','Mark even frames as 12 fps pose frames and clear stale pose marks on odd frames',function(){
+    if(window.__procBlock&&window.__procBlock()) return;
+    frames.forEach(function(f,i){ if(!f) return; if(i%2===0) f.poseKey=true; else delete f.poseKey; });
+    if(typeof buildTL==='function') buildTL();
+    if(typeof flash==='function') flash('12fps pose slots synced on 24fps timeline');
+  });
+  strip.appendChild(actions);
+  window.__gapDualTrackState=function(){ return { on:!!GF.dualTrack, slots:slots, fps:(+($('fps')&&$('fps').value))||12, targets:document.querySelectorAll('#dualTrack .dualSlot').length }; };
+}
+function dualTrackToggle(){
+  if(window.__procBlock&&window.__procBlock()) return;
+  GF.dualTrack=!GF.dualTrack;
+  const fpsEl=$('fps');
+  if(GF.dualTrack){
+    GF._dualPrev={fps:fpsEl?fpsEl.value:12,on2:!!(typeof UP!=='undefined'&&UP&&UP.on2),poseStep:!!GF.poseStep};
+    if(fpsEl) fpsEl.value=24;
+    if(typeof UP!=='undefined'&&UP) UP.on2=false;
+    GF.poseStep=true;
+    if(typeof frames!=='undefined'&&Array.isArray(frames)) frames.forEach(function(f,i){ if(f&&i%2===0) f.poseKey=true; });
+    if(typeof flash==='function') flash('12/24 dual track on: 24fps render frames + 12fps pose lane (even frames)');
+  } else {
+    const prev=GF._dualPrev||{};
+    if(fpsEl&&prev.fps!=null) fpsEl.value=prev.fps;
+    if(typeof UP!=='undefined'&&UP) UP.on2=!!prev.on2;
+    GF.poseStep=!!prev.poseStep;
+    GF._dualPrev=null;
+    if(typeof flash==='function') flash('12/24 dual track off');
+  }
+  dualTrackSyncUI();
+  poseStepLabel();
+  if(typeof buildTL==='function') buildTL();
+  if(typeof sync==='function') sync();
+}
+window.__renderDualTrack=renderDualTrack;
+window.__dualTrackToggle=dualTrackToggle;
+window.__dualTrackActive=function(){ return !!GF.dualTrack; };
+
 /* wire UI */
 window.__gapSmearDown=smearDown;window.__gapSmearMove=smearMove;window.__gapSmearUp=smearUp;
 window.__gapDrawRigSmear=drawRigSmear;
@@ -190,5 +312,6 @@ bind('legStretchMore',()=>limbStretch('leg',1.15));bind('legStretchLess',()=>lim
 bind('autoSmearToggle',()=>{GF.autoSmear=!GF.autoSmear;$('autoSmearToggle').textContent=GF.autoSmear?'Auto smear: on':'Auto smear: off';flash(GF.autoSmear?'Automatic smears on':'Automatic smears off')});
 bind('bloomToggle',()=>{GF.bloom=!GF.bloom;$('bloomToggle').textContent=GF.bloom?'Bloom: on':'Bloom: off';render();flash(GF.bloom?'Bloom on':'Bloom off')});
 bind('poseStepToggle',poseStepToggle);
+bind('dualFps',dualTrackToggle);
 bind('smearBrushBtn',()=>setTool('smear'));
 window.__gapState=()=>GF;

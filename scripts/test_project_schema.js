@@ -1,0 +1,231 @@
+// Unit tests for js/app/19-project-schema.js (Node, no browser).
+const assert = require('assert');
+const S = require('../js/app/19-project-schema.js');
+
+const clone = v => JSON.parse(JSON.stringify(v));
+const scene1 = () => ({
+  n: 'Main',
+  LM: [{ n: 'BG' }, { n: 'Hero', rig: { j: {} } }],
+  frames: [{ h: 2, c: ['data:image/png;base64,AA', 'data:image/png;base64,BB'], v: { 1: [{ p: [[0, 0]], c: '#f00' }] } }],
+  fps: 24,
+  cam: [{ f: 0, x: 1, y: 2, z: 1 }]
+});
+
+// --- v2 + tlv1 migration ---
+let v2 = {
+  v: 2, tlv: 1, si: 0, w: 640, h: 360, poses: [{ n: 'P1', d: {} }], props: [], flashes: [],
+  scenes: [Object.assign(scene1(), {
+    up: { syms: [{ n: 'Walk', frames: [], srcFrames: [{ h: 1, c: [], rig: {}, v: {} }] }] }
+  })]
+};
+let res = S.prepare(clone(v2));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.fromVersion, 2);
+assert.strictEqual(res.project.v, 3);
+assert.strictEqual(res.project.format, 'flipbook');
+assert.strictEqual(res.project.tlv, 1);
+assert.ok(res.notes.some(n => /v2/.test(n)));
+const sym = res.project.scenes[0].up.symbols[0];
+assert.ok(sym.id, 'symbol gets an id');
+assert.strictEqual(sym.n, 'Walk');
+assert.strictEqual(sym.name, 'Walk');
+assert.strictEqual(sym.type, 'graphic');
+assert.strictEqual(sym.ver, 1);
+assert.strictEqual(res.project.scenes[0].up.syms, res.project.scenes[0].up.symbols);
+assert.strictEqual(res.project.scenes[0].LM[1].type, 'rig');
+assert.strictEqual(res.project.scenes[0].LM[0].blend, 'source-over');
+assert.deepStrictEqual(res.project.scenes[0].cameraTimeline, [{ f: 0, x: 1, y: 2, z: 1 }]);
+assert.strictEqual(res.project.scenes[0].frames[0].v[1][0].c, '#f00');
+assert.strictEqual(res.project.library, undefined, 'library not required on load');
+
+// Round-trip canonical v3 is stable.
+res = S.finalize(res.project);
+assert.ok(Array.isArray(res.library));
+assert.strictEqual(res.library.length, 1);
+const json = JSON.stringify(res);
+const again = S.prepare(JSON.parse(json));
+assert.strictEqual(again.ok, true);
+assert.strictEqual(again.fromVersion, 3);
+assert.deepStrictEqual(again.warnings, []);
+assert.deepStrictEqual(again.notes, []);
+assert.strictEqual(JSON.stringify(again.project), json);
+
+// --- v1 migration ---
+let v1 = {
+  v: 1, w: 800, h: 600, si: 0,
+  scenes: [{
+    n: 'Old',
+    LM: [{ n: 'A' }],
+    frames: [{ h: 1, c: ['data:image/png;base64,AA'] }],
+    up: { syms: [{ n: 'NestedCycle', nested: true, frames: [] }] }
+  }]
+};
+res = S.prepare(clone(v1));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.fromVersion, 1);
+assert.strictEqual(res.project.v, 3);
+assert.strictEqual(res.project.scenes[0].up.symbols[0].type, 'movieclip');
+assert.ok(res.notes.some(n => /v1/.test(n)));
+
+// --- timeline-v1 marker without explicit version -> v2 migration ---
+let tlv = { tlv: 1, w: 320, h: 240, scenes: [scene1()] };
+res = S.prepare(clone(tlv));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.fromVersion, 2);
+assert.strictEqual(res.project.v, 3);
+assert.ok(res.notes.some(n => /timeline-v1/i.test(n)));
+
+// --- legacy flat project (frames at top level) ---
+let flat = {
+  w: 500, h: 400, si: 0,
+  LM: [{ n: 'Color' }, { n: 'Lines' }],
+  frames: [{ h: 1, c: ['data:image/png;base64,AA', 'data:image/png;base64,BB'] }],
+  tk: { 1: [{ f: 0, 4: 10 }] }
+};
+res = S.prepare(clone(flat));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.fromVersion, 0);
+assert.strictEqual(res.project.scenes.length, 1);
+assert.strictEqual(res.project.scenes[0].frames.length, 1);
+assert.strictEqual(res.project.scenes[0].frames[0].c.length, 2);
+assert.strictEqual(res.project.scenes[0].tk[1][0][4], 10);
+assert.strictEqual(res.project.frames, undefined);
+assert.ok(res.notes.some(n => /flat/i.test(n)));
+
+// --- old nested-cycle layer data and project-level symbols survive ---
+let nested = {
+  v: 1, w: 640, h: 360, si: 0,
+  symbols: [{ id: 'clip1', name: 'Clip', frames: ['data:image/png;base64,AA'] }],
+  scenes: [{
+    n: 'Nested', LM: [{ n: 'Inst', type: 'symbol', symId: 'clip1', nest: { srcFrames: [{ h: 1, c: [] }] } }],
+    frames: [{ h: 1, c: ['data:image/png;base64,AA'] }]
+  }]
+};
+res = S.prepare(clone(nested));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.symbols, undefined);
+assert.strictEqual(res.project.library.length, 1);
+assert.strictEqual(res.project.library[0].id, 'clip1');
+assert.strictEqual(res.project.scenes[0].up.symbols.length, 1);
+assert.strictEqual(res.project.scenes[0].up.symbols[0].id, 'clip1');
+assert.ok(res.project.scenes[0].LM[0].nest.srcFrames);
+assert.strictEqual(res.project.scenes[0].LM[0].symId, 'clip1');
+// Re-preparing must not duplicate or rename the shared library id.
+const againNested = S.prepare(clone(res.project));
+assert.strictEqual(againNested.ok, true, againNested.errors.join('; '));
+assert.strictEqual(againNested.project.scenes[0].up.symbols[0].id, 'clip1');
+assert.strictEqual(againNested.project.library.length, 1);
+
+// Shared symbol id across multiple scenes must not be renamed.
+let shared = S.finalize({
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  scenes: [
+    { n: 'A', LM: [{ n: 'L' }], frames: [{ h: 1, c: [] }], up: { symbols: [{ id: 's1', name: 'S', frames: [] }] } },
+    { n: 'B', LM: [{ n: 'L' }], frames: [{ h: 1, c: [] }], up: { symbols: [{ id: 's1', name: 'S', frames: [] }] } }
+  ]
+});
+assert.strictEqual(shared.scenes[0].up.symbols[0].id, 's1');
+assert.strictEqual(shared.scenes[1].up.symbols[0].id, 's1');
+assert.strictEqual(shared.library.length, 1);
+
+// --- healing: missing layers/frames/camera, invalid si ---
+let rough = { v: 1, w: 300, h: 200, si: 99, scenes: [{ n: 'Bare' }] };
+res = S.prepare(clone(rough));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.si, 0);
+assert.strictEqual(res.project.scenes[0].LM.length, 2);
+assert.strictEqual(res.project.scenes[0].frames.length, 1);
+assert.ok(res.warnings.length > 0);
+
+// --- validation errors are plain language ---
+assert.strictEqual(S.prepare(null).ok, false);
+assert.ok(/JSON object/.test(S.prepare(null).errors[0]));
+assert.strictEqual(S.prepare([]).ok, false);
+
+let emptyScenes = { v: 3, format: 'flipbook', w: 100, h: 100, scenes: [] };
+res = S.prepare(emptyScenes);
+assert.strictEqual(res.ok, false);
+assert.ok(res.errors.some(e => /no scenes/i.test(e)));
+
+let future = { v: 4, w: 100, h: 100, scenes: [scene1()] };
+res = S.prepare(clone(future));
+assert.strictEqual(res.ok, false);
+assert.ok(/newer app version/i.test(res.errors[0]));
+assert.strictEqual(res.fromVersion, 4);
+
+let badDim = { v: 2, tlv: 1, w: -5, h: 0, scenes: [scene1()] };
+res = S.prepare(clone(badDim));
+assert.strictEqual(res.ok, false);
+assert.ok(res.errors.some(e => /canvas size is invalid/i.test(e)));
+
+let badLibrary = { v: 3, w: 100, h: 100, scenes: [scene1()], library: 'oops' };
+res = S.prepare(clone(badLibrary));
+assert.strictEqual(res.ok, false);
+assert.ok(res.errors.some(e => /symbol library is damaged/i.test(e)));
+
+let badAssets = { v: 3, w: 100, h: 100, scenes: [scene1()], assets: [] };
+res = S.prepare(clone(badAssets));
+assert.strictEqual(res.ok, false);
+assert.ok(res.errors.some(e => /assets section is damaged/i.test(e)));
+
+let badScene = { v: 2, w: 100, h: 100, scenes: ['nope'] };
+res = S.prepare(clone(badScene));
+assert.strictEqual(res.ok, false);
+assert.ok(res.errors.some(e => /Scene 1 is not a valid scene/i.test(e)));
+
+// --- classify ---
+assert.strictEqual(S.classify({ scenes: [{}] }), 'project');
+assert.strictEqual(S.classify({ frames: [{}] }), 'flatProject');
+assert.strictEqual(S.classify({ joints: {}, render_order: [] }), 'rigSpec');
+assert.strictEqual(S.classify({ presets: {} }), 'poseLibrary');
+assert.strictEqual(S.classify({}), 'unknown');
+
+// --- optional v3 fields survive prepare/finalize ---
+let withExtras = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  assets: { images: [], audio: [], fonts: [] },
+  scenes: [Object.assign(scene1(), { up: { symbols: [] } })]
+};
+res = S.prepare(clone(withExtras));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.deepStrictEqual(res.project.assets, { images: [], audio: [], fonts: [] });
+const fin = S.finalize(res.project);
+assert.strictEqual(fin.assets.images.length, 0);
+assert.deepStrictEqual(fin.library, []);
+
+// symbol type checks follow
+
+// --- symbol types / button states survive normalize ---
+let typed = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  library: [
+    { id: 'g1', name: 'G', type: 'graphic', frames: [] },
+    { id: 'm1', name: 'M', type: 'movieclip', frames: [] },
+    { id: 'b1', name: 'B', type: 'button', frames: [], buttonStates: ['up','over','down','hit'], buttonMap: {up:0,over:1,down:2,hit:3} }
+  ],
+  scenes: [Object.assign(scene1(), { up: { symbols: [{ id:'b2', name:'B2', type:'button', frames:[] }] } })]
+};
+res = S.prepare(clone(typed));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+const libTypes = Object.fromEntries((res.project.library||[]).map(s=>[s.id,s.type]));
+assert.deepStrictEqual(libTypes, { g1:'graphic', m1:'movieclip', b1:'button' });
+const b1 = (res.project.library||[]).find(s=>s.id==='b1');
+assert.deepStrictEqual(b1.buttonStates, ['up','over','down','hit']);
+assert.strictEqual((res.project.scenes[0].up.symbols||[]).find(s=>s.id==='b2').type, 'button');
+// --- frame poseKey (12/24 dual-track pose marks) survives schema prepare/finalize ---
+let poseProject = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  scenes: [Object.assign(scene1(), {
+    frames: [
+      { h: 1, c: [], poseKey: true },
+      { h: 1, c: [] },
+      { h: 1, c: [], poseKey: true }
+    ]
+  })]
+};
+res = S.prepare(clone(poseProject));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.deepStrictEqual(res.project.scenes[0].frames.map(f => !!f.poseKey), [true, false, true]);
+const poseFin = S.finalize(clone(res.project));
+assert.deepStrictEqual(poseFin.scenes[0].frames.map(f => !!f.poseKey), [true, false, true]);
+console.log('PROJECT SCHEMA TESTS PASSED');

@@ -46,8 +46,67 @@ function vecUp(){
   if(window.__pathUp&&window.__pathUp())return true;
   if(!drw||(!drw.vecPath&&!drw.vecNode))return false;
   if(drw.vecPath&&drw.pts.length>1){
-    const list=vlist(cur.f,cur.l,true);
-    list.push({p:drw.pts,c:color,w:+size||6});
+    const modeEl = (typeof $!=='undefined' && $('drawMode')) ? $('drawMode') : null;
+    const objDrawEl = (typeof $!=='undefined' && $('objDraw')) ? $('objDraw') : null;
+    const mode = modeEl ? modeEl.value : ((objDrawEl && !objDrawEl.checked) ? 'merge-raster' : 'object');
+    const drawPts = drw.pts;
+    if(mode==='merge-raster' && typeof lc==='function'){
+      // Merge mode: bake freehand stroke into raster layer instead of keeping editable vector object.
+      const x = lc();
+      if(x){
+        const pts = drawPts;
+        x.save(); x.lineCap='round'; x.lineJoin='round'; x.strokeStyle=color; x.lineWidth=+size||6; x.globalCompositeOperation='source-over'; x.globalAlpha=1;
+        x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
+        for(let k=1;k<pts.length-1;k++) x.quadraticCurveTo(pts[k][0],pts[k][1],(pts[k][0]+pts[k+1][0])/2,(pts[k][1]+pts[k+1][1])/2);
+        if(pts.length>1) x.lineTo(pts[pts.length-1][0], pts[pts.length-1][1]);
+        x.stroke(); x.restore();
+      }
+    } else {
+      const list=vlist(cur.f,cur.l,true);
+      const pts = drawPts.map(pt=>[pt[0],pt[1],pt[2]||.6,0,0,0,0,'smooth']);
+      // capture pressure into a width profile when pressure varies
+      const pressures = drawPts.map(pt=>Math.max(0.05, Math.min(2, (+pt[2]||0.6)/0.6)));
+      const minP=Math.min(...pressures), maxP=Math.max(...pressures);
+      const hasPressure = (maxP-minP) > 0.12;
+      const widths = hasPressure ? pressures.map(v=>Math.round(Math.max(0.05, Math.min(3, v))*100)/100) : null;
+      const shape = {p:pts,c:color,w:+size||6,cap:'round',join:'round'};
+      if(widths) shape.widths = widths;
+      // apply active vector brush defaults if present
+      try{
+        const d = window.__vecBrushDefaults||null;
+        if(d){
+          if(d.cap) shape.cap=d.cap;
+          if(d.join) shape.join=d.join;
+          if(Number.isFinite(+d.taperStart)) shape.taperStart=+d.taperStart;
+          if(Number.isFinite(+d.taperEnd)) shape.taperEnd=+d.taperEnd;
+          if(d.widthProfile && !widths && typeof window.__buildWidthProfile==='function'){
+            shape.widths = window.__buildWidthProfile(d.widthProfile, pts.length, 1);
+          }
+        }
+      }catch(_){ }
+      if(mode==='merge-shape'){
+        // Merge shape mode (scoped): try to union with selected shape; fallback to adding as object.
+        const P=(window.__PATH||null);
+        const sel=(P && Number.isInteger(P.sel) && P.sel>=0 && P.sel<list.length) ? P.sel : -1;
+        if(sel>=0 && list[sel] && window.SH && typeof window.SH.booleanShapes==='function'){
+          try{
+            const merged = window.SH.booleanShapes([list[sel], shape], 'union', {steps:12});
+            if(Array.isArray(merged) && merged.length){
+              // preserve stroke style from existing shape
+              merged.forEach(m=>{ if(!m.c) m.c=list[sel].c||shape.c; if(!m.w) m.w=list[sel].w||shape.w; });
+              list.splice(sel,1,...merged);
+              if(P) { P.sel=sel; P.sels=[sel]; }
+            } else {
+              list.push(shape);
+            }
+          }catch(_){ list.push(shape); }
+        } else {
+          list.push(shape);
+        }
+      } else {
+        list.push(shape);
+      }
+    }
   }
   drw=null;save();sync();return true;
 }

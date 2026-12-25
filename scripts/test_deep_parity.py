@@ -52,12 +52,21 @@ def main():
             out.pick={socket:picked&&picked.socket,id:picked&&picked.id,foot:getEditPose().prop&&getEditPose().prop.socket==='lFo'};
 
             cur.f=0;set('rf',1);set('rt',2);click('nestAdd');
-            const s=window.__UP.syms.find(v=>v.nested);
-            set('nestLen',4,'change');set('nestFrame',0,'change');set('symX',300);set('symY',200);click('nestKey');
-            set('nestFrame',3,'change');set('symX',100);click('nestKey');
-            const nv=window.__deepNestedValue(s,1.5);
-            out.nested={nested:!!s.nested,keys:s.keys.length,midX:Math.round(nv.x),dur:s.dur};
-            try{mk()&&compose(frames[0],mk().getContext('2d'));out.nested.rendered=true}catch(e){out.nested.rendered=false;out.nested.error=String(e)}
+            const s=window.__UP.syms.find(v=>v && v.sel);
+            out.nested={
+              created:!!s,
+              nested:!!(s&&s.nested),
+              type:s&&s.type,
+              hasSrc:!!(s&&Array.isArray(s.srcFrames)&&s.srcFrames.length&&Array.isArray(s.srcLM)&&s.srcLM.length),
+              hasTimeline:!!(s&&s.layerTimeline&&typeof s.layerTimeline==='object'),
+              frames:(s&&s.frames&&s.frames.length)||0
+            };
+            // Legacy nested-overlay data must still load/edit/render.
+            const legacy=(typeof symNorm==='function'?symNorm: (x=>x))({id:'sym_legacy_test',n:'Legacy Nested',nested:true,frames:(s&&s.frames||[]).slice(0,2),keys:[{f:0,x:300,y:200,z:1,a:0,op:1},{f:3,x:100,y:200,z:1,a:0,op:1}],dur:4,at:0,rate:1,off:0,paused:true,loop:true,op:1});
+            window.__UP.syms.push(legacy);
+            const nv=window.__deepNestedValue(legacy,1.5);
+            out.legacyNested={nested:!!legacy.nested,keys:legacy.keys.length,midX:Math.round(nv.x),dur:legacy.dur,selectedAsNested:(nestedSelected()===legacy)||(window.__UP.syms.some(v=>v.nested))};
+            try{mk()&&compose(frames[0],mk().getContext('2d'));out.legacyNested.rendered=true}catch(e){out.legacyNested.rendered=false;out.legacyNested.error=String(e)}
 
             LM[cup].shadow=.6;set('lightX',0);set('lightY',0);check('lightOn',true);
             const lo=window.__deepLightOffset(LM[cup],frames[0],0);
@@ -87,9 +96,9 @@ def main():
             try{compose(frames[0],mk().getContext('2d'));out.path.rendered=true}catch(e){out.path.rendered=false;out.path.error=String(e)}
 
             const packed=pack();
-            out.packed={light:packed.scenes[0].up.light.on,live:packed.scenes[0].up.live.length,nested:packed.scenes[0].up.syms.filter(v=>v.nested).length,vel:!!packed.scenes[0].LM[cup].velblur,path:!!packed.scenes[0].frames[0].v[cup],prop:!!packed.scenes[0].frames[1].rig[rig].prop};
+            out.packed={light:packed.scenes[0].up.light.on,live:packed.scenes[0].up.live.length,nested:packed.scenes[0].up.syms.filter(v=>v.nested).length,capturedSymbol:packed.scenes[0].up.syms.filter(v=>!v.nested).length,vel:!!packed.scenes[0].LM[cup].velblur,path:!!packed.scenes[0].frames[0].v[cup],prop:!!packed.scenes[0].frames[1].rig[rig].prop};
             await unpack(packed);
-            out.reopened={light:window.__deepState().light.on,live:window.__deepState().live.length,nested:window.__UP.syms.filter(v=>v.nested).length,vel:!!LM[cup].velblur,path:!!(frames[0].v[cup]),prop:!!(frames[1].rig[rig]&&frames[1].rig[rig].prop)};
+            out.reopened={light:window.__deepState().light.on,live:window.__deepState().live.length,nested:window.__UP.syms.filter(v=>v.nested).length,capturedSymbol:window.__UP.syms.filter(v=>!v.nested).length,vel:!!LM[cup].velblur,path:!!(frames[0].v[cup]),prop:!!(frames[1].rig[rig]&&frames[1].rig[rig].prop)};
             return {ok:true,out};
           } catch(e) { return {ok:false,error:String(e),stack:e.stack,out}; }
         }""")
@@ -106,13 +115,15 @@ def main():
     assert r['target']['follow'] and r['target']['socket'] == 'center' and r['target']['pos'] == [680, 170]
     assert r['collision']['energy'] > 0 and r['collision']['offset']
     assert r['pick']['socket'] == 'rHa' and r['pick']['id'] == 0 and r['pick']['foot']
-    assert r['nested']['nested'] and r['nested']['keys'] == 2 and r['nested']['midX'] == 200 and r['nested']['rendered']
+    assert r['nested']['created'] and (not r['nested']['nested']) and r['nested']['type'] == 'graphic'
+    assert r['nested']['hasSrc'] and r['nested']['hasTimeline'] and r['nested']['frames'] >= 2
+    assert r['legacyNested']['nested'] and r['legacyNested']['keys'] == 2 and r['legacyNested']['midX'] == 200 and r['legacyNested']['rendered']
     assert r['light']['on'] and r['light']['offset'] and r['light']['offset'][0] > 0
     assert r['vel']['enabled'] and r['vel']['len'] > 0 and r['vel']['ang'] == 0 and r['vel']['rendered']
     assert r['live']['added'] == 0 and r['live']['count'] == 1 and r['live']['parts'] >= 6 and r['live']['rendered']
     assert r['path']['after'] == r['path']['before'] + 1 and r['path']['type'] == 'corner' and r['path']['closed'] and r['path']['rendered']
-    assert all(r['packed'][k] for k in ('light', 'vel', 'path', 'prop')) and r['packed']['live'] == 1 and r['packed']['nested'] == 1
-    assert all(r['reopened'][k] for k in ('light', 'vel', 'path', 'prop')) and r['reopened']['live'] == 1 and r['reopened']['nested'] == 1
+    assert all(r['packed'][k] for k in ('light', 'vel', 'path', 'prop')) and r['packed']['live'] == 1 and r['packed']['nested'] == 1 and r['packed']['capturedSymbol'] >= 1
+    assert all(r['reopened'][k] for k in ('light', 'vel', 'path', 'prop')) and r['reopened']['live'] == 1 and r['reopened']['nested'] == 1 and r['reopened']['capturedSymbol'] >= 1
     assert not errors, errors
     print('DEEP PARITY PASSED')
 
