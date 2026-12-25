@@ -211,7 +211,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
   }
   // beam tool
   if(tool=='curve'){
-    if(pre()||!LM[cur.l]||LM[cur.l].lock||LM[cur.l].guide||isRig(cur.l)){flash('Pick an unlocked raster layer for Curve'); return;}
+    if(pre()||!LM[cur.l]||(window.__isLayerLocked?window.__isLayerLocked(cur.l):LM[cur.l].lock)||LM[cur.l].guide||isRig(cur.l)){flash('Pick an unlocked raster layer for Curve'); return;}
     if(!LM[cur.l].s) bake(cur.f,cur.l);
     const cp={x:p.x,y:p.y,p:p.p};
     if(curvePts && (curvePts.f!==cur.f || curvePts.l!==cur.l)) { curvePts=null; }
@@ -424,7 +424,7 @@ function drawCurvePreview(p){
 function commitCurve(p){
   if(!curvePts||!curvePts.p1||!curvePts.p2) return;
   if(window.__procBlock&&window.__procBlock()){ curvePts=null; render(); return; }
-  if(curvePts.f!==cur.f || curvePts.l!==cur.l || pre()||!LM[cur.l]||LM[cur.l].lock||LM[cur.l].guide||isRig(cur.l)){ curvePts=null; render(); return; }
+  if(curvePts.f!==cur.f || curvePts.l!==cur.l || pre()||!LM[cur.l]||(window.__isLayerLocked?window.__isLayerLocked(cur.l):LM[cur.l].lock)||LM[cur.l].guide||isRig(cur.l)){ curvePts=null; render(); return; }
   pushH(); const x=lc(); setup(x); x.lineWidth=size; x.beginPath(); x.moveTo(curvePts.p1.x,curvePts.p1.y); x.quadraticCurveTo(p.x,p.y,curvePts.p2.x,curvePts.p2.y); x.stroke(); x.globalCompositeOperation='source-over'; x.globalAlpha=1;
   curvePts=null; sync1(); thumb(cur.f); save();
 }
