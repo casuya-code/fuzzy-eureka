@@ -264,6 +264,22 @@ function compose(fr,c,opts={}){
     c.filter='none';
     c.restore();
   });
+  // optional mask overlay for active layer (authoring aid)
+  try{
+    const showMask = document.getElementById('showMaskOverlay');
+    if(showMask && showMask.checked && !opts.export && !opts.thumb && !noOnion && typeof LM!=='undefined' && LM[cur.l]){
+      const masks = (typeof window.__layerMasks==='function') ? window.__layerMasks(LM[cur.l]) : ((LM[cur.l].mask!=null)?[LM[cur.l].mask]:[]);
+      if(masks.length){
+        c.save(); c.globalAlpha = 0.35; c.fillStyle = '#ff5fc7';
+        for(const mi of masks){ if(mi==null||!LM[mi]) continue; const tmp=mk(),tx=tmp.getContext('2d'); try{ if(typeof window.__drawMaskForOverlay==='function') window.__drawMaskForOverlay(tx, mi, fr); else if(typeof drawMask==='function') drawMask(tx,mi,fr); }catch(_){ }
+          // tint mask silhouette
+          const t2=mk(),x2=t2.getContext('2d'); x2.drawImage(tmp,0,0); x2.globalCompositeOperation='source-in'; x2.fillStyle='#ff5fc7'; x2.fillRect(0,0,W,H);
+          c.drawImage(t2,0,0);
+        }
+        c.restore();
+      }
+    }
+  }catch(_){ }
   if(Array.isArray(fr.txt)){
     fr.txt.forEach(t=>{
       if(!t||t.hidden) return;
