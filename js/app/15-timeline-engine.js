@@ -1463,6 +1463,7 @@
   let _easeDrag = null;
   let _copiedEase = null;
   let _copiedKey = null;
+  let _copiedKeyRange = null;
   function easeGraphGeom() {
     const cv = el('meEaseGraph'); if (!cv) return null;
     const w = cv.width || 120, h = cv.height || 120;
@@ -2170,6 +2171,43 @@
         }
       });
       if(r && r.changed){ if(typeof sync==='function') sync(); if(typeof render==='function') render(); refreshMotionEditor(); notify('Key pasted at frame '+(f+1)); }
+    };
+    const keysCopyRangeBtn = el('meKeysCopyRange');
+    if (keysCopyRangeBtn) keysCopyRangeBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys'); return; }
+      const a=(typeof LO==='function')?LO():0, b=(typeof HI==='function')?HI():a;
+      const s=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
+      const tr=s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const keys=(tr && Array.isArray(tr.keyframes)) ? tr.keyframes.filter(function(k){ const f=+k.f; return Number.isFinite(f) && f>=a && f<=b; }) : [];
+      if(!keys.length){ notify('No keys in range '+(a+1)+'-'+(b+1)+' for this layer'); return; }
+      _copiedKeyRange = { start:a, end:b, items: keys.map(function(k){ return { off:(+k.f)-a, key: JSON.parse(JSON.stringify(k)) }; }) };
+      notify('Copied '+keys.length+' key(s) from range '+(a+1)+'-'+(b+1));
+    };
+    const keysPasteRangeBtn = el('meKeysPasteRange');
+    if (keysPasteRangeBtn) keysPasteRangeBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys'); return; }
+      if(!_copiedKeyRange || !Array.isArray(_copiedKeyRange.items) || !_copiedKeyRange.items.length){ notify('Copy range keys first'); return; }
+      const base = cur.f;
+      const maxF = (typeof frames!=='undefined' && frames && frames.length) ? (frames.length-1) : base;
+      const r = runTimelineEdit('Paste timeline key range', function(){
+        const s=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
+        if(!s) return;
+        _copiedKeyRange.items.forEach(function(it){
+          const f = base + (+it.off||0);
+          if(f<0 || f>maxF) return;
+          const copy = it.key || {};
+          const props = copy.props ? JSON.parse(JSON.stringify(copy.props)) : null;
+          if(props && window.AvaTimeline && window.AvaTimeline.setLayerKey){
+            window.AvaTimeline.setLayerKey(s, cur.l, f, props, copy.ease || 'linear');
+          } else if(window.AvaTimeline && window.AvaTimeline.setLayerTransformKey){
+            const matrix = window.AvaTimeline.propsToMatrix(props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
+            window.AvaTimeline.setLayerTransformKey(s, cur.l, f, matrix, copy.ease || 'linear');
+          }
+        });
+      });
+      if(r && r.changed){ if(typeof sync==='function') sync(); if(typeof render==='function') render(); refreshMotionEditor(); notify('Pasted '+_copiedKeyRange.items.length+' key(s) starting at frame '+(base+1)); }
     };
     const cv = el('meGraph');
     if (cv) {
