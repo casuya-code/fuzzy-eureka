@@ -1354,21 +1354,45 @@
     flashMsg('Vector fill cleared' + (ss.length > 1 ? ' (' + ss.length + ' shapes)' : ''));
     return true;
   }
+  function shapeTweenCompat(a,b,L){
+    const A = (typeof vlist==='function') ? (vlist(a,L,false)||[]) : [];
+    const B = (typeof vlist==='function') ? (vlist(b,L,false)||[]) : [];
+    const out = {ok:true, a:a,b:b,L:L,A:A,B:B, issues:[], hintsUsed:0};
+    if(b<=a){ out.ok=false; out.issues.push('Set From/To to a frame range (at least 2 frames).'); return out; }
+    if(!A.length || !B.length){ out.ok=false; out.issues.push('Need vector shapes on both start (frame '+(a+1)+') and end (frame '+(b+1)+') on the active layer.'); return out; }
+    if(A.length!==B.length){ out.ok=false; out.issues.push('Shape count mismatch: start has '+A.length+', end has '+B.length+' (must match).'); }
+    const n=Math.min(A.length,B.length);
+    for(let i=0;i<n;i++){
+      const pa=(A[i]&&A[i].p)||[], pb=(B[i]&&B[i].p)||[];
+      if(pa.length<2 || pb.length<2) { out.ok=false; out.issues.push('Shape '+(i+1)+' needs at least 2 points.'); continue; }
+      if(pa.length!==pb.length) out.ok=false, out.issues.push('Shape '+(i+1)+' point count mismatch: '+pa.length+' vs '+pb.length+' (same topology required).');
+      if(!!A[i].closed !== !!B[i].closed) out.issues.push('Shape '+(i+1)+' open/closed differs (will use start shape setting).');
+      if(Array.isArray(A[i].hints) && A[i].hints.length) out.hintsUsed += A[i].hints.length;
+    }
+    return out;
+  }
+  function shapeTweenCheck(){
+    if (typeof LO !== 'function' || typeof HI !== 'function') { flashMsg('Range controls unavailable'); return false; }
+    const a=LO(), b=HI(); const L=(typeof cur!=='undefined' && cur.l!=null)?cur.l:0;
+    const c=shapeTweenCompat(a,b,L);
+    if(c.ok){
+      flashMsg('Shape tween compatible: '+c.A.length+' shape(s), same topology'+(c.hintsUsed?(', '+c.hintsUsed+' hint(s)'):'')+'.');
+    } else {
+      flashMsg('Shape tween not compatible: '+c.issues[0]);
+      console.info('[ShapeTween] compatibility issues', c.issues);
+    }
+    syncShapeHintUI();
+    return c.ok;
+  }
   function shapeTweenRange(){
     if (window.__procBlock && window.__procBlock()) return false;
     if (typeof pre === 'function' && pre()) return false;
     if (typeof LO !== 'function' || typeof HI !== 'function') { flashMsg('Range controls unavailable'); return false; }
     const a=LO(), b=HI();
-    if(b<=a){ flashMsg('Set From/To to a frame range (at least 2 frames)'); return false; }
     const L = (typeof cur!=='undefined' && cur.l!=null) ? cur.l : 0;
-    const A = (typeof vlist==='function') ? (vlist(a,L,false)||[]) : [];
-    const B = (typeof vlist==='function') ? (vlist(b,L,false)||[]) : [];
-    if(!A.length || !B.length){ flashMsg('Need vector shapes on start and end frames of range'); return false; }
-    if(A.length!==B.length){ flashMsg('Shape tween needs same number of shapes on start/end frames'); return false; }
-    for(let i=0;i<A.length;i++){
-      const pa=(A[i]&&A[i].p)||[], pb=(B[i]&&B[i].p)||[];
-      if(pa.length!==pb.length || pa.length<2){ flashMsg('Shape tween needs same point counts (same topology)'); return false; }
-    }
+    const compat = shapeTweenCompat(a,b,L);
+    if(!compat.ok){ flashMsg('Shape tween not compatible: '+compat.issues[0]); console.info('[ShapeTween] issues', compat.issues); return false; }
+    const A=compat.A, B=compat.B;
     if(typeof vecPush==='function') vecPush();
     const easeSel = $('vsShapeEase');
     const easeKind = (easeSel && easeSel.value) || 'linear';
@@ -1422,12 +1446,25 @@
       });
       list.length=0; morphed.forEach(x=>list.push(x));
     }
+    // mark timeline span metadata (vector shape morph is baked per frame)
+    try{
+      const s=(typeof SC!=='undefined'&&typeof si!=='undefined'&&SC&&SC[si])?SC[si]:null;
+      if(s && window.AvaTimeline && !(typeof isRig==='function' && isRig(L))){
+        if(!s.layerTimeline||typeof s.layerTimeline!=='object') s.layerTimeline={};
+        const m0 = (frames[a]&&frames[a].c&&frames[a].c[L]&&frames[a].c[L]._t) ? frames[a].c[L]._t : [1,0,0,1,0,0];
+        window.AvaTimeline.setLayerTransformKey(s,L,a,m0,'linear');
+        window.AvaTimeline.setLayerTransformKey(s,L,b,m0,'linear');
+        const _sp = window.AvaTimeline.setLayerSpan(s,L,a,b,'shape',easeKind);
+        if(_sp){ _sp.shapeTween='vector'; _sp.hintsUsed=(compat.hintsUsed||0); }
+      }
+      if(window.__commitTimelineScene) window.__commitTimelineScene();
+    }catch(e){ console.warn('shape tween timeline meta failed', e); }
     if(typeof markAllThumbs==='function') markAllThumbs();
     if(typeof save==='function') save();
     if(typeof sync==='function') sync();
     if(typeof render==='function') render();
     syncShapeHintUI();
-    flashMsg('Shape tween applied ('+(b-a-1)+' frame(s), same topology'+(easeKind!=='linear'?', '+easeKind:'')+(hintMaps.some(function(m,i){return Array.isArray(A[i]&&A[i].hints)&&A[i].hints.length;})?', with hints':'')+')');
+    flashMsg('Shape tween applied ('+(b-a-1)+' frame(s), same topology'+(easeKind!=='linear'?', '+easeKind:'')+(compat.hintsUsed?(', '+compat.hintsUsed+' hint(s)'):'')+').');
     return true;
   }
   function applyStrokeToSelected() {
@@ -3045,7 +3082,7 @@
       '<div class="rigRow"><button id="vsWidthCopy">Copy widths</button><button id="vsWidthPaste">Paste widths</button><button id="vsWidthAll">All = node</button><button id="vsSimplify" title="Simplify selected vector path points (keeps shape, removes small jitters)">Simplify</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><button id="vsUnion" title="Union of selected closed vector shapes">Union</button><button id="vsSubtract" title="Subtract the other selected shapes from the lowest selected shape">Subtract</button><button id="vsIntersect" title="Intersect selected closed vector shapes">Intersect</button></div>' +
       '<div style="color:var(--mu);font-size:11px">Boolean ops flatten curves to straight edges. Subtract cuts the other selected shapes out of the lowest selected shape. Results support holes.</div>' +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsShapeTween">Shape tween range</button><span style="color:var(--mu);font-size:11px">same-topology vector shapes</span></div>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button id="vsShapeTween">Shape tween range</button><button id="vsShapeCheck">Check compat</button><span style="color:var(--mu);font-size:11px">same-topology vector shapes</span></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Shape ease<select id="vsShapeEase" style="width:88px"><option value="linear">Linear</option><option value="easeIn">Ease in</option><option value="easeOut">Ease out</option><option value="easeInOut">Ease in-out</option></select></label><label>Hint<select id="vsHintFrom" style="width:52px"></select>→<select id="vsHintTo" style="width:52px"></select></label><button id="vsHintAdd">Add hint</button><button id="vsHintClear">Clear hints</button></div>' +
       '<div id="vsHintInfo" style="color:var(--mu);font-size:11px">Hints: none — on the From frame select the start shape, pair nodes, Add hint, then Shape tween range.</div>';
     const h4s = Array.from(side.children).filter(function (el) { return el.tagName === 'H4'; });
@@ -3066,6 +3103,7 @@
     });
     bind('vsStrokeApply', applyStrokeToSelected);
     bind('vsShapeTween', shapeTweenRange);
+    bind('vsShapeCheck', shapeTweenCheck);
     bind('vsHintAdd', addShapeHint);
     bind('vsHintClear', clearShapeHints);
     if ($('vsHintFrom')) $('vsHintFrom').addEventListener('focus', syncShapeHintUI);
