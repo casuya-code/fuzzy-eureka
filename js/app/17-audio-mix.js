@@ -349,5 +349,30 @@
       el.addEventListener('change', function () { saveMix(true); });
     }
   }
+
+  // Wire main transport track controls (volume/mute/pan) to refresh mix + persist.
+  const mainIds = ['dv','dm','dp','mv','mm','mpan','fv','fm','fxpan','afIn','afOut'];
+  for (const id of mainIds) {
+    const el = $(id);
+    if (!el || el.dataset.amixBound === '1') continue;
+    el.dataset.amixBound = '1';
+    const handler = function (persist) {
+      const s = currentScene();
+      if (window.__procBlock && window.__procBlock()) { if (s) window.__syncAudioMixUI(s.amix || null); return; }
+      // keep pan nodes in sync
+      try {
+        if (id === 'dp' && window.P1) window.P1.pan.value = (+el.value || 0) / 100;
+        if (id === 'mpan' && window.P2) window.P2.pan.value = (+el.value || 0) / 100;
+        if (id === 'fxpan' && window.P3) window.P3.pan.value = (+el.value || 0) / 100;
+      } catch (e) {}
+      const a = AM.normAmix(s && s.amix);
+      if (s) s.amix = a;
+      updateInfo(a);
+      refreshGains(a);
+      if (persist) { try { if (typeof save === 'function') save(); } catch (e) {} }
+    };
+    el.addEventListener('input', function () { handler(false); });
+    el.addEventListener('change', function () { handler(true); });
+  }
   window.__syncAudioMixUI();
 })();
