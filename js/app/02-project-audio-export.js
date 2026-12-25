@@ -1812,12 +1812,19 @@ for(const t of trk){
     const outAt=T0[k]+sl.at;
     const src=off.createBufferSource(); src.buffer=buf;
     const gn=off.createGain();
-    for(const pt of sl.points) gn.gain.setValueAtTime(Math.max(0,pt[1]), Math.max(0,T0[k]+pt[0]));
+    for(let pi=0; pi<sl.points.length; pi++){
+      const pt=sl.points[pi];
+      const tt=Math.max(0,T0[k]+pt[0]);
+      const gv=Math.max(0,+pt[1]||0);
+      if(pi===0) gn.gain.setValueAtTime(gv,tt);
+      else gn.gain.linearRampToValueAtTime(gv,tt);
+    }
     src.connect(gn); let outNode=gn;
     if(off.createStereoPanner){const pn=off.createStereoPanner();pn.pan.value=Math.max(-1,Math.min(1,t.pan||0));gn.connect(pn);outNode=pn;}
     outNode.connect(off.destination);
-    src.start(Math.max(0,outAt),Math.max(0,sl.offset));
-    src.stop(Math.max(0,outAt+sl.dur));
+    const startAt=Math.max(0,outAt);
+    const stopAt=Math.max(startAt,outAt+sl.dur);
+    if(stopAt > startAt + 1e-4){ src.start(startAt,Math.max(0,sl.offset)); src.stop(stopAt); }
     continue;
   }
   const src=off.createBufferSource(); src.buffer=buf;
@@ -1834,8 +1841,34 @@ for(const t of trk){
 }
 const fOn=AM?AM.audible(amix,'f',!!s.fm):!s.fm;
 const fvol=(s.fv==null?((Number.isFinite(+$('fv').value)?+$('fv').value:70)):s.fv)/100;
-if(s._sceneScript&&s._sceneScript.audioCues&&s._sceneScript.audioCues.length&&typeof _viralScheduleCues==='function'){try{const cg=off.createGain();cg.gain.value=fOn?Math.max(0,Math.min(1.5,fvol)):0;let co=cg;if(off.createStereoPanner){const pn=off.createStereoPanner();pn.pan.value=Math.max(-1,Math.min(1,(+s.fp||0)/100));cg.connect(pn);co=pn}co.connect(off.destination);_viralScheduleCues(off,s._sceneScript,T0[k]-ts,ts,ts+DU[k],cg)}catch(e){}}
-for(const c of (s.fx||[])){if(!c.b||!fOn)continue;let cs=0;for(let i=0;i<c.f&&i<s.frames.length;i++)cs+=s.frames[i].h/fps;const st=T0[k]+cs-ts,en=T0[k]+DU[k];if(st>=en||st+c.b.duration<=T0[k])continue;const src=off.createBufferSource();src.buffer=c.b;const gn=off.createGain();const g0=(c.v==null?1:c.v)*fvol; const afIn=Math.max(0,+s.afIn||0), afOut=Math.max(0,+s.afOut||0); const sst=Math.max(st,T0[k]); gn.gain.setValueAtTime(0,sst); gn.gain.linearRampToValueAtTime(g0, Math.min(en,sst+afIn)); if(afOut>0){ const fo=Math.max(sst+afIn,en-afOut); gn.gain.setValueAtTime(g0,fo); gn.gain.linearRampToValueAtTime(0,en);} else { gn.gain.setValueAtTime(g0,en);} src.connect(gn); let outNode=gn; if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,(+s.fp||0)/100)); gn.connect(pn); outNode=pn; } outNode.connect(off.destination);if(st>=T0[k])src.start(st);else src.start(T0[k],T0[k]-st);src.stop(en)}
+const fxPlan = (AM && AM.plan) ? AM.plan({key:'f',amix,muted:!!s.fm,vol:fvol,delay:0,sourceDur:sceneDur,sceneDur,afIn:+s.afIn||0,afOut:+s.afOut||0}) : null;
+if(s._sceneScript&&s._sceneScript.audioCues&&s._sceneScript.audioCues.length&&typeof _viralScheduleCues==='function'){try{const cg=off.createGain(); if(AM && fxPlan && fxPlan.audible){ const pts=AM.breakpoints(fxPlan, Math.max(0,ts), Math.max(0,ts+DU[k]), Math.max(0,Math.min(1.5,fvol))); if(pts.length){ pts.forEach((pt,pi)=>{ const tt=T0[k]-ts+pt[0]; const gv=Math.max(0,+pt[1]||0); if(pi===0) cg.gain.setValueAtTime(gv,Math.max(0,tt)); else cg.gain.linearRampToValueAtTime(gv,Math.max(0,tt)); }); } else { cg.gain.value=0; } } else { cg.gain.value=fOn?Math.max(0,Math.min(1.5,fvol)):0; } let co=cg;if(off.createStereoPanner){const pn=off.createStereoPanner();pn.pan.value=Math.max(-1,Math.min(1,(+s.fp||0)/100));cg.connect(pn);co=pn}co.connect(off.destination);_viralScheduleCues(off,s._sceneScript,T0[k]-ts,ts,ts+DU[k],cg)}catch(e){}}
+for(const c of (s.fx||[])){if(!c.b||!fOn)continue;let cs=0;for(let i=0;i<c.f&&i<s.frames.length;i++)cs+=s.frames[i].h/fps;const st=T0[k]+cs-ts,en=T0[k]+DU[k];if(st>=en||st+c.b.duration<=T0[k])continue;const src=off.createBufferSource();src.buffer=c.b;const gn=off.createGain();const clipVol=(c.v==null?1:c.v);
+  const sst=Math.max(st,T0[k]);
+  const eet=Math.min(en, st + c.b.duration);
+  if(eet <= sst + 1e-4) continue;
+  if(AM && fxPlan && fxPlan.audible){
+    const pts = AM.breakpoints(fxPlan, Math.max(0,sst - T0[k] + ts), Math.max(0,eet - T0[k] + ts), clipVol);
+    if(!pts.length) continue;
+    // ensure edges
+    const p0t=Math.max(0,sst - T0[k] + ts), p1t=Math.max(0,eet - T0[k] + ts);
+    const edge = [];
+    const has0 = pts.some(p=>Math.abs(p[0]-p0t)<1e-4);
+    const has1 = pts.some(p=>Math.abs(p[0]-p1t)<1e-4);
+    if(!has0) edge.push([p0t, AM.gainAt(fxPlan,p0t)*clipVol]);
+    for(const p of pts) edge.push(p);
+    if(!has1) edge.push([p1t, AM.gainAt(fxPlan,p1t)*clipVol]);
+    edge.sort((a,b)=>a[0]-b[0]);
+    edge.forEach((pt,pi)=>{ const tt=T0[k]-ts+pt[0]; const gv=Math.max(0,+pt[1]||0); if(pi===0) gn.gain.setValueAtTime(gv,Math.max(0,tt)); else gn.gain.linearRampToValueAtTime(gv,Math.max(0,tt)); });
+  } else {
+    const g0=clipVol*fvol; const afIn=Math.max(0,+s.afIn||0), afOut=Math.max(0,+s.afOut||0);
+    gn.gain.setValueAtTime(0,sst); gn.gain.linearRampToValueAtTime(g0, Math.min(en,sst+afIn));
+    if(afOut>0){ const fo=Math.max(sst+afIn,en-afOut); gn.gain.setValueAtTime(g0,fo); gn.gain.linearRampToValueAtTime(0,en);} else { gn.gain.setValueAtTime(g0,en);}
+  }
+  src.connect(gn); let outNode=gn; if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,(+s.fp||0)/100)); gn.connect(pn); outNode=pn; } outNode.connect(off.destination);
+  if(st>=T0[k])src.start(st); else src.start(T0[k],T0[k]-st);
+  src.stop(Math.min(en, st + c.b.duration));
+}
 }
 const mix=await off.startRendering();
 const aenc=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>{fail=e}});aenc.configure({codec:'mp4a.40.2',sampleRate:SR,numberOfChannels:2,bitrate:128000});
