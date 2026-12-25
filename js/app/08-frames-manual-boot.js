@@ -143,7 +143,8 @@ const USER_MANUAL_SECTIONS=[
     ['2) Pick a tool and draw','Choose a tool on the left (Brush/Eraser/Fill/Line/Box/Ellipse/Text/Stamp etc.), pick Color/Size/Smoothing, then draw on the center canvas.'],
     ['3) Animate frame by frame','Use "New frame" or "Duplicate", turn Onion on, move to next frame, and draw changes. Press Play/Space to preview.'],
     ['4) Add motion/polish','Use Camera keys, Layer Transform/Tween, Motion path, Smear/Trail/Hit-freeze, VFX, captions, and audio.'],
-    ['5) Export / save','Save project (.flipbook.json) often. Export with "Frame PNG", "Spritesheet", "PNG Seq", "Export clip", or "Export film". Use Alpha for transparent PNG exports.']
+    ['5) Export / save','Save project (.flipbook.json) often. Export with "Frame PNG", "Spritesheet", "PNG Seq", "Export clip", or "Export film". Use Alpha for transparent PNG exports.'],
+    ['Studio bridge status','The header shows a small bridge status indicator. It updates when the studio receives a PING/packet from an allowed helper origin and when it sends ACK/NACK; hover it for the last detail. Native project JSON can be imported with the Import scene button or via a valid bridge packet.']
   ]},
   {t:'Timeline workflow (keys, spans, playback, export)',items:[
     ['Three ways to animate','1) Frame by frame: New/Duplicate frame + Onion skin. 2) Timeline interpolation: set transform keys on a raster layer, then add a Motion/Classic/Shape span between them. 3) Rig pose keys: key the rig at two frames and interpolate the poses.'],
