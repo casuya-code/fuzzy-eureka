@@ -2536,6 +2536,20 @@
     const rootH = parseStyleNum(svgRoot && svgRoot.getAttribute('height'), 0) || (vb.length === 4 && vb[3] > 0 ? vb[3] : 0);
     const viewport = { w: rootW || 100, h: rootH || 100 };
     const nodes = Array.from(doc.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line'));
+    const warnings = [];
+    try {
+      const textCount = doc.querySelectorAll('text,tspan').length;
+      const imageCount = doc.querySelectorAll('image').length;
+      const useCount = doc.querySelectorAll('use').length;
+      const unsupported = [];
+      if (textCount) unsupported.push('text (' + textCount + ')');
+      if (imageCount) unsupported.push('images (' + imageCount + ')');
+      if (useCount) unsupported.push('use/instances (' + useCount + ')');
+      if (unsupported.length) warnings.push('SVG import skipped unsupported elements: ' + unsupported.join(', ') + '. Convert text to outlines in your SVG editor for editable paths.');
+      const clipCount = doc.querySelectorAll('clipPath,mask,pattern,filter').length;
+      if (clipCount) warnings.push('SVG import ignored clip/mask/pattern/filter features (' + clipCount + ' element(s)).');
+    } catch (_) {}
+    out.__warnings = warnings;
     const INHERIT = ['fill', 'stroke', 'stroke-width', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'display', 'visibility'];
 
     function computedProps(el) {
@@ -2695,7 +2709,12 @@
       try {
         const text = await f.text();
         const shapes = importSVGText(text);
-        if (!shapes.length) { flashMsg('No supported SVG vector paths found'); return; }
+        const warnings = (shapes && shapes.__warnings) ? shapes.__warnings : [];
+        if (!shapes.length) {
+          flashMsg(warnings.length ? warnings[0] : 'No supported SVG vector paths found');
+          if (warnings.length > 1) console.warn('[SVG import]', warnings.join(' | '));
+          return;
+        }
         if (typeof vecPush === 'function') vecPush();
         const list = vlistFor(cur.f, cur.l, true);
         for (const s of shapes) list.push(s);
@@ -2703,7 +2722,9 @@
         if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
         if (typeof save === 'function') save();
         if (typeof sync === 'function') sync();
-        flashMsg('Imported ' + shapes.length + ' SVG shape(s)');
+        const msg = 'Imported ' + shapes.length + ' SVG shape(s)' + (warnings.length ? ' (warning: ' + warnings[0] + ')' : '');
+        flashMsg(msg);
+        if (warnings.length) console.warn('[SVG import]', warnings.join(' | '));
       } catch (e) { console.error(e); flashMsg('SVG import failed'); }
     };
     inp.click();
