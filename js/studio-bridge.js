@@ -73,6 +73,20 @@
     return false;
   }
 
+  function setBridgeStatus(text, detail, tone) {
+    try {
+      var el = document.getElementById('bridgeStatus');
+      if (!el) return;
+      el.textContent = text;
+      // keep last detail in title for diagnostics
+      var detailText = detail || text;
+      el.title = 'Studio bridge: ' + detailText;
+      el.style.color = tone === 'error' ? '#ffb4b4' : (tone === 'ok' ? '#b8f5d8' : '');
+      el.style.borderColor = tone === 'error' ? '#a44' : (tone === 'ok' ? '#3a7' : '');
+    } catch (_) {}
+  }
+  window.__studioBridgeStatus = setBridgeStatus;
+
   function postAck(source, origin, packet, status, extra) {
     var msg = Object.assign({
       protocol: PROTOCOL,
@@ -82,6 +96,9 @@
       status: status,
       timestamp: nowIso()
     }, extra || {});
+    try {
+      setBridgeStatus(status === 'error' ? ('Bridge: NACK' + (extra && extra.error ? ' - ' + extra.error : '')) : ('Bridge: ACK ' + status), (packet && packet.scene_id ? ('scene ' + packet.scene_id) : '') + (extra && extra.error ? ' / ' + extra.error : ''), status === 'error' ? 'error' : 'ok');
+    } catch (_) {}
     try {
       if (source && typeof source.postMessage === 'function') {
         var target = origin && origin !== 'null' ? origin : '*';
@@ -299,11 +316,13 @@
 
     // allow helper to ping
     if (data.event === 'PING') {
+      setBridgeStatus('Bridge: PING', 'from ' + event.origin, 'ok');
       postAck(event.source, event.origin, data, 'ready', { event_echo: 'PING' });
       return;
     }
 
     if (data.event === 'DIRECTOR_SCENE_READY') {
+      setBridgeStatus('Bridge: packet', 'from ' + event.origin + ' / scene ' + (data.scene_id || '?'), 'ok');
       handlePacket(data, event.source, event.origin);
       return;
     }
@@ -348,6 +367,9 @@
         // We don't know the exact origin; the opener should filter by protocol.
         // Send to * only for READY signal with no sensitive data.
         window.opener.postMessage({ protocol: PROTOCOL, version: VERSION, event: 'STUDIO_READY', timestamp: nowIso() }, '*');
+        setBridgeStatus('Bridge: ready', 'STUDIO_READY sent to opener', 'ok');
+      } else {
+        setBridgeStatus('Bridge: idle', 'No opener yet; waiting for packet', '');
       }
     } catch (_) {}
   }
