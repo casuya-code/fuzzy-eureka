@@ -1273,6 +1273,8 @@
   ----------------------------------------------------------------------- */
   let _meGeom = null;
   let _meDrag = null;
+  let _meSel = new Set();
+  let _meBox = null;
   const ME_PROPS = [
     { k: 'x', label: 'X', step: 1, min: null, max: null, digits: 2 },
     { k: 'y', label: 'Y', step: 1, min: null, max: null, digits: 2 },
@@ -1871,25 +1873,31 @@
       const kx = frameToX(p.f), ky = valToY(p.val);
       pts.push({ f: p.f, x: kx, y: ky, val: p.val, raw: p.raw });
       const active = Math.abs(p.f - cur.f) < 0.5;
+      const selected = _meSel && _meSel.has(p.f);
       ctx.save();
       ctx.translate(kx, ky);
       ctx.rotate(Math.PI / 4);
-      const r = active ? 5 : 4;
-      ctx.fillStyle = active ? '#ffb300' : '#8fc7ff';
-      ctx.strokeStyle = active ? '#ffe2a0' : '#dcecff';
+      const r = active ? 5 : (selected ? 4.5 : 4);
+      ctx.fillStyle = active ? '#ffb300' : (selected ? '#8bffb0' : '#8fc7ff');
+      ctx.strokeStyle = active ? '#ffe2a0' : (selected ? '#d7ffe6' : '#dcecff');
       ctx.lineWidth = 1;
       ctx.fillRect(-r, -r, r * 2, r * 2);
       ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.restore();
-      if (active || keyPts.length <= 10) {
-        ctx.fillStyle = active ? '#ffd77a' : 'rgba(215,228,245,.82)';
-        ctx.font = (active ? '600 ' : '') + '10px "Cascadia Mono", ui-monospace, monospace';
+      if (active || selected || keyPts.length <= 10) {
+        ctx.fillStyle = active ? '#ffd77a' : (selected ? '#bfffd4' : 'rgba(215,228,245,.82)');
+        ctx.font = ((active||selected) ? '600 ' : '') + '10px "Cascadia Mono", ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         let ly = ky - 9;
         if (ly < y0 + 12) ly = ky + 20;
         ctx.fillText('F' + (p.f + 1) + ' ' + meFmt(prop, p.val, true), kx, ly);
       }
+    }
+    if (_meBox) {
+      const bx0=Math.min(_meBox.x0,_meBox.x1), bx1=Math.max(_meBox.x0,_meBox.x1), by0=Math.min(_meBox.y0,_meBox.y1), by1=Math.max(_meBox.y0,_meBox.y1);
+      ctx.save(); ctx.strokeStyle='rgba(125,249,255,.9)'; ctx.fillStyle='rgba(125,249,255,.12)'; ctx.lineWidth=1;
+      ctx.fillRect(bx0,by0,bx1-bx0,by1-by0); ctx.strokeRect(bx0+0.5,by0+0.5,bx1-bx0,by1-by0); ctx.restore();
     }
     ctx.restore();
     _meGeom = { w: w, h: h, x0: x0, x1: x1, y0: y0, y1: y1, prop: prop, min: min, max: max, n: n, points: pts };
@@ -1956,8 +1964,13 @@
       if (dist <= best) { best = dist; hit = p; }
     }
     if (hit) {
+      if (ev.shiftKey) {
+        if (_meSel.has(hit.f)) _meSel.delete(hit.f); else _meSel.add(hit.f);
+      } else {
+        _meSel = new Set([hit.f]);
+      }
       if (cur.f !== hit.f) timelineGoFrame(hit.f + 1);
-      if (!motionEditorEditable()) return;
+      if (!motionEditorEditable()) { drawMotionGraph(); return; }
       const s = timelineScene();
       const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
       if (!tr) return;
@@ -1965,12 +1978,14 @@
       const g2 = _meGeom || g;
       const disp = meRawToDisp(prop, meValueAtFrame(tr, prop, hit.f));
       _meDrag = {
+        mode: 'key',
         pointerId: ev.pointerId,
         f: hit.f,
         origF: hit.f,
         prop: prop,
         startX: ev.clientX,
         startY: ev.clientY,
+        startPos: pos,
         startDisp: disp,
         lastDisp: disp,
         moved: false,
@@ -1985,11 +2000,27 @@
       if (ev.preventDefault) ev.preventDefault();
       return;
     }
+    // box select on empty area
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || !ev.altKey) {
+      _meBox = { pointerId: ev.pointerId, x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y, additive: !!ev.shiftKey };
+      const cv = el('meGraph');
+      if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
+      if (ev.preventDefault) ev.preventDefault();
+      drawMotionGraph();
+      return;
+    }
     const fi = motionFrameFromX(g, pos.x);
     if (fi !== cur.f) timelineGoFrame(fi + 1);
   }
   function onMotionGraphPointerMove(ev) {
-    if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
+    if (_meBox && ev.pointerId === _meBox.pointerId) {
+      const pos = motionGraphPos(ev); if (!pos) return;
+      _meBox.x1 = pos.x; _meBox.y1 = pos.y;
+      drawMotionGraph();
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
+    if (!_meDrag || ev.pointerId !== _meDrag.pointerId || _meDrag.mode !== 'key') return;
     const g = _meGeom;
     const dx = ev.clientX - _meDrag.startX;
     const dy = ev.clientY - _meDrag.startY;
@@ -2012,9 +2043,9 @@
               const matrix = window.AvaTimeline.propsToMatrix(copy.props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
               const nk = window.AvaTimeline.setLayerTransformKey(s, cur.l, nf, matrix, copy.ease || 'linear');
               if (nk && copy.props) {
-                // preserve all props (including opacity) exactly
                 nk.props = Object.assign({}, copy.props);
               }
+              if (_meSel.has(_meDrag.f)) { _meSel.delete(_meDrag.f); _meSel.add(nf); }
               _meDrag.f = nf;
               _meDrag.moved = true;
               _meDrag.movedFrame = true;
@@ -2041,6 +2072,23 @@
     if (ev.preventDefault) ev.preventDefault();
   }
   function onMotionGraphPointerUp(ev) {
+    if (_meBox && ev.pointerId === _meBox.pointerId) {
+      const b = _meBox; _meBox = null;
+      const cv = el('meGraph');
+      if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
+      const x0=Math.min(b.x0,b.x1), x1=Math.max(b.x0,b.x1), y0=Math.min(b.y0,b.y1), y1=Math.max(b.y0,b.y1);
+      const isClick = Math.abs(x1-x0) < 3 && Math.abs(y1-y0) < 3;
+      if (!isClick && _meGeom && Array.isArray(_meGeom.points)) {
+        if (!b.additive) _meSel = new Set();
+        for (const p of _meGeom.points) {
+          if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) _meSel.add(p.f);
+        }
+      } else if (isClick && !b.additive) {
+        _meSel = new Set();
+      }
+      drawMotionGraph();
+      return;
+    }
     if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
     const d = _meDrag;
     _meDrag = null;
@@ -2260,22 +2308,25 @@
     if (!canTimelineEdit()) return;
     if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys'); return; }
     const s = timelineScene();
-    if (!window.AvaTimeline.layerKeyAt(s, cur.l, cur.f)) {
-      notify('No layer key at frame ' + (cur.f + 1));
-      return;
-    }
-    const r = runTimelineEdit('Remove layer transform key', function () {
-      const removed = window.AvaTimeline.removeLayerKey(s, cur.l, cur.f);
-      if (removed) {
+    const sel = (_meSel && _meSel.size > 1) ? Array.from(_meSel).sort((a,b)=>a-b) : ( (_meSel && _meSel.size===1) ? Array.from(_meSel) : [cur.f] );
+    const hasAny = sel.some(f=>window.AvaTimeline.layerKeyAt(s, cur.l, f));
+    if (!hasAny) { notify('No layer key at frame ' + (cur.f + 1)); return; }
+    const r = runTimelineEdit('Remove layer transform key(s)', function () {
+      let removedAny=false;
+      sel.forEach(function(f){
+        const removed = window.AvaTimeline.removeLayerKey(s, cur.l, f);
+        if (removed) removedAny=true;
+      });
+      if (removedAny) {
         const tr = window.AvaTimeline.getLayerTrack(s, cur.l);
         if (tr && (!Array.isArray(tr.keyframes) || !tr.keyframes.length) &&
             !(Array.isArray(tr.spans) && tr.spans.length)) {
           window.AvaTimeline.clearLayerTrack(s, cur.l);
         }
       }
-      return removed;
+      return removedAny;
     });
-    if (r.changed) { notify('Key removed at frame ' + (cur.f + 1)); sync(); }
+    if (r.changed) { _meSel = new Set(); notify('Key(s) removed'); sync(); }
   }
 
   function jumpLayerKey(dir){
