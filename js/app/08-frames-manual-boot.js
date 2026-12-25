@@ -242,9 +242,9 @@ const USER_MANUAL_SECTIONS=[
     ['Reverse range','Reverses frame order inside the From/To range and remaps timeline/camera/FX/flash markers in that range.'],
     ['Duplicate range','Duplicates the From/To frame range and appends the copies to the end of the scene.'],
     ['Insert / Remove range','Insert range adds blank frames after To, matching the From/To frame count, and shifts layer timeline keys/spans, camera keys, legacy layer keys, FX clips, flashes, captions and frame range selection forward. Remove range deletes the From/To frames (keeps at least one frame), drops keys/clips on those frames and shifts later ones back; captions are trimmed/dropped if they no longer cover a frame.'],
-    ['Copy / Paste range','Copy range stores the From/To frames; Paste range inserts independent copies after the current frame (requires same layer count). Timeline keyframes/spans, camera keys, legacy layer keys and scene FX/flash/caption markers shift to stay attached to their frames. Clear range clears the From/To selection.'],
-    ['Multi-frame selection','Click a frame then Shift+click another frame to select the contiguous range; the From/To fields update and selected thumbnails are outlined. Typing From/To also highlights the selected range.'],
-    ['Tag range','Applies the current Label field (if non-empty) and Tag color to every frame in the From/To range.'],
+    ['Copy / Paste range','Copy range stores the From/To frames; Paste range inserts independent copies after the current frame (requires same layer count). Normal Copy/Paste also copy-paste the selected multi-frame range when a From/To range is active. Timeline keyframes/spans, camera keys, legacy layer keys and scene FX/flash/caption markers shift to stay attached to their frames. Clear range clears the From/To selection.'],
+    ['Multi-frame selection','Click a frame to select it (clears range). Shift+click another frame to select a contiguous range; the From/To fields update and selected thumbnails are outlined. Typing From/To also highlights the selected range. Use Set In/Set Out or Alt/Shift+click waveform to set range endpoints.'],
+    ['Tag range','Applies the current Label and Tag color to every frame in the From/To range. If the Label field is empty, Tag range clears labels/colors on that range.'],
     ['Hold + / Hold -','Changes how long current frame is held (frame exposure). Shown as xN on thumbnail.'],
     ['Label / Comment (frame)','Sets an optional label and comment on the current frame. Labels appear on frame thumbnails (useful for shot/section names like "intro", "impact"); comments are shown in the frame tooltip. Saved in project JSON. Use "◀ Label" / "Label ▶" to jump between labeled frames.'],
     ['Frame thumbnails','Click to select frame; Shift+click another frame to select a From/To range (outlined). Shows hold count, camera-key marker, FX marker, label (when set), and the layer timeline marker strip when keys/spans are present.']
@@ -932,7 +932,11 @@ function setupFrameMeta(){
     if(b<a) return;
     const copies=[];
     for(let i=a;i<=b;i++) copies.push(clone(frames[i]));
-    frames.splice(frames.length,0,...copies);
+    const at=frames.length;
+    frames.splice(at,0,...copies);
+    if(window.__timelineFramesInsertRange) window.__timelineFramesInsertRange(at,copies.length);
+    else if(window.__timelineFramesInsert){ for(let i=0;i<copies.length;i++) window.__timelineFramesInsert(at+i,1); }
+    hist=[]; redo=[];
     if(typeof markAllThumbs==='function') markAllThumbs();
     sync(); flash('Duplicated range '+(a+1)+'-'+(b+1)+' ('+copies.length+' frames)');
   }
@@ -960,6 +964,10 @@ function setupFrameMeta(){
     if(rtEl) rtEl.value=String(b+1);
     refreshFrameRangeSel();
   };
+  window.__clearFrameRangeSel=function(){ const rfEl=$('rf'), rtEl=$('rt'); if(rfEl) rfEl.value=''; if(rtEl) rtEl.value=''; refreshFrameRangeSel(); };
+  window.__hasFrameRange=function(){ const rfEl=$('rf'), rtEl=$('rt'); return !!((rfEl&&rfEl.value)||(rtEl&&rtEl.value)); };
+  window.__copyFrameRange=function(){ copyFrameRangeAction(); window.__lastClipKind='range'; };
+  window.__pasteFrameRange=function(){ pasteFrameRangeAction(); };
   window.__getRangeClip=function(){ return rangeClip ? rangeClip.length : 0; };
   function insertFrameRangeAction(){
     if(window.__procBlock&&window.__procBlock()) return;
@@ -1007,6 +1015,7 @@ function setupFrameMeta(){
     if(b<a){ flash('Set a From/To range'); return; }
     rangeClip=[];
     for(let i=a;i<=b;i++) rangeClip.push(clone(frames[i]));
+    window.__lastClipKind='range';
     flash('Copied range '+(a+1)+'-'+(b+1)+' ('+rangeClip.length+' frames)');
   }
   function pasteFrameRangeAction(){
@@ -1041,12 +1050,12 @@ function setupFrameMeta(){
     const col=colEl?colEl.value:'';
     for(let i=a;i<=b;i++){
       const fr=frames[i]; if(!fr) continue;
-      if(label) fr.label=label;
-      if(col) fr.labelColor=col;
+      if(label){ fr.label=label; if(col) fr.labelColor=col; }
+      else { delete fr.label; delete fr.labelColor; }
     }
     if(typeof buildTL==='function') buildTL();
     if(typeof save==='function') save();
-    flash('Tagged frames '+(a+1)+'-'+(b+1));
+    flash((label?'Tagged':'Cleared tags for')+' frames '+(a+1)+'-'+(b+1));
   }
   function setupRangeControls(){
     const bindRange=(id,fn)=>{

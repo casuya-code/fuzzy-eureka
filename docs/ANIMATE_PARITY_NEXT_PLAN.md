@@ -176,9 +176,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Touch: `js/app/15-timeline-engine.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
    - Still missing: multi-key selection/box select, bezier value curves per segment, copy/paste keys, visible tangent handles for value graph.
 
-6. **Timeline operations**
-   - Multi-frame selection, copy/paste frames, insert/remove frame range, label-color tags.
-   - Touch: `js/app/01-state-render-timeline.js`, `js/app/02-project-audio-export.js`.
+6. **Timeline operations** - PARTIAL (2026-12-25, scoped)
+   - Multi-frame selection (shift-click range, range highlight), copy/paste frames (single or selected range), insert/remove/duplicate/reverse frame range, label-color tags (tag range / clear tags when label empty).
+   - Touch: `js/app/01-state-render-timeline.js`, `js/app/08-frames-manual-boot.js`.
+   - Limits: no drag-box multi-select, no discontinuous selection, no frame-range drag-reorder on timeline thumbnails, range ops are From/To driven (not full Animate timeline panel parity).
 
 ### 5) Rigging/deformation
 **Goal:** practical character rig beyond current basic rig.
