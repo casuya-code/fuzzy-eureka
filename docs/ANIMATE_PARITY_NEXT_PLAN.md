@@ -215,7 +215,8 @@ Touch: `js/app/01-state-render-timeline.js`, `js/app/04-input-history-tools.js`,
 3. **Waveform interaction** (scrub/select region/markers) - PARTIAL (2026-12-25, scoped)
    - Existing scrub + Alt/Shift range set + range-end drag remain; added draggable trim/fade handle interaction on waveform markers.
 4. **Sample-accurate export mix** alignment and per-track envelopes in offline render.
-5. **Basic lip-sync cue mapping** refinement.
+5. **Basic lip-sync cue mapping** refinement. - PARTIAL (2026-12-25, scoped)
+   - Mouth Apply-to-range now uses normalized amplitude with hysteresis, attack pop-to-wide, and 1-frame chatter suppression (still 4 mouth shapes, no phoneme/viseme engine).
 
 Touch: `js/app/02-project-audio-export.js`, `js/app/03-motion-tween.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
 

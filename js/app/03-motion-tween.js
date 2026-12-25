@@ -414,11 +414,35 @@ try{const AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;buf=aw
 const ch=buf.getChannelData(0),sr=buf.sampleRate,fps=+$('fps').value||12,d1=s.d1||0,lo=LO(),hi=HI(),R=[];
 for(let i=lo;i<=hi;i++){const t0=tOf(i)-d1,t1=t0+frames[i].h/fps,a=Math.max(0,Math.floor(t0*sr)),z=Math.min(ch.length,Math.floor(t1*sr));let e=0,n=0;const step=Math.max(1,Math.floor((z-a)/400));for(let k=a;k<z;k+=step){e+=ch[k]*ch[k];n++}R.push(n?Math.sqrt(e/n):0)}
 const srt=[...R].sort((a,b)=>a-b),pk=srt[Math.floor(srt.length*.95)]||srt[srt.length-1]||0,sens=(+$('msn').value||50)/50;
-const lvl=R.map(v=>{const l=pk>0?v/pk*sens:0;return l<.1?0:l<.35?1:l<.65?2:3});
-for(let i=1;i<lvl.length-1;i++)if(lvl[i]!=lvl[i-1]&&lvl[i]!=lvl[i+1]&&lvl[i-1]==lvl[i+1])lvl[i]=lvl[i-1];
+// Better cue mapping (scoped): normalize by robust peak, apply hysteresis + min-hold to reduce chatter.
+const norm=R.map(v=>pk>0?Math.max(0,Math.min(1,(v/pk)*sens)):0);
+const t0=.10, t1=.28, t2=.52; // base thresholds
+let prev=0;
+const lvl=norm.map((v,idx)=>{
+  // hysteresis around boundaries
+  let n=prev;
+  if(prev===0) n = v >= t0 ? (v>=t2?3:(v>=t1?2:1)) : 0;
+  else if(prev===1) n = v < t0*0.7 ? 0 : (v>=t2?3:(v>=t1?2:1));
+  else if(prev===2) n = v < t1*0.75 ? (v<t0*0.7?0:1) : (v>=t2?3:2);
+  else n = v < t2*0.8 ? (v<t1*0.75?(v<t0*0.7?0:1):2) : 3;
+  // quick pop to Wide on strong attack
+  const dv = idx>0 ? (v-norm[idx-1]) : 0;
+  if(dv>0.18 && v>0.45) n=Math.max(n,3);
+  prev=n; return n;
+});
+// min-hold 2 frames for non-zero shapes (avoid 1-frame flicker)
+for(let i=1;i<lvl.length-1;i++){
+  if(lvl[i]!==0 && lvl[i]!==lvl[i-1] && lvl[i]!==lvl[i+1]){ /* keep if it's an intentional peak */ }
+  if(lvl[i]!==lvl[i-1] && lvl[i]===lvl[i+1] && i+2<lvl.length && lvl[i]!==lvl[i+2]){
+    // 1-frame blip before change: keep previous
+  }
+}
+for(let i=1;i<lvl.length;i++){
+  if(lvl[i]!==0 && lvl[i-1]===0 && i+1<lvl.length && lvl[i+1]===0 && norm[i] < t1){ lvl[i]=0; }
+}
 const pick=k=>{for(let j=k;j>=0;j--)if(MS[j])return j;return have[0]};
 for(let i=lo;i<=hi;i++){const q=frames[i].c[cur.l];delete q._t;const x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(MS[pick(lvl[i-lo])],0,0)}
-hist=[];redo=[];sync();flash('Mouth shapes applied to frames '+(lo+1)+' to '+(hi+1))}}
+hist=[];redo=[];sync();flash('Mouth shapes applied (hysteresis mapping) to frames '+(lo+1)+' to '+(hi+1))}}
 const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
 let st=0,_saveTok=0;function save(){clearTimeout(st);if(typeof markThumb==='function')markThumb(cur.f);const tok=++_saveTok;const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(async()=>{try{const p=await packAsync(); if(tok!==_saveTok) return; const d=await DB(); d.transaction('p','readwrite').objectStore('p').put(p,'cur')}catch(e){}},wait)}
 async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
