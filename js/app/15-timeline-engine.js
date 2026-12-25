@@ -1462,6 +1462,7 @@
   }
   let _easeDrag = null;
   let _copiedEase = null;
+  let _copiedKey = null;
   function easeGraphGeom() {
     const cv = el('meEaseGraph'); if (!cv) return null;
     const w = cv.width || 120, h = cv.height || 120;
@@ -2138,6 +2139,37 @@
       syncMotionEaseUI();
       applyMotionEaseFromControls();
       drawEaseGraph();
+    };
+    const keyCopyBtn = el('meKeyCopy');
+    if (keyCopyBtn) keyCopyBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys'); return; }
+      const s = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+      const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const k = (tr && Array.isArray(tr.keyframes)) ? tr.keyframes.find(function(x){ return +x.f === +cur.f; }) : null;
+      if(!k){ notify('No key at current frame to copy'); return; }
+      _copiedKey = JSON.parse(JSON.stringify(k));
+      notify('Key copied (frame '+(cur.f+1)+')');
+    };
+    const keyPasteBtn = el('meKeyPaste');
+    if (keyPasteBtn) keyPasteBtn.onclick = function () {
+      if (!canTimelineEdit()) return;
+      if (timelineRig()) { notify('Rig layers use pose keyframes (Keyframe pose), not transform timeline keys'); return; }
+      if(!_copiedKey){ notify('Copy a key first'); return; }
+      const copy = JSON.parse(JSON.stringify(_copiedKey));
+      const f = cur.f;
+      const r = runTimelineEdit('Paste timeline key', function(){
+        const s=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
+        if(!s) return;
+        const props = copy.props ? JSON.parse(JSON.stringify(copy.props)) : null;
+        if(props && window.AvaTimeline && window.AvaTimeline.setLayerKey){
+          window.AvaTimeline.setLayerKey(s, cur.l, f, props, copy.ease || 'linear');
+        } else if(window.AvaTimeline && window.AvaTimeline.setLayerTransformKey){
+          const matrix = window.AvaTimeline.propsToMatrix(props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
+          window.AvaTimeline.setLayerTransformKey(s, cur.l, f, matrix, copy.ease || 'linear');
+        }
+      });
+      if(r && r.changed){ if(typeof sync==='function') sync(); if(typeof render==='function') render(); refreshMotionEditor(); notify('Key pasted at frame '+(f+1)); }
     };
     const cv = el('meGraph');
     if (cv) {
