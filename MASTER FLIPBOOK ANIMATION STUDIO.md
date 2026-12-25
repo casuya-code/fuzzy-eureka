@@ -1477,11 +1477,17 @@ Director Coach helps plan a scene as a checklist/overlay.
 - **Best for:** full editable backup/sharing.
 - **Includes:** project structure (scenes, frames, layers, rigs, camera, props, etc.).
 - **How:** click **Save project**.
+- **Filename:** uses the current scene name (for example `My-Scene.flipbook.json`).
 
 ### 25.3 Open project
 - Loads a saved `.flipbook.json` project.
 - Also accepts external **scene-script JSON** and **rig-spec JSON** files (static or animated); those open as read-only procedural previews (see 25.12).
 - **How:** click **Open project** and select file.
+- **Drag & drop:** you can also drag and drop a `.json` project/pose-library file onto the app window to open/import it.
+
+### 25.3a Drag & drop / paste images
+- Drop an image file (PNG/JPG/WebP/GIF/SVG) onto the app to import it as a prop/stamp.
+- Paste an image from the clipboard (when not typing in a text field) to import it as a prop/stamp.
 
 ### 25.4 Frame PNG
 - **What:** single frame image export.
@@ -1556,7 +1562,11 @@ These are JSON descriptions rendered on demand, not editable frame data. Open th
 - **Space:** Play/Stop.
 - **Left Arrow:** Previous frame.
 - **Right Arrow:** Next frame.
+- **Home:** First frame.
+- **End:** Last frame.
 - **N:** New frame.
+- **D:** Duplicate current frame.
+- **I:** Toggle onion skin.
 
 ### 26.2 Tool shortcuts
 - **B:** Brush
@@ -1582,6 +1592,7 @@ These are JSON descriptions rendered on demand, not editable frame data. Open th
 - **Ctrl/Cmd+Y** or **Ctrl/Cmd+Shift+Z:** Redo
 - **Ctrl/Cmd+C:** Copy frame
 - **Ctrl/Cmd+V:** Paste frame
+- **Paste image (clipboard):** when not typing in a text field, pasting an image imports it as a prop/stamp.
 
 ### 26.5 View
 - **0:** Fit canvas to view

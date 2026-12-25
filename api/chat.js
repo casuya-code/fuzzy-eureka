@@ -31,10 +31,11 @@ KEY FEATURES / HOW TO
 - Props: import image/prop, stamp tool places it, attach to rig hand, pivot X/Y controls rotation anchor, Throw Prop releases with basic velocity/gravity.
 - VFX: Impact shake, Impact flash, Debris burst (Angle/Spread controls), Beam tool with glow.
 - Audio: dialogue/music/effects tracks, delays, lip-sync mouth shapes.
-- Export/save: Export clip, Frame PNG, Preview/Export film, Save/Open project JSON, autosave.
+- Export/save: Export clip, Frame PNG, Preview/Export film, Save/Open project JSON, autosave. Save project names the file after the current scene (for example My-Scene.flipbook.json).
+- Keyboard shortcuts: Space play/stop, Left/Right frame, Home/End first/last frame, N new frame, D duplicate frame, I onion toggle, tool letters (B/E/G/L/R/O/X/M/T/S/A/P/Y), [ ] brush size, Ctrl/Cmd+Z/Y undo/redo, Ctrl/Cmd+C/V copy/paste frame, 0 fit.
 
 SCENE SCRIPTS, RIG SPECS, AND PROCEDURAL SCENES (read-only previews)
-- Import: click Open project (top bar) and choose a JSON file. Open project accepts normal .flipbook.json projects, scene-script specs, static rig specs, and animated rig specs.
+- Import: click Open project (top bar) and choose a JSON file. Open project accepts normal .flipbook.json projects, scene-script specs, static rig specs, and animated rig specs. You can also drag and drop a .json project/pose-library file onto the app window to open/import it; dropping/pasting an image imports it as a prop/stamp.
 - Scene-script spec keys (examples): project_id / animation_id, total_steps (or total_frames / duration_seconds / duration_sec), fps / frame_rate / step_sec, acts, captions, follower_keyframes, comments, flash_times_sec, playback_speeds, audio_cues, stage/canvas, style. It opens as one scene named after project_id/animation_id with one "Scene Script" layer and one frame per step, rendered procedurally (acts, backgrounds, hero, follower HUD pill, captions, comments, flash frames, camera shake, title cards).
 - Scene-script dock (below timeline, only on scene-script scenes): title + current Act label; Speed buttons (default 0.5x/1x/2x/4x from playback_speeds; changing speed mid-playback keeps the clock continuous); Restart (step 0); one button per Act (jump to its start); PRINT SPEED strip with lazy one-per-second thumbnails and follower counts (tap or mouse-wheel to jump); readout shows step/total, time/duration, current second, follower count; active second/act auto-highlight and auto-scroll.
 - Audio cues: audio_cues (entry with time_sec/time/sec/step, or step_range with every_steps_before_55s / every_steps_after_55s, plus type and freq_hz) are scheduled through the FX bus during playback and exports, honoring FX volume, mute and pan.
