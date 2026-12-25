@@ -2537,17 +2537,35 @@
     const rootW = parseStyleNum(svgRoot && svgRoot.getAttribute('width'), 0) || (vb ? vb.w : 0);
     const rootH = parseStyleNum(svgRoot && svgRoot.getAttribute('height'), 0) || (vb ? vb.h : 0);
     const viewport = { w: rootW || (vb ? vb.w : 100), h: rootH || (vb ? vb.h : 100) };
+    function parsePreserveAspectRatio(val) {
+      const raw = String(val || '').trim().replace(/\s+/g, ' ');
+      if (!raw) return { align: 'xMidYMid', meetOrSlice: 'meet' };
+      const parts = raw.split(' ');
+      if (parts[0] === 'none') return { align: 'none', meetOrSlice: 'meet' };
+      let align = parts[0] || 'xMidYMid';
+      let meetOrSlice = (parts[1] || parts[2] || 'meet').toLowerCase();
+      if (parts[1] === 'defer') { align = parts[2] || align; meetOrSlice = (parts[3] || 'meet').toLowerCase(); }
+      if (meetOrSlice !== 'slice' && meetOrSlice !== 'meet') meetOrSlice = 'meet';
+      return { align, meetOrSlice };
+    }
+    function viewBoxToViewportMat(vbBox, outX, outY, outW, outH, par) {
+      if (!vbBox || !(vbBox.w > 0) || !(vbBox.h > 0) || !(outW > 0) || !(outH > 0)) return [1,0,0,1,outX||0,outY||0];
+      const p = parsePreserveAspectRatio(par);
+      if (p.align === 'none') {
+        const sx = outW / vbBox.w, sy = outH / vbBox.h;
+        return [sx,0,0,sy, outX - vbBox.x * sx, outY - vbBox.y * sy];
+      }
+      const sx = outW / vbBox.w, sy = outH / vbBox.h;
+      const s = (p.meetOrSlice === 'slice') ? Math.max(sx, sy) : Math.min(sx, sy);
+      const extraW = outW - vbBox.w * s;
+      const extraH = outH - vbBox.h * s;
+      const ax = /xMin/.test(p.align) ? 0 : (/xMax/.test(p.align) ? 1 : 0.5);
+      const ay = /yMin/.test(p.align) ? 0 : (/yMax/.test(p.align) ? 1 : 0.5);
+      return [s,0,0,s, outX + extraW * ax - vbBox.x * s, outY + extraH * ay - vbBox.y * s];
+    }
     const svgRootMat = (function(){
       let m=[1,0,0,1,0,0];
-      if (vb) {
-        const sx = viewport.w / vb.w;
-        const sy = viewport.h / vb.h;
-        // basic preserveAspectRatio: xMidYMid meet
-        const s = Math.min(sx, sy);
-        const tx = (viewport.w - vb.w * s) / 2 - vb.x * s;
-        const ty = (viewport.h - vb.h * s) / 2 - vb.y * s;
-        m = [s,0,0,s,tx,ty];
-      }
+      if (vb) m = viewBoxToViewportMat(vb, 0, 0, viewport.w, viewport.h, svgRoot && svgRoot.getAttribute('preserveAspectRatio'));
       return m;
     })();
     const warnings = [];
@@ -2599,8 +2617,22 @@
             // apply <use> presentation attrs as overrides on the referenced shape
             pushShapeNode(ref, useMat, node);
           } else if (rtag === 'symbol' || rtag === 'g' || rtag === 'svg' || rtag === 'a') {
+            let refMat = useMat;
+            if (rtag === 'symbol' || rtag === 'svg') {
+              const refVBraw = String(ref.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+              const refVB = (refVBraw.length===4 && refVBraw[2]>0 && refVBraw[3]>0) ? {x:refVBraw[0],y:refVBraw[1],w:refVBraw[2],h:refVBraw[3]} : null;
+              const uw = parseStyleNum(node.getAttribute('width'), 0) || (refVB ? refVB.w : 0);
+              const uh = parseStyleNum(node.getAttribute('height'), 0) || (refVB ? refVB.h : 0);
+              if (refVB && uw > 0 && uh > 0) {
+                const par = node.getAttribute('preserveAspectRatio') || ref.getAttribute('preserveAspectRatio') || '';
+                refMat = matMul(useMat, viewBoxToViewportMat(refVB, 0, 0, uw, uh, par));
+              } else if (refVB) {
+                // no explicit use size: map viewBox origin
+                refMat = matMul(useMat, [1,0,0,1,-refVB.x,-refVB.y]);
+              }
+            }
             const kids = Array.from(ref.children || []);
-            for (let i=0;i<kids.length;i++) walk(kids[i], useMat, depth + 1, node); // pass use as style override context
+            for (let i=0;i<kids.length;i++) walk(kids[i], refMat, depth + 1, node); // pass use as style override context
           } else {
             walk(ref, useMat, depth + 1, node);
           }
@@ -2611,21 +2643,18 @@
       }
       if (isShapeTag(tag)) { pushShapeNode(node, local, extraStyle || null); return; }
       if (tag === 'g' || tag === 'svg' || tag === 'a' || tag === 'symbol') {
-        // nested svg viewBox (basic)
+        // nested svg viewBox (preserveAspectRatio aware)
         let childMat = local;
         if (tag === 'svg' && node !== svgRoot) {
           const vb2raw = String(node.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
-          const w2 = parseStyleNum(node.getAttribute('width'), 0);
-          const h2 = parseStyleNum(node.getAttribute('height'), 0);
+          const vb2 = (vb2raw.length===4 && vb2raw[2]>0 && vb2raw[3]>0) ? {x:vb2raw[0],y:vb2raw[1],w:vb2raw[2],h:vb2raw[3]} : null;
+          const w2 = parseStyleNum(node.getAttribute('width'), 0) || (vb2 ? vb2.w : 0);
+          const h2 = parseStyleNum(node.getAttribute('height'), 0) || (vb2 ? vb2.h : 0);
           const x2 = parseStyleNum(node.getAttribute('x'), 0);
           const y2 = parseStyleNum(node.getAttribute('y'), 0);
           if (x2 || y2) childMat = matMul(childMat, [1,0,0,1,x2,y2]);
-          if (vb2raw.length===4 && vb2raw[2]>0 && vb2raw[3]>0 && w2>0 && h2>0) {
-            const sx = w2 / vb2raw[2], sy = h2 / vb2raw[3];
-            const s = Math.min(sx, sy);
-            const tx = (w2 - vb2raw[2]*s)/2 - vb2raw[0]*s;
-            const ty = (h2 - vb2raw[3]*s)/2 - vb2raw[1]*s;
-            childMat = matMul(childMat, [s,0,0,s,tx,ty]);
+          if (vb2 && w2>0 && h2>0) {
+            childMat = matMul(childMat, viewBoxToViewportMat(vb2, 0, 0, w2, h2, node.getAttribute('preserveAspectRatio')));
           }
         }
         const kids = Array.from(node.children || []);
