@@ -543,6 +543,7 @@ function buildLY(){
   const ldepth=$('layDepth'); if(ldepth && LM[cur.l]) ldepth.value=String(Math.round((LM[cur.l].depth==null?1:LM[cur.l].depth)*100));
   const ldepthv=$('layDepthV'); if(ldepthv && LM[cur.l]) ldepthv.textContent=Math.round((LM[cur.l].depth==null?1:LM[cur.l].depth)*100)+'%';
   const msk=$('maskStatus'); if(msk && LM[cur.l]){ const m=LM[cur.l]; const by=(m.mask!=null&&LM[m.mask])?('masked by L'+((+m.mask)+1)+' "'+(LM[m.mask].n||'')+'"'):''; const usedBy=LM.map((x,xi)=>x&&x.mask===cur.l?('L'+(xi+1)):null).filter(Boolean); const src=m.maskRole?('mask source'+(usedBy.length?(' for '+usedBy.join(', ')):' (not assigned)')):''; msk.textContent = by || src || 'Mask: none'; }
+  if(window.__renderMaskStackUI) window.__renderMaskStackUI();
   const linv=$('layInv'); if(linv && LM[cur.l]) linv.checked=!!LM[cur.l].inv;
   if(keepName){
     const inp=L.querySelector('input[data-layer-name="'+keepName.i+'"]');
