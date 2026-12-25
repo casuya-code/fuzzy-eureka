@@ -1810,16 +1810,14 @@ At impact/fast frame, use:
 - Scroll inside the side panel.
 
 ### 28.10 Current limits (important)
-- No full Animate parity yet; the ordered remaining work queue is [`docs/ANIMATE_PARITY_NEXT_PLAN.md`](docs/ANIMATE_PARITY_NEXT_PLAN.md).
-- No general bone/mesh IK rig with constraints/weights (stickman rig IK/pins/pole bend, pose presets and props exist).
-- No full Animate-style Movie Clip/Graphic/Button symbol system with vector-preserving definitions (current symbols capture raster frames; instances, transforms, loop/speed/start/opacity/blend and edit-in-place exist).
-- No 3D camera/full 3D transforms (basic per-layer Depth parallax and pan/zoom/angle camera keys exist).
-- No per-layer ordered filter stacks (basic layer FX sliders/presets exist).
-- No full shape tween topology remapping (same-topology morph + point hints exist).
-- No node compositor and no arbitrary AI image generation.
-- No interactive runtime/actions/components (Export HTML is flattened playback only).
-- No PSD/AI/GIF/SWF/FLA import/export; no audio recording/DAW continuous scrub.
-- Working now: shape booleans/contour fill, editable vector paths/fills/gradients, SVG import and frame/sequence export, editable text objects/text-to-vector, layer folders/masks, per-track audio mixer, and PNG/spritesheet/PNG-sequence/SVG/WebM/MP4 exports.
+- No full bone/mesh IK rig.
+- No full Animate-style Movie Clip/Graphic/Button symbol authoring system (nested-cycle editing/symbol-instance foundations exist).
+- No 3D/parallax camera.
+- No full shape boolean/paint-bucket workflow.
+- No node compositor.
+- No arbitrary AI image generation.
+- Shape tween/physics are still basic.
+- Vector paths support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap), but not full parity.
 - Imported scene-script and rig-spec scenes are read-only procedural previews with one render layer; edit the JSON and reopen rather than editing frames in the studio.
 
 ### 28.11 Master reference note

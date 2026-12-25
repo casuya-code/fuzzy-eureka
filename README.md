@@ -2,10 +2,6 @@
 
 Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a Vercel serverless API for the AI assistant.
 
-## Planning docs
-
-Remaining Animate-class work, verified shipped foundations, and the ordered execution queue live in [`docs/ANIMATE_PARITY_NEXT_PLAN.md`](docs/ANIMATE_PARITY_NEXT_PLAN.md). Long-range phase detail is in [`docs/ANIMATE_PARITY_ROADMAP.md`](docs/ANIMATE_PARITY_ROADMAP.md); the pose-capture/background-removal plan is in [`FUTURE_PLAN_NOT_NOW.md`](FUTURE_PLAN_NOT_NOW.md).
-
 ## Features
 
 - Frame-by-frame drawing (brush, eraser, fill, line/box/ellipse, lasso, stamp, beam, text)
