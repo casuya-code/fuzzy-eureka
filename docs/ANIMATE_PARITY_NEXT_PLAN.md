@@ -214,7 +214,8 @@ Touch: `js/app/01-state-render-timeline.js`, `js/app/04-input-history-tools.js`,
    - Waveform shows basic per-track trim/fade handle markers (D/M/FX) and supports dragging them to adjust amix trim/fade values (basic UX; source-duration edge cases are approximate).
 3. **Waveform interaction** (scrub/select region/markers) - PARTIAL (2026-12-25, scoped)
    - Existing scrub + Alt/Shift range set + range-end drag remain; added draggable trim/fade handle interaction on waveform markers.
-4. **Sample-accurate export mix** alignment and per-track envelopes in offline render.
+4. **Sample-accurate export mix** alignment and per-track envelopes in offline render. - PARTIAL (2026-12-25, scoped)
+   - Fast/offline export now ramps mixer envelope breakpoints (linear ramps) instead of stepped setValueAtTime points, and applies FX track fade/trim envelope planning to FX clips/scene-script cues during offline render.
 5. **Basic lip-sync cue mapping** refinement. - PARTIAL (2026-12-25, scoped)
    - Mouth Apply-to-range now uses normalized amplitude with hysteresis, attack pop-to-wide, and 1-frame chatter suppression (still 4 mouth shapes, no phoneme/viseme engine).
 
