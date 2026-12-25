@@ -621,7 +621,7 @@ function bindShapeTweenUI(){
       const m0 = (frames[start]&&frames[start].c[L]&&frames[start].c[L]._t) ? frames[start].c[L]._t : [1,0,0,1,0,0];
       window.AvaTimeline.setLayerTransformKey(s,L,start,m0,'linear');
       window.AvaTimeline.setLayerTransformKey(s,L,start+n,m0,'linear');
-      window.AvaTimeline.setLayerSpan(s,L,start,start+n,{kind:'shape',ease:'linear'});
+      const _sp = window.AvaTimeline.setLayerSpan(s,L,start,start+n,'shape','linear'); if(_sp) _sp.shapeTween='raster';
     }
     if(before && window.__pushTimelineHistory) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Shape tween');
     else if(window.__commitTimelineScene) window.__commitTimelineScene();

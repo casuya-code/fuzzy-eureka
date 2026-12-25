@@ -167,9 +167,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Touch: `js/app/03-motion-tween.js`, `index.html` / `Flipbook Studio.html`.
    - Limits: orientation uses tangent sampling (not full Animate motion-guide layer parenting), no per-segment ease along path, no auto-orient constraint UI beyond checkbox/offset.
 
-4. **Shape tween v2 (limited but real)**
-   - Same-topology point morph; explicit "compatible shapes" rule; optional shape hints (paired points).
-   - Touch: `js/app/03-motion-tween.js`, `js/app/16-shape-engine.js`, timeline metadata.
+4. **Shape tween v2 (limited but real)** - PARTIAL (2026-12-25, scoped)
+   - Vector range shape tween uses same-topology point morph with explicit compatibility checks/messages (shape count/point count/open-closed), optional shape hints (paired points), basic easing, and timeline shape-span metadata.
+   - Touch: `js/app/03-motion-tween.js` (legacy raster shape tween kept), `js/app/16-shape-engine.js`, `js/app/08-frames-manual-boot.js`.
+   - Limits: no automatic point-topology remapping/insertion, no multi-shape correspondence solver, no shape hint editor beyond pair selectors, no live preview/tween scrub, raster lasso shape tween remains basic.
 
 5. **Motion editor panel** - PARTIAL (deepened 2026-12-25)
    - Graph editor exists for selected property (x/y/rotation/scale/opacity) with key values and easing. Added deeper key editing: double-click graph to add/update a key at clicked frame/value, drag key horizontally to retime key (when target frame is free), existing vertical drag for value.
