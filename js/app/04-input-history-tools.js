@@ -28,11 +28,27 @@ const pt=e=>{const r=cv.getBoundingClientRect();let x=(e.clientX-r.left)*W/r.wid
     const applyMat=(m,px,py)=>{ if(!m) return [px,py]; return [m[0]*px+m[2]*py+m[4], m[1]*px+m[3]*py+m[5]]; };
     const considerSeg=(ax,ay,bx,by)=>{ const dx=bx-ax, dy=by-ay, len2=dx*dx+dy*dy; let t=0; if(len2>0) t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len2)); consider(ax+dx*t, ay+dy*t); };
     const scanList=(list,mat)=>{if(!Array.isArray(list))return;for(const s of list){const pts=s&&s.p;if(!Array.isArray(pts))continue;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const n of pts){if(!n)continue;const tp=applyMat(mat,+n[0]||0,+n[1]||0); const nx=tp[0],ny=tp[1]; consider(nx,ny); if(nx<minX)minX=nx; if(ny<minY)minY=ny; if(nx>maxX)maxX=nx; if(ny>maxY)maxY=ny;} if(isFinite(minX)){consider(minX,minY);consider(maxX,minY);consider(minX,maxY);consider(maxX,maxY);consider((minX+maxX)/2,(minY+maxY)/2); consider((minX+maxX)/2,minY); consider((minX+maxX)/2,maxY); consider(minX,(minY+maxY)/2); consider(maxX,(minY+maxY)/2); considerSeg(minX,minY,maxX,minY); considerSeg(maxX,minY,maxX,maxY); considerSeg(maxX,maxY,minX,maxY); considerSeg(minX,maxY,minX,minY);} }};
+    const scanBox=(mat)=>{
+      const pts=[[0,0],[W,0],[W,H],[0,H]].map(p=>applyMat(mat,p[0],p[1]));
+      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+      for(const p of pts){ const nx=p[0],ny=p[1]; consider(nx,ny); if(nx<minX)minX=nx; if(ny<minY)minY=ny; if(nx>maxX)maxX=nx; if(ny>maxY)maxY=ny; }
+      if(isFinite(minX)){ consider((minX+maxX)/2,(minY+maxY)/2); consider((minX+maxX)/2,minY); consider((minX+maxX)/2,maxY); consider(minX,(minY+maxY)/2); consider(maxX,(minY+maxY)/2); considerSeg(minX,minY,maxX,minY); considerSeg(maxX,minY,maxX,maxY); considerSeg(maxX,maxY,minX,maxY); considerSeg(minX,maxY,minX,minY); }
+    };
     // current layer first, then other visible layers
     if(fr.v&&fr.v[cur.l])scanList(fr.v[cur.l], matFor(cur.l));
     if(fr.v){for(const k in fr.v){const li=+k; if(li===cur.l)continue; const m=LM&&LM[li]; if(m&&m.v===0)continue; scanList(fr.v[k], matFor(li));}}
     // text object anchors (canvas-space)
     if(Array.isArray(fr.txt)){ for(const t of fr.txt){ if(!t) continue; consider(+t.x||0,+t.y||0); } }
+    // layer/object bounds (transformed canvas bounds) for object-to-object snap
+    try{
+      if(typeof LM!=='undefined' && Array.isArray(LM)){
+        for(let li=0; li<LM.length; li++){
+          const m=LM[li]; if(!m || m.v===0) continue;
+          const mat=matFor(li);
+          if(mat) scanBox(mat);
+        }
+      }
+    }catch(_){ }
     if(best){x=best[0];y=best[1];}
   }
   return{x,y,p:e.pointerType=='pen'?Math.max(.1,e.pressure):.6}};

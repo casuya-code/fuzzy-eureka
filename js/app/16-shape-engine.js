@@ -2183,6 +2183,16 @@
     _glyphFontName = file.name || 'font';
     return _glyphFont;
   }
+  async function loadGlyphFontFromUrl(url, name) {
+    await ensureOpenType();
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Font fetch failed: ' + res.status);
+    const buf = await res.arrayBuffer();
+    _glyphFont = window.opentype.parse(buf);
+    _glyphFontName = name || url.split('/').pop() || 'font';
+    return _glyphFont;
+  }
+  window.__loadGlyphFontFromUrl = loadGlyphFontFromUrl;
   function glyphPathToShapes(pathObj, opts) {
     opts = opts || {};
     const shapes = [];
@@ -2569,19 +2579,20 @@
       return m;
     })();
     const warnings = [];
+    const textJobs = [];
     try {
-      const textCount = doc.querySelectorAll('text,tspan').length;
+      const textEls = Array.from(doc.querySelectorAll('text'));
       const imageCount = doc.querySelectorAll('image').length;
-      const useCount = doc.querySelectorAll('use').length;
       const unsupported = [];
-      if (textCount) unsupported.push('text (' + textCount + ')');
       if (imageCount) unsupported.push('images (' + imageCount + ')');
-      // <use> gets basic local resolution below; keep warning only if unresolved remains.
-      if (unsupported.length) warnings.push('SVG import skipped unsupported elements: ' + unsupported.join(', ') + '. Convert text to outlines in your SVG editor for editable paths.');
+      if (unsupported.length) warnings.push('SVG import skipped unsupported elements: ' + unsupported.join(', ') + '.');
       const clipCount = doc.querySelectorAll('clipPath,mask,pattern,filter').length;
-      if (clipCount) warnings.push('SVG import ignored clip/mask/pattern/filter features (' + clipCount + ' element(s)).');
+      if (clipCount) warnings.push('SVG import ignored clip/mask/pattern/filter features (' + clipCount + ' element(s)); basic clipPath is applied only in limited cases.');
+      // collect text for async outline conversion
+      for (const te of textEls) textJobs.push(te);
     } catch (_) {}
     out.__warnings = warnings;
+    out.__textJobs = textJobs;
     const INHERIT = ['fill', 'stroke', 'stroke-width', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'display', 'visibility'];
 
     function getById(id){ try { return doc.getElementById(id) || doc.querySelector('[id="'+CSS.escape(id)+'"]'); } catch(_) { return doc.getElementById(id); } }
@@ -2773,6 +2784,23 @@
       return m;
     }
 
+    function cumulativeMat(el) {
+      const mats = [];
+      let curEl = el;
+      while (curEl && curEl.getAttribute) {
+        const t = curEl.getAttribute('transform');
+        if (t) mats.push(parseSVGTransform(t));
+        if (curEl === svgRoot) break;
+        curEl = curEl.parentNode;
+        if (!curEl || curEl.nodeType === 9) break;
+      }
+      let m = svgRootMat.slice ? svgRootMat.slice() : [1,0,0,1,0,0];
+      for (let i = mats.length - 1; i >= 0; i--) m = matMul(m, mats[i]);
+      // include nested svg viewBox for ancestors between el and root
+      // (best-effort: if an ancestor svg has viewBox and size, apply it)
+      return m;
+    }
+
     for (const item of nodes) {
       const el = item.el;
       const tag = el.tagName.toLowerCase();
@@ -2803,6 +2831,68 @@
         }
       }
     }
+    // Best-effort SVG <text> to outline conversion (requires a loaded glyph font).
+    try {
+      const textEls = Array.isArray(out.__textJobs) ? out.__textJobs : [];
+      if (textEls.length) {
+        if (!_glyphFont) {
+          out.__warnings.push('SVG text (' + textEls.length + ') needs a loaded glyph font for outline conversion. Load a font (Text to outlines / Load font) then import again, or convert text to outlines in your SVG editor.');
+        } else {
+          let converted = 0;
+          for (const te of textEls) {
+            try {
+              const mat = cumulativeMat(te);
+              const props = computedProps(te);
+              const fill = (props.fill === 'none') ? null : (props.fill || '#16202b');
+              const stroke = (props.stroke && props.stroke !== 'none') ? props.stroke : (fill ? fill : '#16202b');
+              const fontSize = parseStyleNum(props['font-size'], 0) || parseStyleNum(te.getAttribute('font-size'), 16) || 16;
+              const xAttr = parseStyleNum(te.getAttribute('x'), 0);
+              const yAttr = parseStyleNum(te.getAttribute('y'), 0);
+              const anchor = (props['text-anchor'] || te.getAttribute('text-anchor') || 'start').trim();
+              // gather tspans or direct text
+              let items = [];
+              const tspans = Array.from(te.querySelectorAll('tspan'));
+              if (tspans.length) {
+                for (const ts of tspans) {
+                  const tx = ts.getAttribute('x') != null ? parseStyleNum(ts.getAttribute('x'), xAttr) : xAttr;
+                  const ty = ts.getAttribute('y') != null ? parseStyleNum(ts.getAttribute('y'), yAttr) : yAttr;
+                  const dx = parseStyleNum(ts.getAttribute('dx'), 0);
+                  const dy = parseStyleNum(ts.getAttribute('dy'), 0);
+                  items.push({ text: String(ts.textContent || ''), x: tx + dx, y: ty + dy, fs: parseStyleNum(ts.getAttribute('font-size'), fontSize) || fontSize });
+                }
+              } else {
+                items.push({ text: String(te.textContent || ''), x: xAttr, y: yAttr, fs: fontSize });
+              }
+              for (const it of items) {
+                const line = String(it.text || '').replace(/\s+/g, ' ').trim();
+                if (!line) continue;
+                let x = +it.x || 0;
+                const y = +it.y || 0; // SVG text y is baseline
+                if (anchor === 'middle' || anchor === 'end') {
+                  const w = _glyphFont.getAdvanceWidth(line, it.fs);
+                  if (anchor === 'middle') x -= w / 2; else x -= w;
+                }
+                const pathObj = _glyphFont.getPath(line, x, y, it.fs);
+                const shapes = glyphPathToShapes(pathObj, { color: stroke, fill: fill || stroke, strokeW: Math.max(0.5, it.fs * 0.03) });
+                for (const s of shapes) {
+                  // apply text opacity/fill/stroke from props
+                  if (fill) s.fill = fill; else { s.fill = null; s.closed = false; }
+                  if (props.stroke && props.stroke !== 'none') { s.c = props.stroke; s.w = parseStyleNum(props['stroke-width'], Math.max(0.5, it.fs * 0.03)); }
+                  else { s.c = fill || stroke; s.w = Math.max(0.5, it.fs * 0.03); }
+                  if (mat) applyMatrixToShape(s, mat);
+                  out.push(s);
+                  converted++;
+                }
+              }
+            } catch (e) { out.__warnings.push('SVG text outline conversion failed for one text element.'); }
+          }
+          if (converted) out.__warnings.push('Converted SVG text to outlines using loaded font "' + (_glyphFontName || 'font') + '" (' + converted + ' shapes). Verify font match.');
+          else out.__warnings.push('SVG text was found but no outline shapes were produced (load a matching font first).');
+        }
+      }
+    } catch (_) {}
+    try { delete out.__textJobs; } catch (_) {}
+
     if (out.__warnings && out.__warnings.length > 4) out.__warnings = out.__warnings.slice(0, 4);
     return out;
   }
