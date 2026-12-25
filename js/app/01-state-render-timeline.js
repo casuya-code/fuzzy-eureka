@@ -524,8 +524,9 @@ function buildLY(){
   const lk=document.createElement('button');lk.textContent=m.lock?'🔒':'🔓';lk.title=m.lock?'Unlock layer':'Lock layer (prevents accidental edits)';lk.className=m.lock?'on':'';lk.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.lock=!m.lock;buildLY();save();};
   const so=document.createElement('button');so.textContent='S';so.title=m.solo?'Unsolo layer':'Solo layer';so.className=m.solo?'on':'';so.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.solo=!m.solo;buildLY();render();save();};
   const gd=document.createElement('button');gd.textContent='G';gd.title=m.guide?'Guide layer (hidden in export)':'Mark as guide layer (hidden in export)';gd.className=m.guide?'on':'';gd.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.guide=!m.guide;buildLY();render();save();};
-  const mkb=document.createElement('button');mkb.textContent='M';mkb.title=m.maskRole?'Mask layer (used as mask source, not drawn)':'Mark as mask layer (used as mask source, not drawn)';mkb.className=m.maskRole?'on':'';mkb.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.maskRole=!m.maskRole;buildLY();render();save();};
-  d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,lk,n,meta,hb,so,gd,mkb,o);L.append(d)});
+  const mkb=document.createElement('button');mkb.textContent='M';mkb.title=m.maskRole?'Mask source layer (used by masked layers, not drawn). Click to unmark.':'Mark as mask source layer (used by masked layers, not drawn)';mkb.className=m.maskRole?'on':'';mkb.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.maskRole=!m.maskRole;buildLY();render();save();};
+  const linkM=document.createElement('button');linkM.textContent='ML';linkM.title='Use this mask source for the currently active layer';linkM.style.display=m.maskRole?'':'none';linkM.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return; if(!LM[cur.l]||cur.l===i){flash('Select a target layer first');return;} LM[cur.l].mask=i; m.maskRole=true; buildLY(); render(); save(); flash('Layer '+(cur.l+1)+' masked by L'+(i+1));};
+  d.onclick=(ev)=>{ if(ev.target && (ev.target.tagName==='INPUT' || ev.target.tagName==='BUTTON' || ev.target.closest('input,button'))) return; cur.l=i;buildLY();syncRigUI()};d.append(e,lk,n,meta,hb,so,gd,mkb,linkM,o);L.append(d)});
   syncRigUI();
   const lb=$('lblend'); if(lb && LM[cur.l]) lb.value=LM[cur.l].blend||'source-over';
   const mb=$('mblur'); if(mb && LM[cur.l]) mb.value=+(LM[cur.l].blur||0);
@@ -540,6 +541,7 @@ function buildLY(){
   const lconv=$('layConV'); if(lconv && LM[cur.l]) lconv.textContent=(LM[cur.l].con==null?100:LM[cur.l].con)+'%';
   const ldepth=$('layDepth'); if(ldepth && LM[cur.l]) ldepth.value=String(Math.round((LM[cur.l].depth==null?1:LM[cur.l].depth)*100));
   const ldepthv=$('layDepthV'); if(ldepthv && LM[cur.l]) ldepthv.textContent=Math.round((LM[cur.l].depth==null?1:LM[cur.l].depth)*100)+'%';
+  const msk=$('maskStatus'); if(msk && LM[cur.l]){ const m=LM[cur.l]; const by=(m.mask!=null&&LM[m.mask])?('masked by L'+((+m.mask)+1)+' "'+(LM[m.mask].n||'')+'"'):''; const usedBy=LM.map((x,xi)=>x&&x.mask===cur.l?('L'+(xi+1)):null).filter(Boolean); const src=m.maskRole?('mask source'+(usedBy.length?(' for '+usedBy.join(', ')):' (not assigned)')):''; msk.textContent = by || src || 'Mask: none'; }
   const linv=$('layInv'); if(linv && LM[cur.l]) linv.checked=!!LM[cur.l].inv;
   if(keepName){
     const inp=L.querySelector('input[data-layer-name="'+keepName.i+'"]');
