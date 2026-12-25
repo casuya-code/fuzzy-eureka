@@ -253,7 +253,7 @@ const USER_MANUAL_SECTIONS=[
     ['Layers list','Each row selects a layer. Circle button toggles visibility. The text field is the layer name (click it and type to rename). H/R button toggles hold/static for raster layers (R is shown for rig layers). Lock (🔓/🔒) prevents edits; Solo (S) isolates layer(s); Guide (G) marks guide (hidden in export); Mask (M) marks a mask-source layer (not drawn directly, used as mask). Slider controls opacity. Layer tooltips show folder/mask relationships; Set Mask auto-marks the source as MASK.'],
     ['Add','Adds a new raster layer above current layer.'],
     ['+ Rig','Adds a rig (stickman) layer above current layer and switches to Move tool for posing.'],
-    ['+ Folder','Adds a folder layer (organizational/group marker). Folder layers do not render pixels. Assign layers to a folder with the Folder select (Set/Clear); children indent in the layer stack by nesting depth, collapse with the folder\'s ▸/▾ button (hides descendants from the list), and inherit visibility/lock from ancestor folders. Folders can be nested inside folders (cycles are blocked).'],
+    ['+ Folder','Adds a folder layer (organizational/group marker). Folder layers do not render pixels. Assign layers to a folder by dragging a layer onto a folder row (drag again to ungroup), or with the Folder select (Set/Clear) when available. Children indent in the layer stack by nesting depth, collapse with the folder\'s ?/? button (hides descendants from the list), and inherit visibility/lock from ancestor folders. Folders can be nested inside folders (cycles are blocked).'],
     ['+ Mask / mask layers (guide/mask semantics)','Adds a mask-source layer (marked M). Draw/fill the mask shape on that layer, then set a target layer\'s Live mask select to the mask layer and click Mask. Layer list badges: GUIDE (guide layer, hidden in export), MASK/MASK* (mask source, * = not assigned), and CLIP:Lx (layer clipped by mask source). Mask source layers are not drawn directly; clipped layers use the mask as alpha/shape. Use ML on a mask-source row to assign that mask to the currently active layer (adds to mask stack). You can also drag a mask-source layer onto a target layer to link it (or drag a target onto a mask source). Mask supports a basic stack (multiple mask sources). The side panel shows mask relationship status and a mask stack list (reorder/remove individual masks). Enable Show mask overlay to preview the active layer\'s mask silhouette on stage. Use Unmask to clear all masks.'],
     ['Duplicate layer','Duplicates the active layer (including frame canvases, vector shapes, rig/transform data, and timeline track) as a new layer above it.'],
     ['Delete (layer) / Delete key','Deletes the active layer or selected Rig figure (at least one layer remains).'],
@@ -729,8 +729,7 @@ function flipActiveLayer(axis){
   if(window.__procBlock&&window.__procBlock())return;
   if(pre())return;
   if(isRig(cur.l)){ if(typeof flash==='function') flash('Use Flip pose for rig layers'); return; }
-  const m=LM[cur.l]; if(!m||m.lock){ if(typeof flash==='function') flash('Layer is locked'); return; }
-  let _g=m.group,_c=0;while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){if(LM[_g].lock){ if(typeof flash==='function') flash('Folder is locked'); return;} _g=LM[_g].group}
+  const m=LM[cur.l]; if(!m || (window.__isLayerLocked?window.__isLayerLocked(cur.l):m.lock)){ if(typeof flash==='function') flash('Layer is locked'); return; }
   const target=(m.s&&m.sc)?m.sc:(frames[cur.f]&&frames[cur.f].c[cur.l]);
   if(!target||!target.getContext) return;
   const x=target.getContext('2d');

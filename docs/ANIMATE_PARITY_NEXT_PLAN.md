@@ -153,9 +153,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
 **Goal:** real timeline semantics for production animation.
 
 **Slices**
-1. **True folder nesting (parent/child layer stack)**
-   - Folder open/collapse, child indent, visibility/lock propagation.
-   - Touch: `js/app/01-state-render-timeline.js`, `js/app/08-frames-manual-boot.js`, `js/app/02-project-audio-export.js`.
+1. **True folder nesting (parent/child layer stack)** - PARTIAL (2026-12-25, scoped)
+   - Folder open/collapse, child indent, visibility/lock propagation (render + shared lock helper), inherited-lock indicator, and drag-to-nest/ungroup layer rows onto folders (cycle guard).
+   - Touch: `js/app/01-state-render-timeline.js`, `js/app/04-input-history-tools.js`, `js/app/08-frames-manual-boot.js`.
+   - Limits: no full folder reorder block semantics, no multi-select drag, not every tool path audited for lock inheritance beyond common guards, no dedicated folder color/solo propagation rules beyond existing behavior.
 
 2. **Guide/mask layer semantics** - PARTIAL (2026-12-25, scoped)
    - Guide exists (export-hidden). Added explicit mask relationship UI: +Mask layer button (type 'mask' + maskRole), layer-list badges (GUIDE / MASK* / CLIP:Lx), mask relationship status line, ML quick-link button, drag-drop mask linking (drag mask source onto target), and basic mask stack (add/remove/reorder, multi-mask render).
