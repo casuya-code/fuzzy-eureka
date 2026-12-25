@@ -57,6 +57,8 @@
     <input type="number" id="mpFrames" value="16" min="2" max="60">
   </label>
   <button id="mpApply" style="flex:1 1 120px">Apply Path</button>
+  <label style="display:flex;align-items:center;gap:4px;flex:0 0 auto" title="Rotate the layer to follow the path direction (guide-path orientation)"><input type="checkbox" id="mpOrient">Orient</label>
+  <label style="flex:0 1 72px;min-width:64px" title="Extra rotation offset when Orient is enabled">Angle?<input type="number" id="mpOrientOff" value="0" step="1" style="width:56px"></label>
 </div><h4>Sound delay (s)</h4><div id="sdl" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><label>Dialogue<input type="number" id="d1" value="0" min="0" step="0.1"></label><label>Music<input type="number" id="d2" value="0" min="0" step="0.1"></label><label>Effects<input type="number" id="d3" value="0" min="0" step="0.1"></label></div><h4>Stickman Rig</h4><div style="color:var(--mu);font-size:12px">Select a Rig layer. Drag joints on canvas. Drag hand/foot for IK (elbow/knee auto-bend). Double-click a joint to pin it as pivot. Alt+Click a hand/foot/elbow/knee (or use Flip Bend) to switch bend direction.</div>
 <div class="rigRow"><label style="flex:1">Stroke<input type="color" id="rgc" value="#16202b"></label><label>Width<input type="number" id="rgw" value="6" min="1" max="40"></label></div>
 <div class="rigRow"><label style="flex:1">Head<select id="rgh"><option value="solid">Solid</option><option value="ring">Hollow ring</option></select></label><label>Scale %<input type="number" id="rgs" value="100" min="20" max="300"></label></div>

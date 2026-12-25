@@ -4,32 +4,39 @@ $('mpApply').onclick=()=>{ if(window.__procBlock&&window.__procBlock())return;if
   const s=SC[si]; if(!s||!window.AvaTimeline){ flash('Timeline engine unavailable'); return; }
   const n=Math.min(60,Math.max(2,+$('mpFrames').value||16));
   const kind=$('mpPath').value||'arc';
+  const orient=!!(document.getElementById('mpOrient')&&document.getElementById('mpOrient').checked);
+  const orientOff=((+(document.getElementById('mpOrientOff')&&document.getElementById('mpOrientOff').value)||0) * Math.PI / 180);
   const src=frames[cur.f]; if(!src) return;
   const baseT = (src.c[L] && src.c[L]._t) ? [...src.c[L]._t] : [1,0,0,1,0,0];
+  const baseSx=Math.hypot(baseT[0],baseT[1])||1;
+  const baseSy=Math.hypot(baseT[2],baseT[3])||1;
+  const baseRot=Math.atan2(baseT[1],baseT[0]);
   const getPt=(t)=>{
     if(kind==='vector'){
       const list=(typeof vlist==='function')?vlist(cur.f,cur.l,false):[];
       const sel=(typeof PATH!=='undefined' && PATH.sel>=0)?list[PATH.sel]:list[list.length-1];
       const pts=(sel&&sel.p)||[];
-      if(pts.length<2) return {x:0,y:0};
+      if(pts.length<2) return {x:0,y:0,ang:0,hasAng:false};
       // sample polyline by arc-length
       const segs=[]; let total=0;
       for(let i=0;i<pts.length-1;i++){ const ax=pts[i][0],ay=pts[i][1],bx=pts[i+1][0],by=pts[i+1][1]; const len=Math.hypot(bx-ax,by-ay); segs.push({ax,ay,bx,by,len}); total+=len; }
-      if(!total) return {x:0,y:0};
+      if(!total) return {x:0,y:0,ang:0,hasAng:false};
       let d=Math.max(0,Math.min(1,t))*total;
-      for(const sg of segs){ if(d<=sg.len || sg===segs[segs.length-1]){ const u=sg.len?d/sg.len:0; const x=sg.ax+(sg.bx-sg.ax)*u; const y=sg.ay+(sg.by-sg.ay)*u; return {x:x-pts[0][0], y:y-pts[0][1]}; } d-=sg.len; }
-      const last=pts[pts.length-1]; return {x:last[0]-pts[0][0], y:last[1]-pts[0][1]};
+      for(const sg of segs){ if(d<=sg.len || sg===segs[segs.length-1]){ const u=sg.len?d/sg.len:0; const x=sg.ax+(sg.bx-sg.ax)*u; const y=sg.ay+(sg.by-sg.ay)*u; const ang=Math.atan2(sg.by-sg.ay, sg.bx-sg.ax); return {x:x-pts[0][0], y:y-pts[0][1], ang, hasAng:sg.len>0.001}; } d-=sg.len; }
+      const last=pts[pts.length-1], prev=pts[pts.length-2]; return {x:last[0]-pts[0][0], y:last[1]-pts[0][1], ang:Math.atan2(last[1]-prev[1], last[0]-prev[0]), hasAng:true};
     }
-    if(kind==='arc') return mp.parabolicArc(t, 0,0, 120,0, 140);
-    if(kind==='bounce') return mp.dampedBounce(t, 0,-120, 0,0, 3, 3.2);
-    if(kind==='dash') return mp.anticipationSnap(t, 0,0, 160,0, 0.25);
-    if(kind==='settle') return mp.overshootSettle(t, -80,0, 80,0, 2.2);
-    if(kind==='whip') return mp.sCurveWhip(t, 0,0, 140,0, 60);
-    if(kind==='ricochet') return mp.zigZagRicochet(t, -120,140, -100,60, 3);
-    if(kind==='orbit') return mp.spiralVortex(t, 0,0, 120,20, 2);
-    if(kind==='figure8') return mp.figureEightLoop(t, 0,0, 180,100);
-    if(kind==='jitter') return mp.jitterVibration(t, 0,0, 40,0, 14, 45);
-    return mp.parabolicArc(t,0,0,120,0,120);
+    let p;
+    if(kind==='arc') p=mp.parabolicArc(t, 0,0, 120,0, 140);
+    else if(kind==='bounce') p=mp.dampedBounce(t, 0,-120, 0,0, 3, 3.2);
+    else if(kind==='dash') p=mp.anticipationSnap(t, 0,0, 160,0, 0.25);
+    else if(kind==='settle') p=mp.overshootSettle(t, -80,0, 80,0, 2.2);
+    else if(kind==='whip') p=mp.sCurveWhip(t, 0,0, 140,0, 60);
+    else if(kind==='ricochet') p=mp.zigZagRicochet(t, -120,140, -100,60, 3);
+    else if(kind==='orbit') p=mp.spiralVortex(t, 0,0, 120,20, 2);
+    else if(kind==='figure8') p=mp.figureEightLoop(t, 0,0, 180,100);
+    else if(kind==='jitter') p=mp.jitterVibration(t, 0,0, 40,0, 14, 45);
+    else p=mp.parabolicArc(t,0,0,120,0,120);
+    return {x:p.x||0, y:p.y||0, ang:0, hasAng:false};
   };
   const startF=cur.f;
   const before=window.__captureTimeline ? window.__captureTimeline() : null;
@@ -44,9 +51,25 @@ $('mpApply').onclick=()=>{ if(window.__procBlock&&window.__procBlock())return;if
   const _teC = (()=>{ try{ const raw=(document.getElementById('teCubic')||{}).value||''; const parts=raw.split(',').map(x=>+x.trim()); if(parts.length===4 && parts.every(Number.isFinite)) return {points:parts}; }catch(e){} return {points:[0.42,0,0.58,1]}; })();
   const _easeObj = _m===3 ? _teC : (_m===1 ? 'easeinout' : _m===2 ? 'easeout' : 'linear');
   const _ez = (tt)=> (window.AvaTimeline && window.AvaTimeline.evalEase) ? window.AvaTimeline.evalEase(tt, _easeObj) : tt;
+  let lastAng = baseRot;
   for(let i=0;i<=n;i++){
     const t=_ez(i/n); const pt=getPt(t);
-    const M=[...baseT]; M[4]=(baseT[4]||0)+(pt.x||0); M[5]=(baseT[5]||0)+(pt.y||0);
+    let ang = baseRot;
+    if(orient){
+      let sample = pt;
+      if(!sample.hasAng){
+        const dt = i < n ? 0.01 : -0.01;
+        const t2 = _ez(Math.max(0, Math.min(1, i/n + dt)));
+        const p2 = getPt(t2);
+        const dx = (p2.x - pt.x) * (dt < 0 ? -1 : 1);
+        const dy = (p2.y - pt.y) * (dt < 0 ? -1 : 1);
+        if(Math.hypot(dx,dy) > 0.0001) sample = {hasAng:true, ang:Math.atan2(dy,dx)};
+      }
+      if(sample.hasAng) lastAng = sample.ang + orientOff;
+      ang = lastAng;
+    }
+    const cos=Math.cos(ang), sin=Math.sin(ang);
+    const M=[cos*baseSx, sin*baseSx, -sin*baseSy, cos*baseSy, (baseT[4]||0)+(pt.x||0), (baseT[5]||0)+(pt.y||0)];
     window.AvaTimeline.setLayerTransformKey(s,L,startF+i,M,'linear');
     if(i>0) window.AvaTimeline.setLayerSpan(s,L,startF+i-1,startF+i,{kind:'motion',ease:'linear'});
   }
