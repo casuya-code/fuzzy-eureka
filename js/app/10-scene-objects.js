@@ -196,6 +196,7 @@ $('parClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;co
 window.__layerMasks = (m)=>{ if(!m) return []; if(Array.isArray(m.masks)) return m.masks.filter(x=>x!=null); return (m.mask!=null)?[m.mask]:[]; };
 window.__setLayerMasks = (m, arr)=>{ const a=[...new Set((arr||[]).map(x=>+x).filter(x=>Number.isFinite(x)&&x>=0))]; if(a.length){ m.masks=a; m.mask=a[0]; } else { delete m.masks; delete m.mask; } };
 window.__addLayerMask = (m, idx)=>{ if(!m) return; const a=window.__layerMasks(m); const n=+idx; if(!Number.isFinite(n)||n<0) return; if(!a.includes(n)) a.push(n); window.__setLayerMasks(m,a); };
+window.__drawMaskForOverlay = (target, li, fr)=>{ try { return drawMask(target, li, fr, 0); } catch(_){ return false; } };
 window.__renderMaskStackUI = ()=>{
   const host = document.getElementById('maskStack'); if(!host) return;
   const m = (typeof LM!=='undefined' && LM[cur.l]) ? LM[cur.l] : null;
@@ -214,6 +215,7 @@ window.__renderMaskStackUI = ()=>{
 };
 $('maskSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; const m=LM[cur.l],v=$('maskL').value;if(!m||v==='')return flash('Pick a mask layer'); window.__addLayerMask(m,+v); const src=LM[+v]; if(src && src!==m) src.maskRole=true; sync();buildLY();render();save();flash('Mask added')};
 $('maskClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l];if(!m)return;window.__setLayerMasks(m,[]);sync();buildLY();render();save();flash('Live mask cleared')};
+const _showMaskOverlay=$('showMaskOverlay'); if(_showMaskOverlay){ _showMaskOverlay.onchange=()=>{ try{ if(typeof render==='function') render(); }catch(_){} }; }
 $('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
 $('grpClear') && ($('grpClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
 function layerFX(id,key,scale=1){const el=$(id);if(el)el.oninput=()=>{if(window.__procBlock&&window.__procBlock()){const m=LM[cur.l];if(m)el.value=String((m[key]||0)/scale);return;}const m=LM[cur.l];if(!m)return;el.value=String(el.value);m[key]=+el.value*scale;render();markAllThumbs();save()}}
