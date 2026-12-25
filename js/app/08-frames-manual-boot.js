@@ -131,7 +131,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-24.67';
+const USER_MANUAL_VERSION='2026-12-24.68';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -266,7 +266,7 @@ const USER_MANUAL_SECTIONS=[
     ['Onion prev / Next','Set how many previous onion ghosts to show and whether Next uses the same count or a separate count (0-3).'],
     ['Onion mode','Choose All layers or Active layer only for onion-skin ghosts.'],
     ['Onion % / Tint / Keyframes only','Onion % controls ghost opacity. Tint colors previous/next ghosts. Keyframes only shows only rig/timeline-key frames (useful for pose timing).'],
-    ['Grid / Snap grid / Snap center / Snap nodes / Grid px','Show a grid overlay on the stage and optionally snap pointer/tool coordinates. Snap grid snaps to the grid size. Snap center pulls to canvas center/edges when close (works with grid snap, or on its own). Snap nodes snaps to nearby vector shape node points and shape bounds corners/center (current layer first, then other visible layers) — useful for aligning paths/shapes. Grid px sets grid spacing.'],
+    ['Grid / Snap grid / Snap center / Snap nodes / Grid px','Show a grid overlay on the stage and optionally snap pointer/tool coordinates. Snap grid snaps to the grid size. Snap center pulls to canvas center/edges when close (works with grid snap, or on its own). Snap nodes snaps to nearby vector shape node points and shape bounds corners/center (current layer first, then other visible vector layers; respects layer transforms) and to text-object anchors when available. Grid px sets grid spacing.'],
     ['Guides','Shows center crosshair and safe-area guide rectangles on the stage.'],
     ['Wireframe','Toggles wireframe preview for vector shapes (outlines only, no fills) while editing.'],
     ['Paper','Sets background/paper color (also used by non-alpha exports).'],
