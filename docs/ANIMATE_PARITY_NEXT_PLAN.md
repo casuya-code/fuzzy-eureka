@@ -174,9 +174,9 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Limits: no automatic point-topology remapping/insertion, no multi-shape correspondence solver, no shape hint editor beyond pair selectors, no live preview/tween scrub, raster lasso shape tween remains basic.
 
 5. **Motion editor panel** - PARTIAL (deepened 2026-12-25)
-   - Graph editor exists for selected property (x/y/rotation/scale/opacity) with key values and easing. Added deeper key editing: double-click graph to add/update a key at clicked frame/value, drag key horizontally to retime key (when target frame is free), existing vertical drag for value. Added single-key copy/paste and range-key copy/paste (From/To range keys + overlapping spans for active layer, pasted at current frame with relative offsets). Added basic multi-key selection (Shift+click / box select) and bulk delete of selected keys.
+   - Graph editor exists for selected property (x/y/rotation/scale/opacity) with key values and easing. Added deeper key editing: double-click graph to add/update a key at clicked frame/value, drag key horizontally to retime key(s) (when target frames are free), vertical drag for value (selected keys move together by delta). Added single-key copy/paste and range-key copy/paste (From/To range keys + overlapping spans for active layer, pasted at current frame with relative offsets). Added basic multi-key selection (Shift+click / box select) and bulk delete of selected keys.
    - Touch: `js/app/15-timeline-engine.js`, `js/app/08-frames-manual-boot.js`, `index.html` / `Flipbook Studio.html`.
-   - Still missing: multi-key drag/move together, bezier value curves per segment, visible tangent handles for value graph (beyond ease graph).
+   - Still missing: bezier value curves per segment, visible/editable tangent handles for value graph (beyond ease graph), full multi-key box transform tools.
 
 6. **Timeline operations** - PARTIAL (2026-12-25, scoped)
    - Multi-frame selection (shift-click range, range highlight), copy/paste frames (single or selected range), insert/remove/duplicate/reverse frame range, label-color tags (tag range / clear tags when label empty).

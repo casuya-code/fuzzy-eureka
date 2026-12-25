@@ -1977,6 +1977,9 @@
       const prop = motionSelectedProp();
       const g2 = _meGeom || g;
       const disp = meRawToDisp(prop, meValueAtFrame(tr, prop, hit.f));
+      const dragSel = (_meSel && _meSel.has(hit.f) && _meSel.size>1) ? Array.from(_meSel).sort((a,b)=>a-b) : [hit.f];
+      const startVals = {};
+      dragSel.forEach(function(ff){ startVals[ff] = meRawToDisp(prop, meValueAtFrame(tr, prop, ff)); });
       _meDrag = {
         mode: 'key',
         pointerId: ev.pointerId,
@@ -1993,7 +1996,9 @@
         before: captureTimeline(),
         min: g2.min,
         max: g2.max,
-        plotH: Math.max(1, g2.y1 - g2.y0)
+        plotH: Math.max(1, g2.y1 - g2.y0),
+        sel: dragSel,
+        startVals: startVals
       };
       const cv = el('meGraph');
       if (cv && cv.setPointerCapture) { try { cv.setPointerCapture(ev.pointerId); } catch (e) {} }
@@ -2025,27 +2030,33 @@
     const dx = ev.clientX - _meDrag.startX;
     const dy = ev.clientY - _meDrag.startY;
     if (!_meDrag.moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
-    // Horizontal drag: retime key (move to another frame) when no key collision.
+    // Horizontal drag: retime key(s) (move to another frame) when no key collision.
     if (g && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 4) {
       const pos = motionGraphPos(ev);
       if (pos) {
         const nf = motionFrameFromX(g, pos.x);
-        if (nf !== _meDrag.f) {
+        const delta = nf - _meDrag.f;
+        if (delta !== 0) {
           const s = timelineScene();
           const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
-          const existing = meKeyAt(tr, nf);
-          if (!existing) {
-            const old = meKeyAt(tr, _meDrag.f);
-            if (old) {
-              const copy = JSON.parse(JSON.stringify(old));
-              copy.f = nf;
-              window.AvaTimeline.removeLayerKey(s, cur.l, _meDrag.f);
-              const matrix = window.AvaTimeline.propsToMatrix(copy.props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
-              const nk = window.AvaTimeline.setLayerTransformKey(s, cur.l, nf, matrix, copy.ease || 'linear');
-              if (nk && copy.props) {
-                nk.props = Object.assign({}, copy.props);
-              }
-              if (_meSel.has(_meDrag.f)) { _meSel.delete(_meDrag.f); _meSel.add(nf); }
+          const sel = Array.isArray(_meDrag.sel) && _meDrag.sel.length ? _meDrag.sel.slice().sort((a,b)=>a-b) : [_meDrag.f];
+          const maxF = (typeof frames!=='undefined' && frames && frames.length) ? (frames.length-1) : 9999;
+          const targets = sel.map(f=>f+delta);
+          const inBounds = targets.every(f=>f>=0 && f<=maxF);
+          const occupied = targets.some(tf => { const ex = meKeyAt(tr, tf); return ex && sel.indexOf(+ex.f)===-1; });
+          if (inBounds && !occupied) {
+            const copies = sel.map(f=>{ const k=meKeyAt(tr,f); return k?JSON.parse(JSON.stringify(k)):null; }).filter(Boolean);
+            if (copies.length === sel.length) {
+              sel.forEach(f=>window.AvaTimeline.removeLayerKey(s, cur.l, f));
+              copies.forEach((copy,idx)=>{
+                const tf = targets[idx];
+                copy.f = tf;
+                const matrix = window.AvaTimeline.propsToMatrix(copy.props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
+                const nk = window.AvaTimeline.setLayerTransformKey(s, cur.l, tf, matrix, copy.ease || 'linear');
+                if (nk && copy.props) nk.props = Object.assign({}, copy.props);
+              });
+              _meSel = new Set(targets);
+              _meDrag.sel = targets;
               _meDrag.f = nf;
               _meDrag.moved = true;
               _meDrag.movedFrame = true;
@@ -2063,10 +2074,17 @@
     let newDisp = _meDrag.startDisp - (dy / _meDrag.plotH) * (_meDrag.max - _meDrag.min);
     if (_meDrag.prop === 'opacity') newDisp = Math.max(0, Math.min(1, newDisp));
     if (Math.abs(newDisp - _meDrag.lastDisp) < 1e-9) return;
+    const dispDelta = newDisp - _meDrag.startDisp;
     _meDrag.moved = true;
     _meDrag.lastDisp = newDisp;
-    const raw = meDispToRaw(_meDrag.prop, newDisp);
-    applyMotionKeyValueRaw(_meDrag.f, _meDrag.prop, raw);
+    const sel = Array.isArray(_meDrag.sel) && _meDrag.sel.length ? _meDrag.sel : [_meDrag.f];
+    sel.forEach(function(ff){
+      const baseDisp = (_meDrag.startVals && Number.isFinite(_meDrag.startVals[ff])) ? _meDrag.startVals[ff] : (_meDrag.startDisp);
+      let v = baseDisp + dispDelta;
+      if (_meDrag.prop === 'opacity') v = Math.max(0, Math.min(1, v));
+      const raw = meDispToRaw(_meDrag.prop, v);
+      applyMotionKeyValueRaw(ff, _meDrag.prop, raw);
+    });
     commitTimelineScene();
     if (typeof sync === 'function') sync();
     if (ev.preventDefault) ev.preventDefault();
