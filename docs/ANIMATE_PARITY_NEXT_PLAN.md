@@ -170,9 +170,10 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Same-topology point morph; explicit "compatible shapes" rule; optional shape hints (paired points).
    - Touch: `js/app/03-motion-tween.js`, `js/app/16-shape-engine.js`, timeline metadata.
 
-5. **Motion editor panel**
-   - Graph editor for selected property (x/y/rotation/scale/opacity) with key values and easing.
+5. **Motion editor panel** - PARTIAL (deepened 2026-12-25)
+   - Graph editor exists for selected property (x/y/rotation/scale/opacity) with key values and easing. Added deeper key editing: double-click graph to add/update a key at clicked frame/value, drag key horizontally to retime key (when target frame is free), existing vertical drag for value.
    - Touch: `js/app/15-timeline-engine.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
+   - Still missing: multi-key selection/box select, bezier value curves per segment, copy/paste keys, visible tangent handles for value graph.
 
 6. **Timeline operations**
    - Multi-frame selection, copy/paste frames, insert/remove frame range, label-color tags.

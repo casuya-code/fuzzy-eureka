@@ -1935,6 +1935,11 @@
     const t = (x - g.x0) / Math.max(1, g.x1 - g.x0);
     return Math.max(0, Math.min(g.n - 1, Math.round(t * (g.n - 1))));
   }
+  function motionGraphValueFromY(g, y) {
+    if (!g) return 0;
+    const t = (g.y1 - y) / Math.max(1, g.y1 - g.y0);
+    return g.min + t * (g.max - g.min);
+  }
   function onMotionGraphPointerDown(ev) {
     if (window.__procBlock && window.__procBlock()) return;
     if (!motionEditorOpen() || !_meGeom) return;
@@ -1960,11 +1965,14 @@
       _meDrag = {
         pointerId: ev.pointerId,
         f: hit.f,
+        origF: hit.f,
         prop: prop,
+        startX: ev.clientX,
         startY: ev.clientY,
         startDisp: disp,
         lastDisp: disp,
         moved: false,
+        movedFrame: false,
         before: captureTimeline(),
         min: g2.min,
         max: g2.max,
@@ -1980,8 +1988,45 @@
   }
   function onMotionGraphPointerMove(ev) {
     if (!_meDrag || ev.pointerId !== _meDrag.pointerId) return;
+    const g = _meGeom;
+    const dx = ev.clientX - _meDrag.startX;
     const dy = ev.clientY - _meDrag.startY;
-    if (!_meDrag.moved && Math.abs(dy) < 2) return;
+    if (!_meDrag.moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+    // Horizontal drag: retime key (move to another frame) when no key collision.
+    if (g && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 4) {
+      const pos = motionGraphPos(ev);
+      if (pos) {
+        const nf = motionFrameFromX(g, pos.x);
+        if (nf !== _meDrag.f) {
+          const s = timelineScene();
+          const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+          const existing = meKeyAt(tr, nf);
+          if (!existing) {
+            const old = meKeyAt(tr, _meDrag.f);
+            if (old) {
+              const copy = JSON.parse(JSON.stringify(old));
+              copy.f = nf;
+              window.AvaTimeline.removeLayerKey(s, cur.l, _meDrag.f);
+              const matrix = window.AvaTimeline.propsToMatrix(copy.props || window.AvaTimeline.fullPropsFromMatrix([1,0,0,1,0,0]));
+              const nk = window.AvaTimeline.setLayerTransformKey(s, cur.l, nf, matrix, copy.ease || 'linear');
+              if (nk && copy.props) {
+                // preserve all props (including opacity) exactly
+                nk.props = Object.assign({}, copy.props);
+              }
+              _meDrag.f = nf;
+              _meDrag.moved = true;
+              _meDrag.movedFrame = true;
+              if (cur.f !== nf) timelineGoFrame(nf + 1);
+              commitTimelineScene();
+              if (typeof sync === 'function') sync();
+              refreshMotionEditor();
+            }
+          }
+        }
+      }
+      if (ev.preventDefault) ev.preventDefault();
+      return;
+    }
     let newDisp = _meDrag.startDisp - (dy / _meDrag.plotH) * (_meDrag.max - _meDrag.min);
     if (_meDrag.prop === 'opacity') newDisp = Math.max(0, Math.min(1, newDisp));
     if (Math.abs(newDisp - _meDrag.lastDisp) < 1e-9) return;
@@ -2001,11 +2046,35 @@
     if (cv && cv.releasePointerCapture) { try { cv.releasePointerCapture(ev.pointerId); } catch (e) {} }
     if (d.moved) {
       commitTimelineScene();
-      const changed = pushTimelineHistory(d.before, captureTimeline(), 'Edit key value from graph');
-      if (changed) notify('Key value updated at frame ' + (d.f + 1));
+      const changed = pushTimelineHistory(d.before, captureTimeline(), d.movedFrame ? 'Move key in graph' : 'Edit key value from graph');
+      if (changed) notify((d.movedFrame ? 'Key moved to frame ' : 'Key value updated at frame ') + (d.f + 1));
       if (typeof sync === 'function') sync();
     } else if (motionEditorOpen()) {
       drawMotionGraph();
+    }
+  }
+  function onMotionGraphDblClick(ev) {
+    if (window.__procBlock && window.__procBlock()) return;
+    if (!motionEditorOpen() || !_meGeom) return;
+    if (!motionActionAllowed()) return;
+    const pos = motionGraphPos(ev);
+    if (!pos) return;
+    const g = _meGeom;
+    const fi = motionFrameFromX(g, pos.x);
+    const prop = motionSelectedProp();
+    const disp = motionGraphValueFromY(g, pos.y);
+    const clamped = prop === 'opacity' ? Math.max(0, Math.min(1, disp)) : disp;
+    const raw = meDispToRaw(prop, clamped);
+    const s = timelineScene();
+    const existing = s ? window.AvaTimeline.layerKeyAt(s, cur.l, fi) : null;
+    const r = runTimelineEdit(existing ? 'Update motion key from graph' : 'Add motion key from graph', function () {
+      return applyMotionKeyValueRaw(fi, prop, raw);
+    });
+    if (r.changed) {
+      if (cur.f !== fi) timelineGoFrame(fi + 1);
+      notify((existing ? 'Key updated' : 'Key added') + ' at frame ' + (fi + 1) + ' (' + meMeta(prop).label + ')');
+      if (typeof sync === 'function') sync();
+      else refreshMotionEditor();
     }
   }
   function initMotionEditorUI() {
@@ -2076,6 +2145,7 @@
       cv.onpointermove = onMotionGraphPointerMove;
       cv.onpointerup = onMotionGraphPointerUp;
       cv.onpointercancel = onMotionGraphPointerUp;
+      cv.ondblclick = onMotionGraphDblClick;
     }
     if (!window.__meResizeBound) {
       window.__meResizeBound = true;
