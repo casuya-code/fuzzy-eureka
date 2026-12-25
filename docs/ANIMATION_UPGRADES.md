@@ -44,3 +44,14 @@ Scale: `1` absent · `2` placeholder/docs only · `3` partial but usable · `4` 
 
 ## Notes
 - "Complete" here means the audit's requested workflow capability is implemented and verified in this studio's architecture. The Android benchmark is an in-repo throttled proxy, not a physical-device lab run.
+
+## Residual gaps tracked in the master queue (2026-12-25 audit)
+All remaining work implied by the "not ... yet" notes above is now included in [`docs/ANIMATE_PARITY_NEXT_PLAN.md`](ANIMATE_PARITY_NEXT_PLAN.md) (v3), not silently dropped:
+- Separate live 12/24 fps dual-track authoring workflow - queue 12.
+- Per-stroke vector smear brush + full variable-width vector brush editor - queue 16.
+- Physics camera spring - queue 33.
+- Multi-pass bloom / limb-only blur - queue 33.
+- Window-edge fracture/shatter physics beyond deterministic clipped pieces - queue 33.
+- Full DAW-style continuous scrub preview/audition - queue 35.
+- Physical mid-range Android benchmark (current `benchmark_midrange_android.py` is a throttled proxy) - queue 53.
+- No full Animate-class parity is claimed; the 4/5 ratings above are scoped workflow self-assessments.
