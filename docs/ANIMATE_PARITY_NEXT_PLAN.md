@@ -173,9 +173,9 @@ Status: Planning (execution-ready slices). This plan does **not** claim Animate 
    - Limits: no automatic point-topology remapping/insertion, no multi-shape correspondence solver, no shape hint editor beyond pair selectors, no live preview/tween scrub, raster lasso shape tween remains basic.
 
 5. **Motion editor panel** - PARTIAL (deepened 2026-12-25)
-   - Graph editor exists for selected property (x/y/rotation/scale/opacity) with key values and easing. Added deeper key editing: double-click graph to add/update a key at clicked frame/value, drag key horizontally to retime key (when target frame is free), existing vertical drag for value.
-   - Touch: `js/app/15-timeline-engine.js`, `js/app/08-frames-manual-boot.js`, `index.html`.
-   - Still missing: multi-key selection/box select, bezier value curves per segment, copy/paste keys, visible tangent handles for value graph.
+   - Graph editor exists for selected property (x/y/rotation/scale/opacity) with key values and easing. Added deeper key editing: double-click graph to add/update a key at clicked frame/value, drag key horizontally to retime key (when target frame is free), existing vertical drag for value. Added single-key copy/paste (copies full keyframe props+ease at current frame, paste to current frame).
+   - Touch: `js/app/15-timeline-engine.js`, `js/app/08-frames-manual-boot.js`, `index.html` / `Flipbook Studio.html`.
+   - Still missing: multi-key selection/box select, bezier value curves per segment, multi-key copy/paste across ranges, visible tangent handles for value graph.
 
 6. **Timeline operations** - PARTIAL (2026-12-25, scoped)
    - Multi-frame selection (shift-click range, range highlight), copy/paste frames (single or selected range), insert/remove/duplicate/reverse frame range, label-color tags (tag range / clear tags when label empty).
