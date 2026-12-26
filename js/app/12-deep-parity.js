@@ -255,7 +255,7 @@ function openNested(){
   LM=cloneLMState(s.srcLM||LM);
   frames=(s.srcFrames&&s.srcFrames.length)?s.srcFrames.map(clone):[newFrame()];
   if(SC&&SC[si]) SC[si].layerTimeline = JSON.parse(JSON.stringify(s.layerTimeline||{}));
-  cur={f:0,l:Math.min(cur.l,Math.max(0,LM.length-1))};CAM=[];CAPS=[];FLASHES=[];TK={};REF=null;MS=[null,null,null,null];hist=[];redo=[];
+  cur={f:0,l:Math.min(cur.l,Math.max(0,LM.length-1))};CAM=[];CAPS=[];FLASHES=[];TK={};REF=null;MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null);hist=[];redo=[];
   $('bgc').value=bg;DEEP.nestEdit={name:s.n,idx:UP.syms.indexOf(s)};
   nestStatus('Editing symbol: '+(s.n||'Symbol')+' (scene paused). Save symbol to apply, or Exit symbol edit to cancel.');
   sync();flash('Editing symbol: '+(s.n||'Symbol')+' (Save symbol when done)');

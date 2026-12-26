@@ -408,9 +408,11 @@ function fxUI(){const g=$('fxl');if(!g)return;g.innerHTML='';FX.forEach((c,i)=>{
 $('fxa').onclick=()=>{if(busy)return;$('fxf').click()};
 $('fxf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;if(window.__procBlock&&window.__procBlock())return;const f0=cur.f,sc=SC[si];for(const f of fs){const d=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(f)});const b=await decBuf(d);if(!b){flash('Could not read '+f.name);continue}(SC[si]===sc?FX:(sc.fx=sc.fx||[])).push({n:f.name,f:f0,d,b,v:1,dur:b.duration})}fxUI();buildTL();save();flash('Effect added at frame '+(f0+1)); drawWave();};
 $('fxr').onclick=()=>{if(busy)return;if(window.__procBlock&&window.__procBlock())return;const k=FX.filter(c=>c.f!=cur.f);FX.splice(0,FX.length,...k);fxUI();buildTL();save()};
-const MN=['Shut','Small','Mid','Wide'];
-function mouthUI(){MN.forEach((n,i)=>{const b=$('ms'+i);if(b)b.textContent=n+(MS[i]?' ✓':'')})}
-MN.forEach((n,i)=>$('ms'+i).onclick=()=>{if(busy)return;if(window.__procBlock&&window.__procBlock())return; if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}bake(cur.f,cur.l);MS[i]=cloneC(lay());mouthUI();flash('Saved mouth shape: '+n);save()});
+const MN=['Shut','Small','Mid','Wide','Round','Teeth','Frown','Smile'];
+function _ensureMouthSlots(){ if(!Array.isArray(MS)) MS=[]; while(MS.length<MN.length) MS.push(null); if(MS.length>MN.length) MS.length=MN.length; }
+_ensureMouthSlots();
+function mouthUI(){_ensureMouthSlots();MN.forEach((n,i)=>{const b=$('ms'+i);if(b)b.textContent=n+(MS[i]?' ✓':'')})}
+MN.forEach((n,i)=>{const b=$('ms'+i); if(!b) return; b.onclick=()=>{if(busy)return;if(window.__procBlock&&window.__procBlock())return; if(LM[cur.l].s){flash('Turn off Hold on this layer first');return}bake(cur.f,cur.l);MS[i]=cloneC(lay());mouthUI();flash('Saved mouth shape: '+n);save()};});
 $('mc').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;MS.fill(null);mouthUI();flash('Mouth shapes cleared');save()};
 const dAB=d=>{const bin=atob(d.split(',')[1]),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a.buffer};
 {const b=$('ma');b.onclick=async()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite layer?';setTimeout(()=>{b.dataset.a='';b.textContent='Apply to range'},3000);return}b.dataset.a='';b.textContent='Apply to range';
@@ -425,18 +427,17 @@ for(let i=lo;i<=hi;i++){const t0=tOf(i)-d1,t1=t0+frames[i].h/fps,a=Math.max(0,Ma
 const srt=[...R].sort((a,b)=>a-b),pk=srt[Math.floor(srt.length*.95)]||srt[srt.length-1]||0,sens=(+$('msn').value||50)/50;
 // Better cue mapping (scoped): normalize by robust peak, apply hysteresis + min-hold to reduce chatter.
 const norm=R.map(v=>pk>0?Math.max(0,Math.min(1,(v/pk)*sens)):0);
-const t0=.10, t1=.28, t2=.52; // base thresholds
+const maxIdx=Math.max(1,MN.length-1);
+const th=[0,.10,.22,.34,.46,.58,.70,.82]; // thresholds for 8 viseme slots
 let prev=0;
 const lvl=norm.map((v,idx)=>{
-  // hysteresis around boundaries
-  let n=prev;
-  if(prev===0) n = v >= t0 ? (v>=t2?3:(v>=t1?2:1)) : 0;
-  else if(prev===1) n = v < t0*0.7 ? 0 : (v>=t2?3:(v>=t1?2:1));
-  else if(prev===2) n = v < t1*0.75 ? (v<t0*0.7?0:1) : (v>=t2?3:2);
-  else n = v < t2*0.8 ? (v<t1*0.75?(v<t0*0.7?0:1):2) : 3;
-  // quick pop to Wide on strong attack
+  // pick target bucket by thresholds
+  let n=0; for(let k=1;k<=maxIdx;k++){ if(v >= (th[k]|| (k/maxIdx))) n=k; }
+  // simple hysteresis: avoid rapid 1-step chatter
+  if(Math.abs(n-prev)===1){ const boundary=th[Math.max(n,prev)]||0; const margin=0.04; if(n>prev && v < boundary+margin) n=prev; if(n<prev && v > boundary-margin) n=prev; }
+  // quick pop to max on strong attack
   const dv = idx>0 ? (v-norm[idx-1]) : 0;
-  if(dv>0.18 && v>0.45) n=Math.max(n,3);
+  if(dv>0.18 && v>0.45) n=Math.max(n,Math.min(maxIdx,3));
   prev=n; return n;
 });
 // min-hold 2 frames for non-zero shapes (avoid 1-frame flicker)
@@ -455,7 +456,7 @@ hist=[];redo=[];sync();flash('Mouth shapes applied (hysteresis mapping) to frame
 const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
 let st=0,_saveTok=0;function save(){clearTimeout(st);if(typeof markThumb==='function')markThumb(cur.f);const tok=++_saveTok;const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(async()=>{try{const p=await packAsync(); if(tok!==_saveTok) return; const d=await DB(); d.transaction('p','readwrite').objectStore('p').put(p,'cur')}catch(e){}},wait)}
 async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
-$('nw').onclick=()=>{if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return flash('Busy…');const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';if(playing)stop();clearTimeout(st);_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];sel=null;bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__resetAudioMixUI)window.__resetAudioMixUI();if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()};
+$('nw').onclick=()=>{if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return flash('Busy…');const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';if(playing)stop();clearTimeout(st);_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];sel=null;bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null);FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__resetAudioMixUI)window.__resetAudioMixUI();if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()};
 let _procScratchCv=null;const _procScratch=()=>_procScratchCv||(_procScratchCv=mk());
 const lay=()=>{const m=LM[cur.l];if(!m)return _procScratch();if(m.s&&m.sc)return m.sc;if(m._sceneScript||m._specAnim)return _procScratch();const f=frames[cur.f];const q=f&&f.c&&f.c[cur.l];return q||_procScratch()},lc=()=>lay().getContext('2d');
 function bindLayerFX(){

@@ -263,7 +263,7 @@ $('tplAva').onclick=async()=>{
   frames=[f0];
   // add a few more frames for quick start
   for(let i=0;i<5;i++){const f=clone(f0); frames.push(f);} 
-  cur={f:0,l:1}; hist=[]; redo=[]; bg='#ffffff'; $('bgc').value=bg; $('fps').value=24; CAM=[]; REF=null; CAPS=[]; MS=[null,null,null,null]; FX=[]; FLASHES=[]; window._flashes=[];
+  cur={f:0,l:1}; hist=[]; redo=[]; bg='#ffffff'; $('bgc').value=bg; $('fps').value=24; CAM=[]; REF=null; CAPS=[]; MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null); FX=[]; FLASHES=[]; window._flashes=[];
   SC=[{n:'Desktop fight',LM,frames,bg:'#ffffff',fps:24,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],cameraTimeline:[],layerTimeline:{},caps:[],fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
   // ensure cursor prop exists
   await addUIStamps(); await (async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
@@ -296,7 +296,7 @@ tplPopup && (tplPopup.onclick=async()=>{
   LM[0].s=true; LM[0].sc=cloneC(f0.c[0]);
   frames=[f0];
   for(let i=0;i<7;i++){ frames.push(clone(f0)); }
-  cur={f:0,l:2}; hist=[]; redo=[]; bg='#ffffff'; bgc.value=bg; fps.value=24; CAM=[]; REF=null; CAPS=[]; MS=[null,null,null,null]; FX=[]; FLASHES=[]; window._flashes=[];
+  cur={f:0,l:2}; hist=[]; redo=[]; bg='#ffffff'; bgc.value=bg; fps.value=24; CAM=[]; REF=null; CAPS=[]; MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null); FX=[]; FLASHES=[]; window._flashes=[];
   SC=[{n:'Popup smash',LM,frames,bg:'#ffffff',fps:24,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],cameraTimeline:[],layerTimeline:{},caps:[],fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
   await addUIStamps(); await (async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
   fillSC(); sync(); flash('Popup smash template ready (24 FPS). Pose the stickman, then smash the popup.');
@@ -321,7 +321,7 @@ tplDialogue && (tplDialogue.onclick=async()=>{
   const bg=f0.c[0].getContext('2d'); bg.save(); bg.fillStyle='#f7f7f5'; bg.fillRect(0,0,W,H); bg.fillStyle='#dfe7ef'; bg.fillRect(0,H-140,W,140); bg.restore();
   LM[0].s=true; LM[0].sc=cloneC(f0.c[0]);
   frames=[f0]; for(let i=0;i<11;i++){ frames.push(clone(f0)); }
-  cur={f:0,l:1}; hist=[]; redo=[]; bg='#f7f7f5'; bgc.value=bg; fps.value=12; CAM=[]; REF=null; CAPS=[{t:'Hello!', f:0, n:24, l:'left', s:'ghost', a:'fadeIn', af:6}]; MS=[null,null,null,null]; FX=[]; FLASHES=[]; window._flashes=[];
+  cur={f:0,l:1}; hist=[]; redo=[]; bg='#f7f7f5'; bgc.value=bg; fps.value=12; CAM=[]; REF=null; CAPS=[{t:'Hello!', f:0, n:24, l:'left', s:'ghost', a:'fadeIn', af:6}]; MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null); FX=[]; FLASHES=[]; window._flashes=[];
   SC=[{n:'Dialogue scene',LM,frames,bg:'#f7f7f5',fps:12,au:'',au2:'',au3:'',d1:0,d2:0,d3:0,cam:[],cameraTimeline:[],layerTimeline:{},caps:CAPS,fx:[],flashes:[]}]; si=0; setAud(''); setAud2(''); setAud3('');
   fillSC(); sync(); flash('Dialogue template ready (12 FPS). Add poses and captions.');
 });
