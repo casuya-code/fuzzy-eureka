@@ -1276,7 +1276,9 @@ Gradient stops editor:
 ### 21.4 SVG frame export
 - **SVG frame** exports the current frame as an SVG file using the same frame/camera/layer timeline sample (`AvaRender` tFloat contract) as canvas exports.
 - Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text.
-- Raster/rig layers and caption/flash overlays are embedded as PNG images.
+- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry (spine/limb curves, hands/feet, head, custom-bone chains) via `rigPoseToSVG`; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
+- Raster layers and caption/flash overlays are embedded as PNG images.
+- Limits: SVG rig geometry mirrors the canvas rig but does not include canvas glow/shadow/blur filters or live smear overlays; props remain raster.
 - Camera transform and depth-parallax layer offset are preserved.
 
 ### 21.5 SVG sequence export

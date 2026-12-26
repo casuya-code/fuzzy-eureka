@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-25.137';
+const USER_MANUAL_VERSION='2026-12-25.138';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -155,6 +155,7 @@ const USER_MANUAL_SECTIONS=[
     ['Camera keys','Set a camera key at the start and end of a shot, choose Camera easing, then scrub. Camera is sampled at fractional frames during playback and export, so pans and zooms stay smooth. Use ◀ Cam / Cam ▶ to jump between camera keyframes; the camera status line shows key count and whether the current frame has a camera key. In normal edit view (not playing/export), camera keys also show as a subtle path/dot preview on stage and the current camera box remains visible. With Move tool (non-rig layer), drag a camera key dot to reposition that key on stage (undoable).'],
     ['Continuous playback','Play uses a real-time clock: thumbnails still show the current hold frame, but layer motion, camera, and effects are sampled between frames. Hold + / Hold - changes timing without breaking interpolation.'],
     ['Deterministic render/export contract','Preview playback, Frame PNG, Spritesheet, PNG Seq, Export HTML playback, SVG frame/sequence, and video/film export all use the same frame-at-time sampling contract (`AvaRender`, tFloat). A frame/time sample resolves the same frame index, hold timing, camera, and layer timeline state across exports. The editor canvas stays an un-cammed workspace view (camera box is a guide); playback/export renders the camera result.'],
+    ['Rig SVG export (vector, partial)','Exporting an SVG frame/sequence now emits humanoid/quadruped/bone rig layers as vector SVG geometry (`rigPoseToSVG`: spine/limb curves, feet/hands, head, custom-bone chain, stretched joints) rather than a flat rig PNG. Rig props remain embedded as a transparent PNG image on top of the vector rig; captions/flashes stay raster overlays. Preview, PNG/spritesheet/sequence, HTML playback and video share the canvas drawRig path under the render contract. Verified by scripts/smoke_rig_svg_export.py. Limits: vector SVG mirrors core rig geometry but does not reproduce canvas glow/shadow/blur filters or live smear overlays, and prop images remain raster.'],
     ['Export parity','Clip, film, and fast MP4 exports render at scene FPS with the same time sampling used by playback. Total duration, hold frames, and audio sync are preserved, so what you preview is what you export.']
   ]},
   {t:'Workspace layout (where things are)',items:[
