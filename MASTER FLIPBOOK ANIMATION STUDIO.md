@@ -1121,11 +1121,17 @@ How to place text:
 - **Chroma:** chromatic offset effect.
 - **Scope:** per active layer visual effects.
 
-### 17.3b Filter stack (per layer, queue 29 pass 1)
-- **What it is:** an ordered per-layer filter stack (top to bottom) for Drop shadow, Blur, Glow, Bevel, Gradient glow, and Color adjust (plus Chroma). Add filters from the Layer panel, reorder with arrows, toggle on/off, edit params, or Clear stack.
+### 17.3b Filter stack (per layer, queue 29/30 pass 1)
+- **What it is:** an ordered per-layer filter stack (top to bottom) for Drop shadow, Blur, Glow, Bevel, Gradient glow, Color adjust (plus Chroma), Tint, and Advanced color (RGBA multiply/offset). Add filters from the Layer panel, reorder with arrows, toggle on/off, edit params, or Clear stack.
 - **Order matters:** filters apply in stack order (e.g. shadow before blur vs blur before shadow looks different).
-- **Compatibility:** existing flat layer FX controls still work and stay synced. Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded and copied/pasted with layer FX.
+- **Compatibility:** existing flat layer FX controls still work and stay synced (including Tint color/amount). Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded and copied/pasted with layer FX.
 - **Limits (pass 1):** no per-keyframe filter animation/tweening, no SVG filter export parity, motion blur amount/angle remains a separate legacy control.
+
+### 17.3c Blend modes + color effects (queue 30 pass 1)
+- **Blend modes:** Layer blend select includes Normal, Multiply, Screen, Add/Glow, Overlay, Darken, Lighten, Color Dodge, Color Burn, Hard Light, Soft Light, Difference, Exclusion, Hue, Saturation, Color, Luminosity (canvas blend modes; preview/export share the same compose path).
+- **Tint:** Tint color + amount (0-100%) tints layer pixels while preserving alpha.
+- **Advanced color:** stack-only RGBA multiplier/offset transform (R*/G*/B*/A* and R+/G+/B+/A+).
+- **Limits (pass 1):** no Animate-style named color-effect presets beyond these controls, no SVG/CSS filter parity for stack/advanced effects, and advanced color is pixel-processed (not GPU-accelerated).
 
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.

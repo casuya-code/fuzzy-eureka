@@ -428,9 +428,10 @@ function avaDrawTextObject(c,t,opts){
 const FX_STACK_DEFAULTS={
   blur:{r:6}, chroma:{shift:3}, adjust:{sat:100,hue:0,bri:100,con:100,inv:false},
   glow:{r:18,color:'#7df9ff'}, shadow:{dx:6,dy:6,blur:5,color:'#000000',alpha:0.6},
-  bevel:{size:2,hi:'#ffffff',lo:'#000000'}, gglow:{r:18,c1:'#7df9ff',c2:'#ff5fc7'}
+  bevel:{size:2,hi:'#ffffff',lo:'#000000'}, gglow:{r:18,c1:'#7df9ff',c2:'#ff5fc7'},
+  tint:{color:'#ff6600',amt:50}, advcolor:{rm:1,gm:1,bm:1,am:1,ro:0,go:0,bo:0,ao:0}
 };
-const FX_STACK_LABELS={blur:'Blur',chroma:'Chroma',adjust:'Color adjust',glow:'Glow',shadow:'Drop shadow',bevel:'Bevel',gglow:'Gradient glow'};
+const FX_STACK_LABELS={blur:'Blur',chroma:'Chroma',adjust:'Color adjust',glow:'Glow',shadow:'Drop shadow',bevel:'Bevel',gglow:'Gradient glow',tint:'Tint',advcolor:'Advanced color'};
 function fxClampNum(v,min,max,def){const n=+v;return Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;}
 function fxColor(v,def){v=String(v||'');if(/^#[0-9a-f]{6}$/i.test(v))return v.toLowerCase();if(/^#[0-9a-f]{3}$/i.test(v))return ('#'+v[1]+v[1]+v[2]+v[2]+v[3]+v[3]).toLowerCase();return def;}
 function fxNormalizeItem(it,idx){
@@ -444,6 +445,8 @@ function fxNormalizeItem(it,idx){
   else if(type==='shadow'){o.dx=fxClampNum(it.dx,-200,200,d.dx);o.dy=fxClampNum(it.dy,-200,200,d.dy);o.blur=fxClampNum(it.blur,0,40,d.blur);o.color=fxColor(it.color,d.color);o.alpha=fxClampNum(it.alpha,0,1,d.alpha);}
   else if(type==='bevel'){o.size=fxClampNum(it.size,0,20,d.size);o.hi=fxColor(it.hi,d.hi);o.lo=fxColor(it.lo,d.lo);}
   else if(type==='gglow'){o.r=fxClampNum(it.r,0,80,d.r);o.c1=fxColor(it.c1,d.c1);o.c2=fxColor(it.c2,d.c2);}
+  else if(type==='tint'){o.color=fxColor(it.color,d.color);o.amt=fxClampNum(it.amt,0,100,d.amt);}
+  else if(type==='advcolor'){o.rm=fxClampNum(it.rm,0,2,d.rm);o.gm=fxClampNum(it.gm,0,2,d.gm);o.bm=fxClampNum(it.bm,0,2,d.bm);o.am=fxClampNum(it.am,0,2,d.am);o.ro=fxClampNum(it.ro,-255,255,d.ro);o.go=fxClampNum(it.go,-255,255,d.go);o.bo=fxClampNum(it.bo,-255,255,d.bo);o.ao=fxClampNum(it.ao,-255,255,d.ao);}
   return o;
 }
 function fxStackNormalizeList(list){return Array.isArray(list)?list.map(fxNormalizeItem).filter(Boolean):[];}
@@ -457,6 +460,7 @@ function fxStackFromLegacy(m){
   const g=(typeof layerGlow==='function')?layerGlow(m):((m.glowOn===undefined?((+m.glow||0)>0):!!m.glowOn)?(+m.glow||0):0);
   if(g>0)out.push(fxNormalizeItem({id:'fx_glow',type:'glow',on:true,r:g,color:m.glowC||'#7df9ff'},out.length));
   const sh=+m.shadow||0;if(sh>0)out.push(fxNormalizeItem({id:'fx_shadow',type:'shadow',on:true,dx:(m.sx==null?6:+m.sx),dy:(m.sy==null?6:+m.sy),blur:Math.max(1,sh/2),color:'#000000',alpha:Math.min(1,sh)},out.length));
+  const ta=fxClampNum(m.tintAmt,0,100,0);if(ta>0)out.push(fxNormalizeItem({id:'fx_tint',type:'tint',on:true,color:fxColor(m.tintC,'#ff6600'),amt:ta},out.length));
   return out;
 }
 function fxStackEnsure(m){if(!m)return[];m.fxStack=Array.isArray(m.fxStack)?fxStackNormalizeList(m.fxStack):fxStackFromLegacy(m);return m.fxStack;}
@@ -468,6 +472,7 @@ function fxStackSyncFlat(m){
   const a=first('adjust');if(a){m.sat=a.sat;m.hue=a.hue;m.bri=a.bri;m.con=a.con;m.inv=!!a.inv;}else{m.sat=100;m.hue=0;m.bri=100;m.con=100;m.inv=false;}
   const g=first('glow');if(g){m.glow=g.r;m.glowOn=true;m.glowC=g.color;}else{m.glow=0;m.glowOn=false;if(!m.glowC)m.glowC='#7df9ff';}
   const sh=first('shadow');if(sh){m.shadow=sh.alpha;m.sx=sh.dx;m.sy=sh.dy;}else{m.shadow=0;}
+  const ti=first('tint');if(ti){m.tintC=ti.color;m.tintAmt=ti.amt;}else{m.tintAmt=0;if(!m.tintC)m.tintC='#ff6600';}
 }
 function fxStackSyncLegacy(m,type){
   if(!m||!Array.isArray(m.fxStack))return;let st=fxStackNormalizeList(m.fxStack);
@@ -477,6 +482,7 @@ function fxStackSyncLegacy(m,type){
   else if(type==='adjust'){const sat=(m.sat==null?100:+m.sat),hue=(+m.hue||0),bri=(m.bri==null?100:+m.bri),con=(m.con==null?100:+m.con),inv=!!m.inv;const active=sat!==100||hue!==0||bri!==100||con!==100||inv;upsert({sat,hue,bri,con,inv},active);}
   else if(type==='glow'){const g=(typeof layerGlow==='function')?layerGlow(m):((m.glowOn===undefined?((+m.glow||0)>0):!!m.glowOn)?(+m.glow||0):0);upsert({r:g,color:m.glowC||'#7df9ff'},g>0);}
   else if(type==='shadow'){const sh=+m.shadow||0,j=st.findIndex(it=>it.type==='shadow'),col=(j>=0&&st[j].color)||'#000000';upsert({dx:(m.sx==null?6:+m.sx),dy:(m.sy==null?6:+m.sy),blur:Math.max(1,sh/2),color:col,alpha:Math.min(1,sh)},sh>0);}
+  else if(type==='tint'){const amt=fxClampNum(m.tintAmt,0,100,0);upsert({color:fxColor(m.tintC,'#ff6600'),amt},amt>0);}
   m.fxStack=st;
   if(window.__renderFilterStackUI)window.__renderFilterStackUI();
 }
@@ -519,6 +525,22 @@ function fxStackApplyStack(m,src,list){
       tg.drawImage(sil,0,0);tg.globalCompositeOperation='source-in';tg.fillStyle=gr;tg.fillRect(0,0,W,H);sil=tinted;
       if(it.r>0){d.save();d.globalAlpha=0.9;d.filter='blur('+it.r+'px)';d.drawImage(sil,0,0);d.restore();d.save();d.globalAlpha=0.5;d.filter='blur('+Math.max(1,it.r*0.35)+'px)';d.drawImage(sil,0,0);d.restore();}
       d.drawImage(cur,0,0);cur=dst;
+    }else if(it.type==='tint'){
+      const amt=Math.max(0,Math.min(100,+it.amt||0))/100;
+      d.drawImage(cur,0,0);
+      if(amt>0){
+        const tcv=mk(),txc=tcv.getContext('2d');txc.drawImage(cur,0,0);txc.globalCompositeOperation='source-in';txc.fillStyle=it.color||'#ff6600';txc.fillRect(0,0,W,H);
+        d.save();d.globalAlpha=amt;d.drawImage(tcv,0,0);d.restore();
+      }
+      cur=dst;
+    }else if(it.type==='advcolor'){
+      d.drawImage(cur,0,0);
+      try{
+        const img=d.getImageData(0,0,W,H);const dt=img.data;const rm=+it.rm||0,gm=+it.gm||0,bm=+it.bm||0,am=+it.am||0,ro=+it.ro||0,go=+it.go||0,bo=+it.bo||0,ao=+it.ao||0;
+        for(let p=0;p<dt.length;p+=4){dt[p]=Math.max(0,Math.min(255,dt[p]*rm+ro));dt[p+1]=Math.max(0,Math.min(255,dt[p+1]*gm+go));dt[p+2]=Math.max(0,Math.min(255,dt[p+2]*bm+bo));dt[p+3]=Math.max(0,Math.min(255,dt[p+3]*am+ao));}
+        d.putImageData(img,0,0);
+      }catch(_){ }
+      cur=dst;
     }
   }
   return cur;
@@ -538,6 +560,8 @@ window.__fxStackSyncControls=function(m){
   const linv=document.getElementById('layInv');if(linv)linv.checked=!!m.inv;
   const gi=document.getElementById('glowI');if(gi)gi.value=String(+m.glow||0);const gc=document.getElementById('glowC');if(gc)gc.value=m.glowC||'#7df9ff';
   set('shAmt',m.shadow==null?0:m.shadow);set('shX',m.sx==null?6:m.sx);set('shY',m.sy==null?6:m.sy);
+  const tc=document.getElementById('layTintC'); if(tc) tc.value=fxColor(m.tintC,'#ff6600');
+  const ta=fxClampNum(m.tintAmt,0,100,0); set('layTintAmt',ta); txt('layTintAmtV',ta+'%');
   if(window.__syncGlowUI)window.__syncGlowUI();
 };
 window.__fxStackAfterEdit=function(m,rebuild){
@@ -557,6 +581,8 @@ function fxStackParamHtml(it){
   if(it.type==='shadow')return num('dx','X',-200,200,1)+num('dy','Y',-200,200,1)+num('blur','Blur',0,40,1)+num('alpha','Alpha',0,1,0.05)+col('color','Color');
   if(it.type==='bevel')return num('size','Size',0,20,1)+col('hi','Highlight')+col('lo','Shadow');
   if(it.type==='gglow')return num('r','Radius',0,80,1)+col('c1','Color 1')+col('c2','Color 2');
+  if(it.type==='tint')return col('color','Color')+num('amt','Amount%',0,100,1);
+  if(it.type==='advcolor')return num('rm','R*',0,2,0.05)+num('gm','G*',0,2,0.05)+num('bm','B*',0,2,0.05)+num('am','A*',0,2,0.05)+num('ro','R+',-255,255,1)+num('go','G+',-255,255,1)+num('bo','B+',-255,255,1)+num('ao','A+',-255,255,1);
   return '';
 }
 window.__renderFilterStackUI=function(){
@@ -651,7 +677,10 @@ function compose(fr,c,opts={}){
     const _py = _cam ? ((+_cam.y||H/2) - H/2) * (1 - _depth) : 0;
     const ox0=pOff[0]+_px, oy0=pOff[1]+_py;
     c.globalCompositeOperation = m.blend || 'source-over';
-    const _fxStack = Array.isArray(m.fxStack) ? fxStackNormalizeList(m.fxStack) : null;
+    const _fxExplicit = Array.isArray(m.fxStack) ? fxStackNormalizeList(m.fxStack) : null;
+    const _fxLegacy = (!_fxExplicit) ? fxStackFromLegacy(m) : null;
+    const _fxNeedsStack = !!(_fxLegacy && _fxLegacy.some(it=>it.type==='tint'||it.type==='advcolor'));
+    const _fxStack = _fxExplicit || (_fxNeedsStack ? _fxLegacy : null);
     const glow=layerGlow(m); if(!_fxStack && glow>0){c.shadowColor=m.glowC||'#7df9ff';c.shadowBlur=glow}
     const blur = +m.blur||0;
     const chrom = +m.chroma||0;
