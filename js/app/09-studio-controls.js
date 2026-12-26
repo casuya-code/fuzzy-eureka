@@ -106,7 +106,7 @@ $('dp') && ($('dp').oninput=()=>{if(window.__procBlock&&window.__procBlock()){co
 
 const wave=$('wave');
 function waveFrameFromEvent(e){const r=wave.getBoundingClientRect(),t=((e.clientX-r.left)/Math.max(1,r.width))*frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);let acc=0;for(let i=0;i<frames.length;i++){acc+=frames[i].h/fpsValue();if(t<=acc)return {f:i,t};}return {f:frames.length-1,t}}
-function auditionAt(sec){try{acx().then(()=>{const d1=+$('d1').value||0;if(aud.getAttribute('src')){const t=Math.max(0,sec-d1);aud.pause();aud.currentTime=t;aud.play().catch(()=>{});setTimeout(()=>{try{aud.pause()}catch(e){}},140)}}).catch(()=>{})}catch(e){}}
+function auditionAt(sec,opts){try{acx().then(()=>{const d1=+$('d1').value||0;if(aud.getAttribute('src')){const t=Math.max(0,sec-d1);const continuous=!!(opts&&opts.continuous);try{if(Math.abs((aud.currentTime||0)-t)>0.03)aud.currentTime=t;}catch(_){ }const p=aud.play&&aud.play(); if(p&&p.catch) p.catch(()=>{}); if(!continuous){ setTimeout(()=>{try{if(!waveScrub)aud.pause()}catch(e){}},160); } }}).catch(()=>{})}catch(e){}}
 function showWaveTime(p){ const el=document.getElementById('waveTime'); if(!el) return; const fps=fpsValue(); const total=frames.reduce((s,f)=>s+f.h,0)/Math.max(1,fps); const t=(p&&Number.isFinite(p.t))?p.t:(frames.slice(0,cur.f).reduce((s,f)=>s+f.h,0)/Math.max(1,fps)); const f=(p&&Number.isFinite(p.f))?p.f:cur.f; el.textContent = `• ${t.toFixed(2)}s / ${total.toFixed(2)}s · frame ${f+1}/${Math.max(1,frames.length)}`; }
 let waveScrub=null;
 let waveDragRange=null; // 'in' | 'out' | null
@@ -153,7 +153,7 @@ wave.onpointerdown=e=>{
     waveDragHandle=hp; waveScrub=true; showWaveTime(p); return;
   }
   if(e.altKey||e.shiftKey){
-    waveScrub=true;go(p.f);auditionAt(p.t);showWaveTime(p);
+    waveScrub=true;go(p.f);auditionAt(p.t,{continuous:!!waveScrub});showWaveTime(p);
     if(e.altKey){ const rf=document.getElementById('rf'); if(rf){ rf.value=String(p.f+1); rf.dispatchEvent(new Event('change',{bubbles:true})); } }
     if(e.shiftKey){ const rt=document.getElementById('rt'); if(rt){ rt.value=String(p.f+1); rt.dispatchEvent(new Event('change',{bubbles:true})); } }
     if(typeof drawWave==='function') drawWave();
@@ -169,7 +169,7 @@ wave.onpointerdown=e=>{
   }
   // queue 34 pass 1: drag-select region (click still scrubs if not dragged)
   waveSel={startF:p.f,startX:e.clientX,moved:false};
-  waveScrub=true;go(p.f);auditionAt(p.t);showWaveTime(p);
+  waveScrub=true;go(p.f);auditionAt(p.t,{continuous:!!waveScrub});showWaveTime(p);
 };
 wave.onpointermove=e=>{
   if(!waveScrub)return;const p=waveFrameFromEvent(e);
@@ -207,7 +207,7 @@ wave.onpointermove=e=>{
       showWaveTime(p); if(typeof drawWave==='function') drawWave(); return;
     }
   }
-  if(p.f!==cur.f)go(p.f);auditionAt(p.t);showWaveTime(p);
+  if(p.f!==cur.f)go(p.f);auditionAt(p.t,{continuous:!!waveScrub});showWaveTime(p);
   if(e.altKey||e.shiftKey){
     if(e.altKey){ const rf=document.getElementById('rf'); if(rf){ rf.value=String(p.f+1); rf.dispatchEvent(new Event('change',{bubbles:true})); } }
     if(e.shiftKey){ const rt=document.getElementById('rt'); if(rt){ rt.value=String(p.f+1); rt.dispatchEvent(new Event('change',{bubbles:true})); } }
