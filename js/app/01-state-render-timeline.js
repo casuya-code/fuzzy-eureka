@@ -551,6 +551,11 @@ function fxStackSmear(src,vb,angleDeg,m){
   for(let k=n;k>=1;k--){d.globalAlpha=Math.min(1,(m.o==null?1:+m.o)*0.5*(0.12+0.5*(1-k/n)));d.drawImage(src,dx*k,dy*k);}
   d.globalAlpha=1;d.drawImage(src,0,0);return out;
 }
+window.__sync3dUI=function(m){
+  m=m||(typeof LM!=='undefined'&&LM&&typeof cur!=='undefined'&&cur&&LM[cur.l]);
+  if(!m)return; const set=(id,v)=>{const el=document.getElementById(id);if(el&&document.activeElement!==el)el.value=String(v);};
+  set('layRotX',+m.rotX||0); set('layRotY',+m.rotY||0); set('layRotZ3d',+m.rotZ3d||0); set('layZPos',+m.zPos||0); set('layPersp3d',m.persp3d==null?800:+m.persp3d);
+};
 window.__fxStackSyncControls=function(m){
   if(!m)return;const set=(id,v)=>{const el=document.getElementById(id);if(el&&document.activeElement!==el)el.value=String(v);};const txt=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};
   const b=Math.round(+m.blur||0);set('layBlur',b);txt('layBlurV',b);set('mblur',+m.blur||0);
@@ -564,6 +569,35 @@ window.__fxStackSyncControls=function(m){
   const ta=fxClampNum(m.tintAmt,0,100,0); set('layTintAmt',ta); txt('layTintAmtV',ta+'%');
   if(window.__syncGlowUI)window.__syncGlowUI();
 };
+function _ava3dProject(m,src){
+  const rx=((+m.rotX||0)*Math.PI)/180, ry=((+m.rotY||0)*Math.PI)/180, rz=((+m.rotZ3d||0)*Math.PI)/180;
+  const z=(+m.zPos||0), persp=Math.max(120,+m.persp3d||800);
+  if(!rx && !ry && !rz && !z) return src;
+  const w=src.width||W,h=src.height||H,cx0=w/2,cy0=h/2;
+  const cosX=Math.cos(rx),sinX=Math.sin(rx),cosY=Math.cos(ry),sinY=Math.sin(ry),cosZ=Math.cos(rz),sinZ=Math.sin(rz);
+  function pt(x,y){
+    let dx=x-cx0, dy=y-cy0, dz=0;
+    // rotate Z
+    let x1=dx*cosZ-dy*sinZ, y1=dx*sinZ+dy*cosZ, z1=dz;
+    // rotate Y
+    let x2=x1*cosY+z1*sinY, y2=y1, z2=-x1*sinY+z1*cosY;
+    // rotate X
+    let x3=x2, y3=y2*cosX-z2*sinX, z3=y2*sinX+z2*cosX + z;
+    const s=persp/(persp+z3);
+    return [cx0 + x3*s, cy0 + y3*s, s];
+  }
+  const p00=pt(0,0), p10=pt(w,0), p01=pt(0,h), p11=pt(w,h);
+  const out=mk(),d=out.getContext('2d');
+  // split into two triangles
+  // use affine approximation per-triangle via drawTexturedTriangle (screen->texture mapping)
+  // drawTexturedTriangle(ctx,img, sx0,sy0,sx1,sy1,sx2,sy2, dx0,dy0,dx1,dy1,dx2,dy2)
+  try{
+    drawTexturedTriangle(d,src, 0,0,w,0,0,h, p00[0],p00[1],p10[0],p10[1],p01[0],p01[1]);
+    drawTexturedTriangle(d,src, w,0,w,h,0,h, p10[0],p10[1],p11[0],p11[1],p01[0],p01[1]);
+  }catch(_){ d.drawImage(src,0,0); }
+  return out;
+}
+window.__ava3dProject=_ava3dProject;
 window.__fxStackAfterEdit=function(m,rebuild){
   if(!m)return;m.fxStack=fxStackNormalizeList(m.fxStack);fxStackSyncFlat(m);
   if(window.__fxStackSyncControls)window.__fxStackSyncControls(m);
@@ -680,7 +714,8 @@ function compose(fr,c,opts={}){
     const _fxExplicit = Array.isArray(m.fxStack) ? fxStackNormalizeList(m.fxStack) : null;
     const _fxLegacy = (!_fxExplicit) ? fxStackFromLegacy(m) : null;
     const _fxNeedsStack = !!(_fxLegacy && _fxLegacy.some(it=>it.type==='tint'||it.type==='advcolor'));
-    const _fxStack = _fxExplicit || (_fxNeedsStack ? _fxLegacy : null);
+    const _has3d = !!((+m.rotX||0)||(+m.rotY||0)||(+m.rotZ3d||0)||(+m.zPos||0));
+    const _fxStack = _fxExplicit || (_fxNeedsStack ? _fxLegacy : (_has3d ? [] : null));
     const glow=layerGlow(m); if(!_fxStack && glow>0){c.shadowColor=m.glowC||'#7df9ff';c.shadowBlur=glow}
     const blur = +m.blur||0;
     const chrom = +m.chroma||0;
@@ -789,6 +824,7 @@ function compose(fr,c,opts={}){
       const _vel=window.__upgradeVelDir?window.__upgradeVelDir(m,_fi,fr):null;
       const _vb=_vel?_vel.len:(+m.vblur||0);
       if(_vb>0)_out=fxStackSmear(_out,_vb,_vel?_vel.ang:(+m.vangle||0),m);
+      if(_has3d && typeof _ava3dProject==='function') _out=_ava3dProject(m,_out);
       c.shadowBlur=0; c.shadowColor='transparent'; c.filter='none';
       c.save(); c.globalAlpha=_baseAlpha; c.globalCompositeOperation=m.blend||'source-over'; c.drawImage(_out,0,0); c.restore();
       c.restore();
