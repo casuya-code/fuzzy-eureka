@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.150';
+const USER_MANUAL_VERSION='2026-12-26.151';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -337,6 +337,7 @@ const USER_MANUAL_SECTIONS=[
     ['Backdrop / UI Stamps','Quick background/window/grid helpers and built-in UI stamp selection.'],
     ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1).'],
     ['Version history / recovery snapshots (queue 40 pass 1)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Click Versions to open the history panel, select a version, then Recover. Clear all history removes local snapshots. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
+    ['Keyboard shortcuts (queue 41 pass 1)','Click Shortcuts to open the shortcut map. Click a shortcut button, press a new key/combo to rebind, Esc cancels. Bindings are saved in browser localStorage; Reset defaults restores them. Tool-key shortcuts are shown but fixed in this pass.'],
     ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.'],
     ['Pose step 12/24 + Track mode','Toggles a pose-step workflow: switches to 24 FPS render and turns global on-twos off so rig pose keys can be placed on 12 FPS (twos), marks even timeline frames, and shows the current mode in the Track readout. Toggling off restores the previous FPS and global on-twos setting and clears the marks.']
   ]},
@@ -728,18 +729,58 @@ function applySpin(){
 if($('trotCW'))$('trotCW').onclick=()=>{const i=$('trot'),v=Math.abs(+i.value||90);i.value=String(v);applySpin()};
 if($('trotCCW'))$('trotCCW').onclick=()=>{const i=$('trot'),v=Math.abs(+i.value||90);i.value=String(-v);applySpin()};
 if($('trotApply'))$('trotApply').onclick=()=>applySpin();
-/* keys */
+/* keys + shortcuts (queue 41 pass 1) */
+const SHORTCUT_DEFAULTS = [
+  {id:'playPause', label:'Play / Pause', key:' ', ctrl:false, shift:false},
+  {id:'prevFrame', label:'Previous frame', key:'arrowleft', ctrl:false, shift:false},
+  {id:'nextFrame', label:'Next frame', key:'arrowright', ctrl:false, shift:false},
+  {id:'newFrame', label:'New frame', key:'n', ctrl:false, shift:false},
+  {id:'dupFrame', label:'Duplicate frame', key:'d', ctrl:false, shift:false},
+  {id:'onionToggle', label:'Toggle onion', key:'i', ctrl:false, shift:false},
+  {id:'undo', label:'Undo', key:'z', ctrl:true, shift:false},
+  {id:'redo', label:'Redo', key:'y', ctrl:true, shift:false},
+  {id:'redoAlt', label:'Redo (Shift+Z)', key:'z', ctrl:true, shift:true},
+  {id:'copy', label:'Copy frame', key:'c', ctrl:true, shift:false},
+  {id:'paste', label:'Paste frame', key:'v', ctrl:true, shift:false},
+  {id:'delete', label:'Delete / clear', key:'delete', ctrl:false, shift:false},
+];
+function _scLoad(){ try{ const raw=localStorage.getItem('fb.shortcuts'); const o=raw?JSON.parse(raw):{}; return (o&&typeof o==='object')?o:{}; }catch(_){ return {}; } }
+function _scSave(map){ try{ localStorage.setItem('fb.shortcuts', JSON.stringify(map||{})); }catch(_){} }
+function _scGet(id){ const defs=SHORTCUT_DEFAULTS.find(x=>x.id===id); if(!defs) return null; const ov=_scLoad()[id]; if(ov && typeof ov==='object' && typeof ov.key==='string') return {id, label:defs.label, key:String(ov.key).toLowerCase(), ctrl:!!ov.ctrl, shift:!!ov.shift}; return {...defs}; }
+function _scMatch(id,e){ const s=_scGet(id); if(!s) return false; const k=(e.key||'').toLowerCase(); const key = s.key==='space' ? ' ' : String(s.key).toLowerCase(); const ek = k==='spacebar' ? ' ' : k; const ctrl=!!(e.ctrlKey||e.metaKey); return ek===key && ctrl===!!s.ctrl && !!e.shiftKey===!!s.shift; }
+function _scLabel(s){ const parts=[]; if(s.ctrl) parts.push('Ctrl'); if(s.shift) parts.push('Shift'); let k=s.key; if(k===' ') k='Space'; if(k==='arrowleft') k='Left'; if(k==='arrowright') k='Right'; if(k==='arrowup') k='Up'; if(k==='arrowdown') k='Down'; parts.push(k.length===1?k.toUpperCase():k); return parts.join('+'); }
+window.__renderShortcutsPanel=function(){
+  const list=document.getElementById('shortcutsList'); if(!list) return;
+  const rows=SHORTCUT_DEFAULTS.map(d=>{ const s=_scGet(d.id); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #263341"><span>${s.label}</span><button type="button" class="scBind" data-id="${d.id}" style="min-width:110px">${_scLabel(s)}</button></div>`; }).join('');
+  const toolRows = (typeof TOOLS!=='undefined'?TOOLS:[]).map(t=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #263341;color:#9aa4af"><span>Tool: ${t[1]}</span><span style="min-width:110px;text-align:center">${String(t[2]).toUpperCase()}</span></div>`).join('');
+  list.innerHTML = rows + `<div style="margin:10px 0 6px;color:#9aa4af;font-size:12px">Tool shortcuts (fixed in this pass)</div>` + toolRows;
+  list.querySelectorAll('.scBind').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const id=btn.dataset.id; btn.textContent='Press key...';
+      const onKey=(ev)=>{ ev.preventDefault(); ev.stopPropagation(); window.removeEventListener('keydown', onKey, true); if(ev.key==='Escape'){ window.__renderShortcutsPanel(); return; } const ov=_scLoad(); ov[id]={key:(ev.key||'').toLowerCase(), ctrl:!!(ev.ctrlKey||ev.metaKey), shift:!!ev.shiftKey}; _scSave(ov); window.__renderShortcutsPanel(); if(typeof flash==='function') flash('Shortcut updated'); };
+      window.addEventListener('keydown', onKey, true);
+    });
+  });
+};
+(function(){
+  const btn=document.getElementById('shortcutsBtn'); const panel=document.getElementById('shortcutsPanel');
+  const close=document.getElementById('shortcutsClose'); const reset=document.getElementById('shortcutsReset');
+  if(btn&&panel){ btn.addEventListener('click',()=>{ panel.style.display=(panel.style.display==='none'||!panel.style.display)?'block':'none'; if(panel.style.display==='block') window.__renderShortcutsPanel(); }); }
+  if(close&&panel){ close.addEventListener('click',()=>{ panel.style.display='none'; }); }
+  if(reset){ reset.addEventListener('click',()=>{ _scSave({}); window.__renderShortcutsPanel(); if(typeof flash==='function') flash('Shortcuts reset to defaults'); }); }
+})();
+
 addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const k=e.key.toLowerCase();
-if((e.ctrlKey||e.metaKey)&&k=='z'){e.preventDefault();e.shiftKey?redoF():undo();return}
-if((e.ctrlKey||e.metaKey)&&k=='y'){e.preventDefault();redoF();return}
-if((e.ctrlKey||e.metaKey)&&k=='c'){$('fc').click();return}if((e.ctrlKey||e.metaKey)&&k=='v'){$('fp').click();return}
+if(_scMatch('undo',e)){e.preventDefault();undo();return}
+if(_scMatch('redoAlt',e)||_scMatch('redo',e)){e.preventDefault();redoF();return}
+if(_scMatch('copy',e)){$('fc').click();return}if(_scMatch('paste',e)){$('fp').click();return}
 const t=TOOLS.find(t=>t[2].toLowerCase()==k);if(t&&!e.ctrlKey&&!e.metaKey){setTool(t[0]);return}
-if(k==='delete'){e.preventDefault();if(tool==='text' && window.__selTextId && frames[cur.f] && Array.isArray(frames[cur.f].txt)){const i=frames[cur.f].txt.findIndex(x=>x&&x.id===window.__selTextId); if(i>=0){ frames[cur.f].txt.splice(i,1); window.__selTextId=null; render(); thumb(cur.f); save(); if(typeof flash==='function') flash('Text object deleted'); return; }} $('ld').click();return}
-if(k==' '){e.preventDefault();$('pl').click()}else if((k=='arrowleft'||k=='arrowright'||k=='arrowup'||k=='arrowdown') && tool==='text' && window.__selTextId && frames[cur.f] && Array.isArray(frames[cur.f].txt)){
+if(_scMatch('delete',e)){e.preventDefault();if(tool==='text' && window.__selTextId && frames[cur.f] && Array.isArray(frames[cur.f].txt)){const i=frames[cur.f].txt.findIndex(x=>x&&x.id===window.__selTextId); if(i>=0){ frames[cur.f].txt.splice(i,1); window.__selTextId=null; render(); thumb(cur.f); save(); } return}return}
+if(_scMatch('playPause',e)){e.preventDefault();$('pl').click()}else if((k=='arrowleft'||k=='arrowright'||k=='arrowup'||k=='arrowdown') && tool==='text' && window.__selTextId && frames[cur.f] && Array.isArray(frames[cur.f].txt)){
   const t=frames[cur.f].txt.find(x=>x&&x.id===window.__selTextId);
   if(t){ e.preventDefault(); const step=e.shiftKey?10:1; if(k=='arrowleft') t.x=(+t.x||0)-step; if(k=='arrowright') t.x=(+t.x||0)+step; if(k=='arrowup') t.y=(+t.y||0)-step; if(k=='arrowdown') t.y=(+t.y||0)+step; render(); thumb(cur.f); save(); return; }
 }
-else if(k=='arrowleft')go(cur.f-1);else if(k=='arrowright')go(cur.f+1);else if(k=='n')$('fa').click();else if(k=='d'&&!e.ctrlKey&&!e.metaKey){$('fd').click()}else if(k=='i'&&!e.ctrlKey&&!e.metaKey){const ot=$('onT'); if(ot){ ot.checked=!ot.checked; ot.dispatchEvent(new Event('change')); }}else if(k=='home'){e.preventDefault();go(0)}else if(k=='end'){e.preventDefault();go(frames.length-1)}else if(k=='0')$('fit').click();else if(k=='['){size=Math.max(1,size-2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}else if(k==']'){size=Math.min(200,size+2); const z=$('sz'),zv=$('szv'); if(z)z.value=size; if(zv)zv.textContent=size;}});
+else if(_scMatch('prevFrame',e))go(cur.f-1);else if(_scMatch('nextFrame',e))go(cur.f+1);else if(_scMatch('newFrame',e))$('fa').click();else if(_scMatch('dupFrame',e)&&!e.ctrlKey&&!e.metaKey){$('fd').click()}else if(_scMatch('onionToggle',e)&&!e.ctrlKey&&!e.metaKey){const ot=$('onT'); if(ot){ ot.checked=!ot.checked; ot.dispatchEvent(new Event('change',{bubbles:true})); }}});
 window.addEventListener('paste',async e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const items=[...(e.clipboardData&&e.clipboardData.items||[])]; const imgs=items.filter(it=>it.kind==='file'&&/^image\//.test(it.type)).map(it=>it.getAsFile()).filter(Boolean); if(!imgs.length) return; e.preventDefault(); if(typeof _importPropFiles==='function'){ const n=await _importPropFiles(imgs); if(n) $('info').textContent='Pasted image imported as prop/stamp'; }});
 
 function fitWrap(){const st=$('stage'),cs=getComputedStyle(st),aw=Math.max(50,st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)),ah=Math.max(50,st.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom));let w=aw,h=aw*H/W;if(h>ah){h=ah;w=ah*W/H}const wr=$('wrap');wr.style.aspectRatio=W+'/'+H;wr.style.width=Math.max(50,Math.floor(w))+'px';wr.style.height=Math.max(50,Math.floor(h))+'px'}
