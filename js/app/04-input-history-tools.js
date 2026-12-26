@@ -356,6 +356,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
   }
   if((tool=='move'||tool=='rot'||tool=='scl')&&!LM[cur.l].s){
     const q=frames[cur.f].c[cur.l];
+    if(tool!='move'){const _lm=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; const px=_lm&&_lm.px!=null?+_lm.px:0.5; const py=_lm&&_lm.py!=null?+_lm.py:0.5; pivot={x:px*W,y:py*H};}
     const autoKey=!!(!isRig(cur.l)&&typeof window.__currentLayerMatrix==='function'&&((window.__autoKeyOn&&window.__autoKeyOn())||(window.__layerHasTimeline&&window.__layerHasTimeline(cur.l))));
     if(autoKey){
       const M0=window.__currentLayerMatrix(cur.l,cur.f);
@@ -408,7 +409,7 @@ if(tool=='ink'){
   }
   pushH();const x=lc();
   if(tool=='stamp'){if(PSEL<0||!PROPS[PSEL]){hist.pop();flash('Import a picture and pick it first');return}drw={stamp:1,snap:snapCtx(x)};stampAt(x,p);sync1();return}
-  if(tool=='move'||tool=='rot'||tool=='scl'){const cp=mk();cp.getContext('2d').drawImage(lay(),0,0);drw={mv:1,k:tool,s:p,cp};return}
+  if(tool=='move'||tool=='rot'||tool=='scl'){if(tool!='move'){const _lm=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; const px=_lm&&_lm.px!=null?+_lm.px:0.5; const py=_lm&&_lm.py!=null?+_lm.py:0.5; pivot={x:px*W,y:py*H};} const cp=mk();cp.getContext('2d').drawImage(lay(),0,0);drw={mv:1,k:tool,s:p,cp};return}
   drw={s:p,l:p,m:p,snap:['line','rect','ell'].includes(tool)?snapCtx(x):null,sp:p,dist:0};
   if(tool=='brush'||tool=='eraser'){
     if(tool==='eraser' && eraseMode==='fills'){

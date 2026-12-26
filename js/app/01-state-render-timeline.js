@@ -949,6 +949,8 @@ window.__drawCamBoxOverlay=drawCamBoxOverlay;
 function render(noOnion){window._renderFrame=cur.f; cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.restore();
 cx.fillStyle=bg;cx.fillRect(0,0,W,H);
 if(REF&&!playing&&!busy&&!noOnion){cx.globalAlpha=$('rop').value/100;cx.drawImage(REF,0,0);cx.globalAlpha=1}
+  // queue 39 pass 1: pivot indicator for transform tools
+  try{ if((tool==='rot'||tool==='scl'||tool==='move') && !busy && !playing){ const _lm=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(_lm && !_lm.s && !(_lm.type==='camera')){ const px=(_lm.px==null?0.5:+_lm.px)*W, py=(_lm.py==null?0.5:+_lm.py)*H; cx.save(); cx.strokeStyle='#ffd166'; cx.lineWidth=1; cx.beginPath(); cx.moveTo(px-8,py); cx.lineTo(px+8,py); cx.moveTo(px,py-8); cx.lineTo(px,py+8); cx.stroke(); cx.beginPath(); cx.arc(px,py,5,0,Math.PI*2); cx.strokeStyle='#16202b'; cx.lineWidth=2; cx.stroke(); cx.strokeStyle='#ffd166'; cx.lineWidth=1; cx.stroke(); cx.restore(); } } }catch(_){ }
 const nPrev=+$('on').value;
 const _onNextRaw=(document.getElementById('onNext')&&document.getElementById('onNext').value)||'same';
 const nNext=_onNextRaw==='same'?nPrev:+_onNextRaw;
@@ -1468,6 +1470,8 @@ function sync(opts={}){
   if(fc && document.activeElement!==fc) fc.value = (_fr&&_fr.comment)||'';
   if(flc && document.activeElement!==flc) flc.value = (_fr&&_fr.labelColor)||flc.value||'#ffd166';
   const layOp=$('layOp'), layOpV=$('layOpV'), layBlur=$('layBlur'), layBlurV=$('layBlurV'), layChroma=$('layChroma'), layChromaV=$('layChromaV'); const _lm=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(layOp && document.activeElement!==layOp){ const ov=Math.round(((_lm&&_lm.o==null?1:_lm?_lm.o:1))*100); layOp.value=String(Math.max(0,Math.min(100,ov))); if(layOpV) layOpV.textContent=layOp.value+'%'; } if(layBlur && document.activeElement!==layBlur){ const bv=Math.max(0,Math.min(20,Math.round(+((_lm&&_lm.blur)||0)))); layBlur.value=String(bv); if(layBlurV) layBlurV.textContent=String(bv); } if(layChroma && document.activeElement!==layChroma){ const cv=Math.max(0,Math.min(20,Math.round(+((_lm&&_lm.chroma)||0)))); layChroma.value=String(cv); if(layChromaV) layChromaV.textContent=String(cv); }
+  const apx=$('apx'), apy=$('apy'); const _lm2=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null;
+  if(_lm2){ if(apx && document.activeElement!==apx) apx.value=String((_lm2.px==null?0.5:+_lm2.px)); if(apy && document.activeElement!==apy) apy.value=String((_lm2.py==null?0.5:+_lm2.py)); }
   mouthUI();fxUI();if(window.__upgradeSync)window.__upgradeSync();save();scheduleWave()
 }
 let Z=1,PX=0,PY=0,pan=null,clip=null,ACX,ASRC,G1,G2,G3;const aud=new Audio(),aud2=new Audio(),aud3=new Audio();

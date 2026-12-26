@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.148';
+const USER_MANUAL_VERSION='2026-12-26.149';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -321,7 +321,7 @@ const USER_MANUAL_SECTIONS=[
   {t:'Right panel: rigging, poses, and VFX',items:[
     ['Stickman Rig note','Rig tools work on a Rig layer. Select rig layer first. Drag joints directly on canvas. Hand/foot drags use IK. Double-click a joint to pin pivot.'],
     ['Rig Stroke / Width / Head / Scale','Controls rig appearance (line color/thickness, head style, body scale).'],
-    ['Pivot X / Y','Pivot point for rotate/scale transforms (also useful for non-rig transforms).'],
+    ['Pivot X / Y','Pivot point for rotate/scale transforms (also useful for non-rig transforms). Pivot is saved per layer (project JSON), used by Rotate/Scale tool actions, and shown as a crosshair when Move/Rotate/Scale tool is active. Limits: pivot is set via inputs (not a draggable on-canvas handle yet).'],
     ['Keyframe pose','Saves current rig pose as an explicit key at current frame.'],
     ['Clear pose key','Removes the explicit pose key at the current frame so the rig falls back to the previous keyed pose or the layer default pose.'],
     ['Reset pose','Resets the rig to a default pose and stores it as the current pose/default for the layer.'],
@@ -1031,6 +1031,7 @@ function setupFrameMeta(){
   }
   function setupGrid(){
     ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); try{ if(['onMode','on','onNext','onAlpha','onTint','onKeys'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.onion')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.onion', JSON.stringify(p)); } if(['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.view')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.view', JSON.stringify(p)); } }catch(_){} }); });
+    ;['apx','apy'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.boundPivot) return; el.dataset.boundPivot='1'; const fn=()=>{ const L=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!L) return; L.px=Math.max(0,Math.min(1,+(document.getElementById('apx')?.value ?? 0.5))); L.py=Math.max(0,Math.min(1,+(document.getElementById('apy')?.value ?? 0.5))); if(window.render) window.render(); if(typeof save==='function') save(); }; el.addEventListener('input',fn); el.addEventListener('change',fn); });
     try{ const p=JSON.parse(localStorage.getItem('fb.onion')||'null'); if(p&&typeof p==='object'){ ['onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); } }catch(_){}
     try{ const p=JSON.parse(localStorage.getItem('fb.view')||'null'); if(p&&typeof p==='object'){ ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); } }catch(_){}
     window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked);

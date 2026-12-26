@@ -1159,6 +1159,10 @@ How to place text:
 - **Named palettes:** save/load/delete named color palettes; stored in project JSON (`colorPalettes`) and applied to swatches.
 - **Limits:** no style presets beyond palettes, no per-tool brush-style presets, no cross-project palette import/export file.
 
+### 17.9 Transform/onion ergonomics (queue 39 pass 1)
+- **Pivot X/Y:** per-layer pivot (`px/py`) saved in project JSON, used by Rotate/Scale tool actions, shown as crosshair for Move/Rotate/Scale.
+- **Limits:** no draggable on-canvas pivot/transform handle, no general layer align/distribute buttons, no full selection transform box; onion controls already present.
+
 ### 17.8 Palette/swatches + saved styles (queue 38 pass 1)
 - **Recent colors:** color picker updates a Recent swatch row (localStorage).
 - **Named palettes:** save/load/delete named color palettes; stored in project JSON (`colorPalettes`) and applied to swatches.
