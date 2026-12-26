@@ -41,14 +41,30 @@ const _it=document.getElementById('interpToggle'); if(_it) _it.onclick=()=>{ if(
 const _scb=document.getElementById('showCamBox'); if(_scb) _scb.onchange=()=>{ try{render();}catch(_){} };
 syncInterpUI();
 const defRig=(sc=1)=>{const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18*sc;return{stroke:'#16202b',width:6,head:'solid',scale:sc,pole:{lEl:1,rEl:1,lKn:1,rKn:1},j:{head:{x:cx,y:cy-s*1.55},neck:{x:cx,y:cy-s*1.05},spineCtrl:{x:cx,y:cy-s*0.55},hip:{x:cx,y:cy-s*0.1},lSh:{x:cx-s*0.35,y:cy-s*0.95},rSh:{x:cx+s*0.35,y:cy-s*0.95},lEl:{x:cx-s*0.75,y:cy-s*0.45},rEl:{x:cx+s*0.75,y:cy-s*0.45},lHa:{x:cx-s*0.95,y:cy+s*0.05},rHa:{x:cx+s*0.95,y:cy+s*0.05},lKn:{x:cx-s*0.25,y:cy+s*0.65},rKn:{x:cx+s*0.25,y:cy+s*0.65},lFo:{x:cx-s*0.35,y:cy+s*1.35},rFo:{x:cx+s*0.35,y:cy+s*1.35}},prop:null}};
+const defQuadruped=(sc=1)=>{const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18*sc;const pose=defRig(sc);pose.template='quadruped';pose.pole={};
+  const j={head:{x:cx+s*1.15,y:cy-s*0.5},neck:{x:cx+s*0.82,y:cy-s*0.42},spineCtrl:{x:cx+s*0.15,y:cy-s*0.28},hip:{x:cx-s*0.55,y:cy-s*0.2},
+    flSh:{x:cx+s*0.55,y:cy-s*0.02},flEl:{x:cx+s*0.58,y:cy+s*0.4},flHo:{x:cx+s*0.58,y:cy+s*0.82},
+    frSh:{x:cx+s*0.7,y:cy-s*0.02},frEl:{x:cx+s*0.73,y:cy+s*0.4},frHo:{x:cx+s*0.73,y:cy+s*0.82},
+    blSh:{x:cx-s*0.45,y:cy+s*0.02},blEl:{x:cx-s*0.52,y:cy+s*0.42},blHo:{x:cx-s*0.52,y:cy+s*0.82},
+    brSh:{x:cx-s*0.32,y:cy+s*0.02},brEl:{x:cx-s*0.39,y:cy+s*0.42},brHo:{x:cx-s*0.39,y:cy+s*0.82},
+    tail1:{x:cx-s*0.82,y:cy-s*0.36},tail2:{x:cx-s*1.08,y:cy-s*0.64}};
+  const bones={
+    flSh:{parent:'spineCtrl',minRot:-70,maxRot:70,radius:55},flEl:{parent:'flSh',minRot:-20,maxRot:110,radius:45},flHo:{parent:'flEl',minRot:-45,maxRot:45,radius:35},
+    frSh:{parent:'spineCtrl',minRot:-70,maxRot:70,radius:55},frEl:{parent:'frSh',minRot:-20,maxRot:110,radius:45},frHo:{parent:'frEl',minRot:-45,maxRot:45,radius:35},
+    blSh:{parent:'hip',minRot:-70,maxRot:70,radius:55},blEl:{parent:'blSh',minRot:-110,maxRot:25,radius:45},blHo:{parent:'blEl',minRot:-45,maxRot:45,radius:35},
+    brSh:{parent:'hip',minRot:-70,maxRot:70,radius:55},brEl:{parent:'brSh',minRot:-110,maxRot:25,radius:45},brHo:{parent:'brEl',minRot:-45,maxRot:45,radius:35},
+    tail1:{parent:'hip',minRot:-80,maxRot:80,radius:35},tail2:{parent:'tail1',minRot:-80,maxRot:80,radius:30}
+  };
+  for(const k of Object.keys(bones)){const b=bones[k];const a=j[b.parent];if(a&&j[k])b.len=Math.hypot(a.x-j[k].x,a.y-j[k].y)||40;}
+  pose.j=j;pose.bones=bones;return pose;};
 const cpins=p=>p?Object.fromEntries(Object.entries(p).map(([k,v])=>[k,{x:v.x,y:v.y}])):null;
 const cpole=(p,j)=>{const d={lEl:1,rEl:1,lKn:1,rKn:1}; if(p&&typeof p==='object'){ for(const k of ['lEl','rEl','lKn','rKn']){ const v=p[k]; d[k]=(v===-1||v==='-1'||v===false)?-1:1; } return d; } if(j){ const map={lEl:['lSh','lEl','lHa'],rEl:['rSh','rEl','rHa'],lKn:['hip','lKn','lFo'],rKn:['hip','rKn','rFo']}; for(const k of ['lEl','rEl','lKn','rKn']){ const [A,B,C]=map[k], a=j[A], b=j[B], c=j[C]; if(!a||!b||!c) continue; const dx=c.x-a.x, dy=c.y-a.y; const cross=dx*(b.y-a.y)-dy*(b.x-a.x); if(Math.abs(cross)>0.001) d[k]=cross>0?1:-1; } } return d;};
-const rigCopy=r=>{const o={stroke:r.stroke,width:r.width,head:r.head,scale:r.scale||1,stretch:r.stretch??1,pins:cpins(r.pins),pole:cpole(r.pole,r.j),j:Object.fromEntries(Object.entries(r.j||{}).map(([k,v])=>[k,{x:v.x,y:v.y}])),prop:r.prop?{...r.prop}:null}; if(r.bones&&typeof r.bones==='object'){ o.bones=JSON.parse(JSON.stringify(r.bones)); } if(r.poleTargets&&typeof r.poleTargets==='object'){ o.poleTargets=JSON.parse(JSON.stringify(r.poleTargets)); } if(r.j&&r.j.spineCtrl&&!o.j.spineCtrl){o.j.spineCtrl={x:r.j.spineCtrl.x,y:r.j.spineCtrl.y}} return o};
+const rigCopy=r=>{const o={stroke:r.stroke,width:r.width,head:r.head,scale:r.scale||1,stretch:r.stretch??1,pins:cpins(r.pins),pole:cpole(r.pole,r.j),j:Object.fromEntries(Object.entries(r.j||{}).map(([k,v])=>[k,{x:v.x,y:v.y}])),prop:r.prop?{...r.prop}:null}; if(r.template)o.template=r.template; if(r.bones&&typeof r.bones==='object'){ o.bones=JSON.parse(JSON.stringify(r.bones)); } if(r.poleTargets&&typeof r.poleTargets==='object'){ o.poleTargets=JSON.parse(JSON.stringify(r.poleTargets)); } if(r.j&&r.j.spineCtrl&&!o.j.spineCtrl){o.j.spineCtrl={x:r.j.spineCtrl.x,y:r.j.spineCtrl.y}} return o};
 const rigLerp=(a,b,t)=>{const o=rigCopy(a);for(const k in o.j){const bj=(b.j&&b.j[k])||a.j[k];o.j[k].x=a.j[k].x+(bj.x-a.j[k].x)*t;o.j[k].y=a.j[k].y+(bj.y-a.j[k].y)*t} // lerp custom joints present only in b
 if(b&&b.j){ for(const k of Object.keys(b.j)){ if(!o.j[k]) o.j[k]={x:b.j[k].x,y:b.j[k].y}; } }
-o.stroke=b.stroke||a.stroke;o.width=b.width||a.width;o.head=b.head||a.head;o.scale=(a.scale||1)+((b.scale||1)-(a.scale||1))*t;o.stretch=(a.stretch??1)+((b.stretch??1)-(a.stretch??1))*t;o.pins=cpins(b.pins||a.pins);o.pole=cpole((t<0.5?a.pole:b.pole)||a.pole||b.pole); if(b.bones||a.bones) o.bones=JSON.parse(JSON.stringify(b.bones||a.bones)); return o};
+o.stroke=b.stroke||a.stroke;o.width=b.width||a.width;o.head=b.head||a.head;o.scale=(a.scale||1)+((b.scale||1)-(a.scale||1))*t;o.stretch=(a.stretch??1)+((b.stretch??1)-(a.stretch??1))*t;o.pins=cpins(b.pins||a.pins);o.pole=cpole((t<0.5?a.pole:b.pole)||a.pole||b.pole); if(b.bones||a.bones) o.bones=JSON.parse(JSON.stringify(b.bones||a.bones)); const _tpl=b.template||a.template; if(_tpl)o.template=_tpl; const _pt=b.poleTargets||a.poleTargets; if(_pt)o.poleTargets=JSON.parse(JSON.stringify(_pt)); return o};
 const isRig=i=>LM[i]&&(LM[i].type==='rig'||LM[i].type==='bone');
-function rigPoseFor(fi,li){const L=LM[li];if(!L||L.type!=='rig')return null;fi=Math.max(0,Math.floor(+fi||0));const f=frames[fi];if(f&&f.rig&&f.rig[li])return f.rig[li]; // find nearest previous key
+function rigPoseFor(fi,li){const L=LM[li];if(!L||(L.type!=='rig'&&L.type!=='bone'))return null;fi=Math.max(0,Math.floor(+fi||0));const f=frames[fi];if(f&&f.rig&&f.rig[li])return f.rig[li]; // find nearest previous key
 for(let i=fi-1;i>=0;i--){if(frames[i]&&frames[i].rig&&frames[i].rig[li])return frames[i].rig[li]}
 return L.rig}
 function setRigPose(fi,li,pose){if(!frames[fi].rig)frames[fi].rig={};frames[fi].rig[li]=rigCopy(pose)}
@@ -104,6 +120,7 @@ let stretchedJoints=pose=>{
 };
 function drawRig(c,pose,opts={}){
   const j=stretchedJoints(pose),sw=pose.width||6,sc=pose.scale||1;
+  const isQuad=pose.template==='quadruped';
   const bone=(a,b)=>{c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()};
   const limb=(a,b,d)=>{ // rounded limb: one quadratic that passes exactly through the elbow/knee joint b
     const qx=2*b.x-0.5*(a.x+d.x),qy=2*b.y-0.5*(a.y+d.y);
@@ -126,11 +143,11 @@ function drawRig(c,pose,opts={}){
   c.shadowBlur=0;c.fillStyle=opts.handle||pose.handle?'#ff6b6b':'rgba(255,107,107,0.8)';
   if((opts.handle||pose.handle)&&j.spineCtrl){c.beginPath();c.arc(j.spineCtrl.x,j.spineCtrl.y,Math.max(4,sw*0.65),0,Math.PI*2);c.fill();c.strokeStyle='#ff6b6b';c.stroke()}
   // arms (curved through elbow) — skip any arm missing shoulder/elbow/wrist
-  if(j.neck&&j.lSh&&j.lEl&&j.lHa){bone(j.neck,j.lSh);limb(j.lSh,j.lEl,j.lHa)}
-  if(j.neck&&j.rSh&&j.rEl&&j.rHa){bone(j.neck,j.rSh);limb(j.rSh,j.rEl,j.rHa)}
+  if(!isQuad && j.neck&&j.lSh&&j.lEl&&j.lHa){bone(j.neck,j.lSh);limb(j.lSh,j.lEl,j.lHa)}
+  if(!isQuad && j.neck&&j.rSh&&j.rEl&&j.rHa){bone(j.neck,j.rSh);limb(j.rSh,j.rEl,j.rHa)}
   // legs (curved through knee) — skip any leg missing knee/ankle
-  if(j.hip&&j.lKn&&j.lFo)limb(j.hip,j.lKn,j.lFo);
-  if(j.hip&&j.rKn&&j.rFo)limb(j.hip,j.rKn,j.rFo);
+  if(!isQuad && j.hip&&j.lKn&&j.lFo)limb(j.hip,j.lKn,j.lFo);
+  if(!isQuad && j.hip&&j.rKn&&j.rFo)limb(j.hip,j.rKn,j.rFo);
   // feet (rounded shoe shape pointing in the facing direction); skipped when no ankle joint exists
   const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head&&j.hip&&(j.head.x-j.hip.x)>2)?1:((j.head&&j.hip&&(j.hip.x-j.head.x)>2)?-1:1)));
   const drawFoot=(ankle)=>{
@@ -149,7 +166,7 @@ function drawRig(c,pose,opts={}){
     c.stroke();
     c.restore();
   };
-  drawFoot(j.lFo);drawFoot(j.rFo);
+  if(!isQuad){drawFoot(j.lFo);drawFoot(j.rFo);}
   // hands (palm + four fingers + thumb)
   const drawHand=(hand,elbow)=>{
     if(!hand||!elbow)return;
@@ -180,7 +197,7 @@ function drawRig(c,pose,opts={}){
     c.beginPath();c.moveTo(bx,by);c.quadraticCurveTo(tmx,tmy,ttx,tty);c.stroke();
     c.restore();
   };
-  drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);
+  if(!isQuad){drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);}
   // head
   if(j.head){
     const hr=12*sc;

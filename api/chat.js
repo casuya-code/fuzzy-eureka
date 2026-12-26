@@ -25,7 +25,7 @@ MAIN UI AREAS (where to click)
 - Top header: Undo, Redo, Export clip, Frame PNG, scene controls (+Scene/Copy scene/Scene prev/next/Delete), Preview film, Export film, Fit, Canvas size/New at size, Save project, Open project, New, Theme, Manual, AI.
 - Left toolbar: Brush (B), Eraser (E), Fill (G), Line (L), Box (R), Ellipse (O), Move (M), Rotate (T), Scale (S), Lasso (A), Stamp (P), Beam (Y). Also Colour/Size/Smoothing/Beam length.
 - Center: canvas stage.
-- Right sidebar: Layers, Light table (Onion frames), Paper color, Reference image, Captions, Camera (Centre X/Y, Zoom %, Angle °, Set key/Remove key/Clear, Easing), Layer Transform Keyframes, Sound delay, Stickman Rig controls, Pose Presets, VFX/Camera FX, Glow, Backdrop/UI Stamps, Prop/Stamp controls.
+- Right sidebar: Layers, Light table (Onion frames), Paper color, Reference image, Captions, Camera (Centre X/Y, Zoom %, Angle °, Set key/Remove key/Clear, Easing), Layer Transform Keyframes, Sound delay, Stickman Rig controls (including +Humanoid/+Quadruped rig templates), Pose Presets (save/delete/import/copy/paste/export pose library), VFX/Camera FX, Glow, Backdrop/UI Stamps, Prop/Stamp controls.
 - Bottom: timeline frames / scrub / playback. When a procedural scene-script scene is active, a Scene Script dock appears under the timeline with Act jump buttons, Restart, Speed buttons (0.5x/1x/2x/4x by default) and a PRINT SPEED thumbnail strip (one thumbnail per second with follower counts).
 
 AI CHAT AND DIRECTOR UI

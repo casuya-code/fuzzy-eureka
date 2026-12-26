@@ -276,6 +276,7 @@ function moveRigJoint(pose, name, to){
   else if(name==='rHa'){solveIK(pose,'rHa',to)}
   else if(name==='lFo'){solveIK(pose,'lFo',to)}
   else if(name==='rFo'){solveIK(pose,'rFo',to)}
+  else if(name && j[name]){ j[name].x=to.x; j[name].y=to.y; } // custom bone/template joints (queue 26)
   // keep head above neck roughly
   if(name==='neck'){ /* already moved */ }
 }
@@ -308,7 +309,7 @@ $('rgs').oninput=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__pro
 function getEditPose(){const m=LM[cur.l]; if(!isRig(cur.l))return null; let p=frames[cur.f].rig&&frames[cur.f].rig[cur.l]; if(!p){p=rigCopy(rigPoseFor(cur.f,cur.l)||m.rig); setRigPose(cur.f,cur.l,p)} return p}
 function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ if(window.dismissEmptyHint) window.dismissEmptyHint(); sync(); save()}
 $('rgk').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
-$('rgR').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
+$('rgR').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const _tpl=(LM[cur.l].rig&&LM[cur.l].rig.template)|| (frames[cur.f]&&frames[cur.f].rig&&frames[cur.f].rig[cur.l]&&frames[cur.f].rig[cur.l].template);const p=_tpl==='quadruped'?defQuadruped(1):defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
 $('rgDelKey').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const f=frames[cur.f]; if(!f.rig||!f.rig[cur.l]){flash('No pose key on frame '+(cur.f+1));return;} delete f.rig[cur.l]; syncRigUI(); render(); save(); flash('Cleared pose key on frame '+(cur.f+1)+' (using previous/default pose)');};
 $('rgi').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const L=cur.l;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[L]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[L]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const gap=endF-startF;const needed=n-1; // interior frames
   const before=window.__captureTimeline ? window.__captureTimeline() : null;
@@ -392,6 +393,104 @@ window.__setLastPoleJoint=(name)=>{ const pj=poleJointFor(name); if(pj) LAST_POL
 window.__limbEndForPole=limbEndForPole;
 const _rgPole=$('rgPole'); if(_rgPole) _rgPole.onclick=()=>flipRigBend();
 
+/* Rig presets/templates (queue 26) */
+const RIG_TEMPLATES={ humanoid:{label:'Humanoid',make:(sc)=>defRig(sc||1)}, quadruped:{label:'Quadruped',make:(sc)=>defQuadruped(sc||1)} };
+function addRigTemplate(kind){
+  if(window._sceneIsProcedural&&window._sceneIsProcedural()){ window.__procSceneWarn&&window.__procSceneWarn(); return null; }
+  if(window.__procBlock&&window.__procBlock()) return null;
+  const key=(kind && RIG_TEMPLATES[kind])?kind:'humanoid';
+  const nRig=LM.filter(m=>m&&(m.type==='rig'||m.type==='bone')).length;
+  const r=RIG_TEMPLATES[key].make(1);
+  const dx=nRig===0?0:(nRig%2===1?1:-1)*Math.ceil(nRig/2)*Math.min(W,H)*0.18;
+  for(const k in r.j) r.j[k].x+=dx;
+  const L={n:(key==='quadruped'?'Quadruped ':'Rig ')+(nRig+1),v:1,o:1,type:'rig',rig:rigCopy(r),glow:0,glowC:key==='quadruped'?'#46a758':'#7df9ff',rigTemplate:key};
+  if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);
+  if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);
+  LM.splice(cur.l+1,0,L);
+  frames.forEach(f=>{ f.c.splice(cur.l+1,0,mk()); if(!f.rig)f.rig={}; const nr={}; for(const k in f.rig){ const ki=+k; nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]; } f.rig=nr; f.rig[cur.l+1]=rigCopy(r); });
+  cur.l++; hist=[]; sync(); if(typeof setTool==='function')setTool('move'); if(window.dismissEmptyHint)window.dismissEmptyHint();
+  flash(RIG_TEMPLATES[key].label+' rig template added ('+(nRig+1)+' rig layer'+(nRig===0?'':'s')+')');
+  return L;
+}
+window.__addRigTemplate=addRigTemplate;
+const _rgHuman=document.getElementById('rgHuman'); if(_rgHuman) _rgHuman.onclick=()=>addRigTemplate('humanoid');
+const _rgQuad=document.getElementById('rgQuad'); if(_rgQuad) _rgQuad.onclick=()=>addRigTemplate('quadruped');
+
+/* Pose library copy/paste + export (queue 26) */
+const POSE_CLIP_KEY='flipbook.poseClip.v1';
+function copyRigPose(){
+  if(!isRig(cur.l)){ flash('Select a Rig layer first'); return false; }
+  if(window.__procBlock&&window.__procBlock()) return false;
+  const p=rigCopy(getEditPose());
+  window.__poseClipboard=p;
+  try{ localStorage.setItem(POSE_CLIP_KEY, JSON.stringify(p)); }catch(_){}
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(JSON.stringify({format:'flipbook-pose',version:1,pose:p})).catch(()=>{}); }catch(_){}
+  flash('Pose copied (paste on any rig layer)');
+  return true;
+}
+function pasteRigPose(){
+  if(!isRig(cur.l)){ flash('Select a Rig layer first'); return false; }
+  if(window.__procBlock&&window.__procBlock()) return false;
+  let src=window.__poseClipboard;
+  if(!src||!src.j){ try{ const t=localStorage.getItem(POSE_CLIP_KEY); const o=t?JSON.parse(t):null; if(o&&o.j)src=o; }catch(_){} }
+  if(!src||!src.j){ flash('No copied pose yet - use Copy pose first'); return false; }
+  const pose=rigCopy(src);
+  const curp=getEditPose();
+  normalizePoseToRigScale(pose, curp);
+  pose.stroke=curp.stroke; pose.width=curp.width; pose.head=curp.head;
+  const dx=curp.j.hip.x-pose.j.hip.x, dy=curp.j.hip.y-pose.j.hip.y;
+  for(const k in pose.j){ pose.j[k].x+=dx; pose.j[k].y+=dy; }
+  commitRigPose(pose);
+  flash('Pose pasted from clipboard');
+  return true;
+}
+window.__copyRigPose=copyRigPose;
+window.__pasteRigPose=pasteRigPose;
+const _pcp=document.getElementById('pcyPose'); if(_pcp) _pcp.onclick=()=>copyRigPose();
+const _pps=document.getElementById('ppsPose'); if(_pps) _pps.onclick=()=>pasteRigPose();
+function applyRigPoseData(src){
+  if(!isRig(cur.l)){ flash('Select a Rig layer first'); return false; }
+  if(window.__procBlock&&window.__procBlock()) return false;
+  let pose=null;
+  if(src&&src.d&&src.d.j) pose=src.d.template||src.d.bones||src.d.poleTargets?rigCopy(src.d):rigCopy(src.d);
+  else if(src&&src.d===null&&src.n && typeof makeNamedPose==='function'){ const np=makeNamedPose(src.n); if(np&&np.d&&np.d.j) pose=rigCopy(np.d); }
+  else if(src&&src.j) pose=rigCopy(src);
+  else if(typeof src==='string' && typeof makeNamedPose==='function'){ const np=makeNamedPose(src); if(np&&np.d&&np.d.j) pose=rigCopy(np.d); }
+  if(!pose||!pose.j){ flash('Pose data unavailable'); return false; }
+  const curp=getEditPose();
+  normalizePoseToRigScale(pose,curp);
+  pose.stroke=curp.stroke; pose.width=curp.width; pose.head=curp.head;
+  const dx=curp.j.hip.x-pose.j.hip.x, dy=curp.j.hip.y-pose.j.hip.y;
+  for(const k in pose.j){ pose.j[k].x+=dx; pose.j[k].y+=dy; }
+  commitRigPose(pose); return true;
+}
+window.applyPose=applyRigPoseData;
+
+function poseLibraryExportObject(){
+  const presets={};
+  for(const p of (Array.isArray(POSES)?POSES:[])){
+    const n=p&&p.n; if(!n) continue;
+    let d=p.d?rigCopy(p.d):null;
+    if(!d){ try{ d=p.d?rigCopy(p.d):rigCopy(makePose(n)); }catch(_){ d=defRig(1); } }
+    presets[n]=d;
+  }
+  const templateRefs={};
+  for(const n of Object.keys(presets)){ const d=presets[n]; if(d&&d.template) templateRefs[n]=d.template; if(d&&d.bones&&Object.keys(d.bones).length) templateRefs[n]=(templateRefs[n]||'custom')+':'+Object.keys(d.bones).length+'bones'; }
+  return {format:'flipbook-pose-library',version:1,poseLibrary:{presets,meta:{app:'Flipbook Studio',standingHeight:Math.min(W,H)*0.18*3.1,templateRefs}}};
+}
+function exportPoseLibrary(){
+  try{
+    const obj=poseLibraryExportObject();
+    const blob=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='pose-library.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    flash('Pose library exported ('+Object.keys(obj.poseLibrary.presets).length+' poses)');
+    return obj;
+  }catch(e){ console.error(e); flash('Pose library export failed'); return null; }
+}
+window.__poseLibraryExportObject=poseLibraryExportObject;
+window.__exportPoseLibrary=exportPoseLibrary;
+const _pexp=document.getElementById('pexpPose'); if(_pexp) _pexp.onclick=()=>exportPoseLibrary();
+
 /* Pose presets */
 let POSES=[
   {n:'Idle',d:null},{n:'Run',d:null},{n:'Run Pass',d:null},{n:'Guard',d:null},{n:'Crouch',d:null},{n:'Wind-Up',d:null},{n:'Punch',d:null},{n:'Uppercut',d:null},{n:'Flying Kick',d:null},{n:'Knockback',d:null},
@@ -447,6 +546,13 @@ function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=
 $('psvPose').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; POSES.push({n:n.slice(0,24),d:rigCopy(getEditPose())});renderPoseList();save();};
 $('pdlPose').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(!POSES.length)return;const n=prompt('Delete pose name (exact):'); const i=POSES.findIndex(p=>p.n===n); if(i<0)return flash('Pose not found'); POSES.splice(i,1);renderPoseList();save();};
 function mapImportedPosePreset(name, src, meta={}){
+  // Full exported pose object (rigCopy format, including template/bones/poleTargets) - preserve rig assets (queue 26)
+  if(src && src.j && typeof src.j==='object' && src.j.hip){
+    const full=rigCopy(src);
+    if(!full.j.spineCtrl && full.j.neck && full.j.hip){ full.j.spineCtrl={x:(full.j.neck.x+full.j.hip.x)/2,y:(full.j.neck.y+full.j.hip.y)/2}; }
+    normalizePoseToRigScale(full, defRig(1));
+    return {n:String(name||'Imported Pose').slice(0,40), d:full};
+  }
   const base=isRig(cur.l)?rigCopy(getEditPose()):defRig(1);
   const hip0 = (src && src.hip) ? src.hip : {x:0,y:0};
   const origin = (base && base.j && base.j.hip) ? {x:base.j.hip.x, y:base.j.hip.y} : {x:W/2,y:H/2+20};

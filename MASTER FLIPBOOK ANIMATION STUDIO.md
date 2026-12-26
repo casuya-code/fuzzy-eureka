@@ -959,8 +959,9 @@ The rig is a stickman layer you can pose. Use it for character action without re
 Rig tools work on a Rig layer. Select rig layer first.
 
 ### 14.2 How to add a rig
-1. Click **+ Rig** in Layers section.
+1. Click **+ Rig** in Layers section (or **+ Humanoid** / **+ Quadruped** to add a rig template).
 2. A rig layer is added above current layer and tool switches to Move for posing.
+3. **+ Humanoid** uses the standard stickman template. **+ Quadruped** creates a side-view four-legged rig with a custom bone chain (four legs and tail) that can be posed/IK-ed and keyframed like any rig; Reset pose keeps the template.
 
 ### 14.3 Posing on canvas
 - Drag joints directly on canvas.
@@ -1025,12 +1026,18 @@ Rig tools work on a Rig layer. Select rig layer first.
 - Deletes selected/custom pose preset.
 
 ### 15.4 Import poses
-- Loads a pose-library JSON (like Gemini pose presets).
-- Maps it to this app's rig joints.
+- Loads a pose-library JSON (like Gemini pose presets or a library exported here).
+- Maps flat source presets to this app's rig joints; full exported poses keep their template, custom bones, and pole targets.
 - Adds buttons you can apply to a selected Rig layer.
 - Auto-adds any pose names referenced by beats/keyframes that are missing from the library so referenced poses are not lost.
 - Imported poses are scaled to match the app rig size.
 - Older imported poses auto-rescale when you click them (or re-import).
+
+### 15.4a Copy / Paste / Export poses (queue 26)
+- **Copy pose:** copies the current rig pose (including rig template and custom bones) to the session/local clipboard.
+- **Paste pose:** applies the copied pose to the currently selected rig layer, keeping current style and hip position.
+- **Export poses:** downloads `pose-library.json` containing all presets with full pose data (`poseLibrary.presets` + `meta.templateRefs`) for sharing/importing on another project.
+- Limits: export/import is file-based (no live cloud link); fixed built-in rig templates only (no template editor).
 
 ### 15.5 How to use imported poses
 1. Select a Rig layer.

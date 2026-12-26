@@ -508,7 +508,7 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
       const opts=selEl?[...selEl.options]:[];
       return opts.map((o,i)=>({i,name:o.textContent||o.value, meta:o.value, active:selEl?selEl.selectedIndex===i:false}));
     }
-    if(tab==='poses') return (typeof POSES!=='undefined'&&Array.isArray(POSES)?POSES:[]).map((p,i)=>({i,name:p.n||('Pose '+(i+1)), meta:'pose preset', active:sel.poses===i}));
+    if(tab==='poses') return (typeof POSES!=='undefined'&&Array.isArray(POSES)?POSES:[]).map((p,i)=>({i,name:p.n||('Pose '+(i+1)), meta:'pose preset'+((p.d&&p.d.template)?(' · '+p.d.template):'')+((p.d&&p.d.bones&&Object.keys(p.d.bones).length)?(' · '+Object.keys(p.d.bones).length+' bones'):''), active:sel.poses===i}));
     return [];
   }
   function render(){
