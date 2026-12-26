@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.158';
+const USER_MANUAL_VERSION='2026-12-26.159';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -447,6 +447,13 @@ const USER_MANUAL_SECTIONS=[
     ['0','Fit canvas to view.'],
     ['Mouse wheel over stage','Zoom in/out.'],
     ['Practical tip','For smooth action: use Duplicate frame, Onion skin, small pose changes, camera easing, and Action Polish (smear/trail/hit-freeze).']
+  ]},
+  {t:'Advanced Animation Suite (Pro Upgrades)',items:[
+    ['FABRIK & Spring-Bone Physics','Advanced multi-joint FABRIK inverse kinematics solver and spring-bone dynamic physics for hair, tail, and cape simulation.'],
+    ['Art Brushes & Macro Suite','Procedural art-brush presets (calligraphy, chisel, ink splash, neon) and full macro recording/playback/export suite.'],
+    ['Action FX & Vector Pathfinder','AvA-style speed lines, impact shockwaves, slashes, and advanced vector knife-tool slicing & pathfinder operations.'],
+    ['Audio Hit Markers & Character Manager','Frame-accurate audio transient hit markers and multi-character depth grouping & sorting manager.'],
+    ['Persistent Pro UI Theme','Seamless dark/light mode workspace with local storage persistence and zero-flash initialization.']
   ]},
   {t:'Troubleshooting and known limits',items:[
     ['AI says local file / CORS / 404','Open via deployed URL or run locally with `vercel dev` so `/api/chat` exists.'],
