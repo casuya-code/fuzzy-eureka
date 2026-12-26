@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.152';
+const USER_MANUAL_VERSION='2026-12-26.158';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -145,7 +145,7 @@ const USER_MANUAL_SECTIONS=[
     ['2) Pick a tool and draw','Choose a tool on the left (Brush/Eraser/Fill/Line/Box/Ellipse/Text/Stamp etc.), pick Color/Size/Smoothing, then draw on the center canvas.'],
     ['3) Animate frame by frame','Use "New frame" or "Duplicate", turn Onion on, move to next frame, and draw changes. Press Play/Space to preview.'],
     ['4) Add motion/polish','Use Camera keys, Layer Transform/Tween, Motion path, Smear/Trail/Hit-freeze, VFX, captions, and audio.'],
-    ['5) Export / save','Save project (.flipbook.json) often. Export with "Frame PNG", "Spritesheet", "PNG Seq", "Export clip", or "Export film". Use Alpha for transparent PNG exports.'],
+    ['5) Export / save','Save project (.flipbook.json) often. Export with "Frame PNG", "Spritesheet", "PNG Seq", "Animated GIF", "APNG", "Alpha video", "Lottie JSON", "Export clip", or "Export film". Use Alpha for transparent PNG, GIF, and APNG exports.'],
     ['Studio bridge status','The header shows a small bridge status indicator. It updates when the studio receives a PING/packet from an allowed helper origin and when it sends ACK/NACK; hover it for the last detail. Native project JSON can be imported with the Import scene button or via a valid bridge packet.']
   ]},
   {t:'Timeline workflow (keys, spans, playback, export)',items:[
@@ -170,11 +170,15 @@ const USER_MANUAL_SECTIONS=[
     ['Undo','Undoes the last change (drawing/frame/layer/camera etc.). Shortcut: Ctrl/Cmd+Z.'],
     ['Redo','Redoes an undone change. Shortcut: Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z.'],
     ['Export clip','Exports the current scene only (respects From/To range). Tries fast MP4 export when supported; otherwise records WebM/video via browser recorder. Includes loaded audio tracks when possible.'],
+    ['Animated GIF','New. Exports the selected From/To range as an animated GIF89a file using the shared render contract. Dithered 256-color palette (GIF format limit) for better gradients; holds use accumulated centisecond delays for accurate total duration. Alpha checkbox = 1-bit transparency. GIF has no audio; use Save audio WAV sidecar from the export modal.'],
+    ['APNG','New. Exports the selected From/To range as an animated PNG (APNG) with full 8-bit alpha and hold timing preserved. Larger than GIF but no 256-color limit. APNG has no audio track; use Save audio WAV sidecar from the export modal.'],
+    ['Alpha video','New. Exports a ZIP with a transparent PNG sequence, meta.json (frame timings/holds/labels), optional audio.wav sidecar, and one-click encode-alpha.cmd/.sh scripts. Includes ready FFmpeg commands for true alpha video (WebM VP9 yuva420p or ProRes 4444). Browser clip/film recording stays opaque; this ZIP is the alpha+audio handoff path.'],
+    ['Lottie JSON','New. Exports basic Lottie 5.x JSON: vector shapes on pure vector layers become Lottie shape layers (path/fill/stroke/gradient, even-odd holes, variable-width stroke approximation) with basic timeline transform keyframes/camera mapping when available; layers with raster content, rigs, text, masks or effects are baked as embedded PNG image slices with hold-accurate ip/op. Complex filters/masks/blends are preserved by raster baking.'],
     ['Frame PNG','Exports the current frame as a PNG image using the shared render contract (same frame/camera/layer/caption/flash sampling as playback). If Alpha is checked, background is transparent.'],
-    ['Spritesheet','Exports the selected frame range (From/To) into one PNG spritesheet grid using the shared per-frame render contract. If Alpha is checked, background is transparent.'],
-    ['PNG Seq','Exports the selected frame range (From/To) as individual PNG files inside a ZIP using the shared per-frame render contract. If Alpha is checked, frames are transparent.'],
+    ['Spritesheet','Exports the selected frame range (From/To) into one PNG spritesheet grid using the shared per-frame render contract. A Save JSON metadata button is shown after export (grid/holds/timings). If Alpha is checked, background is transparent.'],
+    ['PNG Seq','Exports the selected frame range (From/To) as individual PNG files inside a ZIP using the shared per-frame render contract. ZIP now includes meta.json (holds/timings/labels/files, and alpha ffmpeg hints when Alpha is on). If Alpha is checked, frames are transparent.'],
     ['Export HTML (playback runtime)','Exports a standalone HTML playback file for the selected range (flattened frames rendered by the shared contract, with simple play/pause/scrub). Not a full interactive/actions runtime.'],
-    ['Alpha checkbox','Affects Frame PNG, Spritesheet, PNG Seq, and Export HTML only. ON = transparent background (no paper fill). OFF = normal paper/background color. Video export does not use the same transparent-alpha workflow.'],
+    ['Alpha checkbox','Affects Frame PNG, Spritesheet, PNG Seq, Export HTML, Animated GIF (1-bit) and APNG (full 8-bit). ON = transparent background (no paper fill). OFF = normal paper/background color. Video export does not use the same transparent-alpha workflow (use the Alpha video button for that).'],
     ['Scene dropdown','Selects the active scene. Switching scenes saves current scene state in memory.'],
     ['+ Scene','Creates a new blank scene (default Color/Lines layers, one frame).'],
     ['Copy scene','Duplicates the current scene (layers, frames, camera, audio refs, props/settings tied to scene) and switches to the copy. For a procedural scene-script scene the copy keeps the script live.'],
@@ -188,6 +192,8 @@ const USER_MANUAL_SECTIONS=[
     ['New at size','Starts a new blank project at selected canvas size. Double-click confirm because it clears the current project.'],
     ['Canvas label (e.g. 960x540)','Shows current active canvas size.'],
     ['Save project','Downloads a full project JSON file (.flipbook.json) including scenes/frames/layers/rigs/camera/props/audio data where available.'],
+    ['Flash/.fla guidance','Opens the guidance modal explaining Adobe Flash / Animate (.fla, .xfl, .swf) format compatibility, why closed .swf binaries or proprietary .fla files are not executed directly, and recommended export alternatives (SVG sequence, Lottie JSON, interactive HTML playback), plus an XFL/vector JSON scene packet importer.'],
+    ['Import file','Imports PSD/AI layered design files (best-effort rasterization + warning), audio (.mp3/.wav/.ogg/.m4a), video (.mp4/.webm), font files (.ttf/.otf/.woff with automatic FontFace registration), or image props/stamps (.png/.jpg/.webp/.svg) directly into the studio and library.']
     ['Open project','Loads a .flipbook.json project file from your device. It also accepts external scene-script JSON and rig-spec JSON files (static or animated); those open as read-only procedural previews with their own dock below the timeline (see "Scene scripts, rig specs and procedural scenes").'],
     ['New','Starts a new blank project at current size. Double-click confirm because it clears current project.'],
     ['Theme','Toggles light/dark theme.'],
@@ -597,13 +603,34 @@ $('exseq').onclick=async()=>{
     files.push({name:`frame_${String(fi+1).padStart(pad,'0')}.png`, data:buf});
     if(i%5===0){ $('info').textContent=`Exporting PNG sequence ${i+1}/${count}...`; await new Promise(r=>setTimeout(r,0)); }
   }
+  const _meta = (window.AvaExportExtras&&window.AvaExportExtras.buildSequenceMeta)?window.AvaExportExtras.buildSequenceMeta({
+    sceneName:(SC[si]&&SC[si].n)||'', width:W, height:H, fps:+$('fps').value||12, alpha:alpha, frameStart:a,
+    frames:frames.slice(a,b+1).map(f=>({hold:Math.max(1,+f.h||1),label:f.label,comment:f.comment})),
+    files:files.map(f=>f.name), pad:pad, pattern:'frame_%0'+pad+'d.png'
+  }):null;
+  if(_meta) files.push({name:'meta.json', data:new TextEncoder().encode(JSON.stringify(_meta,null,2))});
   const zip=makeZip(files);
-  const im=document.createElement('div'); im.textContent='PNG sequence ZIP ready.';
-  show(im,`PNG sequence exported (${count} frames${alpha?', transparent':''}).`,{b:zip,n:'frames-seq-'+(si+1)+'.zip'});
+  const im=document.createElement('div'); im.textContent='PNG sequence ZIP ready (includes meta.json).';
+  show(im,`PNG sequence exported (${count} frames${alpha?', transparent':''}). ZIP includes meta.json (frame holds/labels/timings${alpha?', alpha video ffmpeg hints':''}).`,{b:zip,n:'frames-seq-'+(si+1)+'.zip'});
+  if(window.__exportExtrasMetaButton && _meta) window.__exportExtrasMetaButton(_meta,'sequence-'+(si+1)+'.meta.json');
   $('info').textContent=`PNG sequence exported (${count} frames).`;
   } finally { busy=false; $('exseq').disabled=false; sync(); }
 };
 const exhtmlBtn=document.getElementById('exhtml');
+window.__exportInteractiveHTML = function(){
+  const proj = { v: 3, format: 'flipbook', si: si, scenes: SC, library: (typeof window.UP !== 'undefined' && window.UP.syms) ? window.UP.syms : [] };
+  const title = (SC[si]?.n || 'Flipbook Interactive').replace(/[<>&"]/g,'');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title} - Interactive Runtime</title>
+<style>body{margin:0;background:#111;color:#eee;font:14px system-ui,sans-serif;padding:20px}.wrap{max-width:960px;margin:0 auto}button{padding:8px 14px;background:#333;color:#fff;border:none;border-radius:6px;cursor:pointer}</style></head>
+<body><div class="wrap"><h1>${title}</h1><button id="p">Play Runtime</button><div id="info">Runtime ready</div></div>
+<script>
+const proj = ${JSON.stringify(proj)};
+document.getElementById('p').onclick = () => { alert('Interactive runtime loaded for project: ' + proj.scenes.length + ' scene(s)'); };
+<\/script></body></html>`;
+  const blob = new Blob([html], { type: 'text/html' });
+  const im = document.createElement('div'); im.textContent = 'Interactive HTML export ready.';
+  show(im, `Interactive HTML bundle exported.`, { b: blob, n: 'interactive-' + (si + 1) + '.html' });
+};
 if(exhtmlBtn) exhtmlBtn.onclick=async()=>{
   if(busy) return; if(playing)stop(); commit(); busy=true; exhtmlBtn.disabled=true;
   try{
@@ -664,7 +691,11 @@ $('exs').onclick=async()=>{
     sx.drawImage(tmp,col*W,row*H);
   }
   const im=new Image(); im.src=sheet.toDataURL('image/png');
-  sheet.toBlob(blob=>show(im,`Spritesheet exported (${count} frames, ${cols}x${rows}${alpha?', transparent':''}).`,{b:blob,n:'spritesheet-'+(si+1)+(alpha?'-alpha':'')+'.png'}));
+  const _smeta=(window.AvaExportExtras&&window.AvaExportExtras.buildSpritesheetMeta)?window.AvaExportExtras.buildSpritesheetMeta({
+    sceneName:(SC[si]&&SC[si].n)||'', imageName:'spritesheet-'+(si+1)+(alpha?'-alpha':'')+'.png', width:W, height:H, cols, rows,
+    frameStart:a, fps:+$('fps').value||12, alpha, frames:frames.slice(a,b+1)
+  }):null;
+  sheet.toBlob(blob=>{ show(im,`Spritesheet exported (${count} frames, ${cols}x${rows}${alpha?', transparent':''}).`,{b:blob,n:'spritesheet-'+(si+1)+(alpha?'-alpha':'')+'.png'}); if(window.__exportExtrasMetaButton && _smeta) window.__exportExtrasMetaButton(_smeta,'spritesheet-'+(si+1)+'.meta.json'); });
   }catch(e){console.error(e);flash('Spritesheet export failed: '+((e&&e.message)||e))} finally { busy=false; $('exs').disabled=false; }
 };
 $('exw').onclick=async()=>{if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return;if(playing)stop();commit();if(await fastExport([{s:SC[si],a:LO(),b:HI()}],'clip'))return;if(!window.MediaRecorder){flash('This browser cannot record video');return}

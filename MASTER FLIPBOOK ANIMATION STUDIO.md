@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-25.117` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-26.158` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -1663,6 +1663,17 @@ Director Coach helps plan a scene as a checklist/overlay.
 ### 25.9 Alpha exports
 - Use Alpha checkbox for transparent PNG/Spritesheet/PNG Seq/Export HTML.
 - Video export does not use the same transparent-alpha workflow.
+- **Queue 50 (new):** Animated GIF supports 1-bit transparency; APNG supports full 8-bit alpha; the **Alpha video** button exports the robust transparent-video path (see 25.9a).
+
+### 25.9a Animated GIF / APNG / Alpha video / Lottie (Queue 50 export extras)
+- **Animated GIF:** exports the From/To range as an animated GIF89a (per-frame local palettes via median-cut quantization, LZW compression, Netscape loop extension). Frame holds map to GIF delays (centisecond resolution, minimum 20 ms). With **Alpha** checked, frames get 1-bit transparency (pixels below ~50% alpha become the transparent index). Uses the shared render contract (camera/layer timeline/captions sampled per frame). Good for short loops and platform sharing; large canvases or long ranges produce big files (256 colors per frame max).
+- **APNG:** exports the From/To range as an animated PNG (`acTL` + per-frame `fcTL`/`fdAT`, dispose-op none, loop forever). Full 8-bit alpha per frame (no 256-color limit), hold timing preserved as delay fractions at scene FPS. Larger files than GIF; best for high-quality alpha loops. APNG has no audio track; export modal offers **Save audio WAV (range)** sidecar.
+- **Alpha video:** exports a ZIP containing transparent PNG frames, **meta.json** (`flipbook-media-meta/1`, frame files/holds/labels/timings), optional **audio.wav** sidecar (range mix), and **encode-alpha.cmd/.sh** helper scripts. FFmpeg commands included:
+  - `ffmpeg ... -c:v libvpx-vp9 -pix_fmt yuva420p` → transparent WebM (+ audio when present)
+  - `ffmpeg ... -c:v prores_ks -profile:v 4 -pix_fmt yuva444p10le` → ProRes 4444 MOV (+ audio when present)
+  - This is the one-command alpha+audio handoff path: browser clip/film recording stays opaque.
+- **Lottie JSON (basic):** exports a Lottie 5.x document. Pure vector layers (vector shapes with a blank raster canvas, no FX/blend/mask/3D) become real Lottie shape layers (bezier path, solid/gradient fill, stroke, opacity, even-odd holes, variable-width stroke approximation) with basic timeline transform keyframes/camera mapping where available. Layers with raster content, rigs, symbols, text, masks, filter stacks, or blend modes are baked per frame through the shared contract as embedded PNG image slices with hold-accurate `ip`/`op` ticks; identical adjacent slices are merged. Complex tween easing graphs/non-linear camera and editable effect stacks are not native Lottie mappings (baked into pixels when needed).
+- **Metadata for game engines (one-click):** PNG Seq ZIP now includes `meta.json` automatically; Spritesheet export shows a **Save JSON metadata** button; Alpha video ZIP includes `meta.json` + encode scripts. `AvaExportExtras.buildSpritesheetMeta` / `buildSequenceMeta` (window API) still produce `flipbook-media-meta/1` for tooling.
 
 ### 25.10 SVG frame / SVG seq (advanced)
 - **SVG frame:** exports current frame as SVG using the same tFloat/camera/layer timeline sample as canvas exports. Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text; raster/rig layers and caption/flash overlays are embedded as PNG images; camera transform and depth parallax are preserved.

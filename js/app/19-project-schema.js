@@ -46,6 +46,7 @@
     if (!['graphic', 'movieclip', 'button'].includes(String(out.type))) out.type = 'graphic';
     if (out.ver == null) out.ver = 1;
     if (!isArr(out.buttonStates)) out.buttonStates = ['up', 'over', 'down', 'hit'];
+    if (!isArr(out.actions)) out.actions = [];
     if (typeof out.folder !== 'string') out.folder = out.folder == null ? '' : String(out.folder);
     return out;
   }
@@ -118,6 +119,7 @@
       }
       if (!isObj(f.rig)) f.rig = isObj(f.rig) ? f.rig : {};
       if (!isObj(f.v)) f.v = isObj(f.v) ? f.v : {};
+      if (!isArr(f.actions)) f.actions = [];
     });
     if (!isArr(s.cam)) s.cam = [];
     if (!isArr(s.cameraTimeline)) s.cameraTimeline = s.cam.slice();

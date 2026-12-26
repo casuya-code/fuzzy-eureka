@@ -49,6 +49,104 @@ function rigLayerHitAt(pt){
   }
   return -1;
 }
+// Professional Advanced Multi-Joint FABRIK Solver (Beyond CCD IK)
+function solveFABRIK(pose, endName, target, opts){
+  opts = opts || {};
+  const j = pose && pose.j; const bones = pose && pose.bones || {};
+  if (!j || !j[endName]) return false;
+  const chain = [];
+  let cur = endName, guard = 0;
+  while (cur && j[cur] && guard++ < 50) {
+    chain.push(cur);
+    const b = bones[cur];
+    cur = b && b.parent ? b.parent : null;
+    if (chain.includes(cur)) break;
+  }
+  if (chain.length < 2) return false;
+  const n = chain.length;
+  const pts = chain.map(name => ({ name, x: j[name].x, y: j[name].y }));
+  const lengths = [];
+  for (let i = 0; i < n - 1; i++) {
+    lengths.push(Math.hypot(pts[i].x - pts[i+1].x, pts[i].y - pts[i+1].y));
+  }
+  const rootPos = { x: pts[n-1].x, y: pts[n-1].y };
+  const maxIter = opts.iterations || 15;
+  const tolerance = opts.tolerance || 0.5;
+
+  for (let iter = 0; iter < maxIter; iter++) {
+    const dist = Math.hypot(pts[0].x - target.x, pts[0].y - target.y);
+    if (dist < tolerance) break;
+    pts[0].x = target.x; pts[0].y = target.y;
+    for (let i = 0; i < n - 1; i++) {
+      const p1 = pts[i], p2 = pts[i+1];
+      const d = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 0.001;
+      const l = lengths[i];
+      p2.x = p1.x + (p2.x - p1.x) * (l / d);
+      p2.y = p1.y + (p2.y - p1.y) * (l / d);
+    }
+    pts[n-1].x = rootPos.x; pts[n-1].y = rootPos.y;
+    for (let i = n - 2; i >= 0; i--) {
+      const p1 = pts[i+1], p2 = pts[i];
+      const d = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 0.001;
+      const l = lengths[i];
+      p2.x = p1.x + (p2.x - p1.x) * (l / d);
+      p2.y = p1.y + (p2.y - p1.y) * (l / d);
+    }
+  }
+  pts.forEach(p => {
+    if (j[p.name]) {
+      j[p.name].x = p.x;
+      j[p.name].y = p.y;
+    }
+  });
+  return true;
+}
+
+// Spring-Bone Physics Dynamic Simulation (Hair, Tail, Cape Dynamics)
+function updateSpringBones(pose, velocityX, velocityY, gravity, damping){
+  const j = pose && pose.j; const bones = pose && pose.bones || {};
+  if (!j || !bones) return;
+  const grav = gravity != null ? gravity : 0.4;
+  const damp = damping != null ? damping : 0.85;
+  const vx = velocityX || 0, vy = velocityY || 0;
+  for (const name in bones) {
+    const b = bones[name];
+    if (b && b.spring && j[name] && b.parent && j[b.parent]) {
+      const p = j[name], par = j[b.parent];
+      const restDist = b.restDist || Math.hypot(p.x - par.x, p.y - par.y);
+      p.vx = ((p.vx || 0) - vx * 0.15) * damp;
+      p.vy = ((p.vy || 0) - vy * 0.15 + grav) * damp;
+      p.x += p.vx;
+      p.y += p.vy;
+      const dx = p.x - par.x, dy = p.y - par.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      p.x = par.x + dx * (restDist / d);
+      p.y = par.y + dy * (restDist / d);
+    }
+  }
+}
+
+// Smooth Radial Falloff Bone Weight Painter for Vector Shapes
+function paintBoneWeightsRadial(shape, boneName, cx, cy, radius, weight){
+  if (!shape || !Array.isArray(shape.points) || !shape.boneWeights) return;
+  shape.boneWeights[boneName] = shape.boneWeights[boneName] || new Array(shape.points.length).fill(0);
+  const wMap = shape.boneWeights[boneName];
+  const r = Math.max(1, radius || 40);
+  const targetW = Math.max(0, Math.min(1, weight != null ? weight : 1.0));
+  shape.points.forEach((pt, idx) => {
+    const dist = Math.hypot(pt[0] - cx, pt[1] - cy);
+    if (dist <= r) {
+      const factor = Math.pow(1 - (dist / r), 1.5);
+      const curW = +wMap[idx] || 0;
+      wMap[idx] = Math.max(curW, +(targetW * factor).toFixed(3));
+    }
+  });
+}
+
+window.__solveFABRIK = solveFABRIK;
+window.__updateSpringBones = updateSpringBones;
+window.__paintBoneWeightsRadial = paintBoneWeightsRadial;
+
 // Generic CCD IK for arbitrary bone chains (queue 22)
 function solveBoneIK(pose, endName, target, opts){
   opts = opts || {};
