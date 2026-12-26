@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.145';
+const USER_MANUAL_VERSION='2026-12-26.146';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -347,6 +347,7 @@ const USER_MANUAL_SECTIONS=[
     ['Saved FX presets (queue 32 pass 1)','Save FX preset stores the active layer FX/blend/tint/stack/3D/depth as a named preset in the project. Pick a saved preset to apply it to the active layer; Del FX preset removes it. Presets round-trip in project JSON. Limits: no preset import/export file, no effect-only partial merge modes, and no preset thumbnails.'],
     ['VFX physics polish (queue 33 pass 1)','Glow filter supports Passes (1-3) for a simple multi-pass bloom look. UI Shatter uses deterministic gravity/bounce/floor physics for its 8 generated frames. Limits: no spring camera follow, no limb-only blur option, no full physics simulation/editor, and no per-pass bloom threshold controls.'],
     ['Waveform region/loop (queue 34 pass 1)','Drag on the waveform to select a From/To frame range (click still scrubs; Alt sets In, Shift sets Out, edge/handle drags still work). Loop range enables Loop for the selected range. Limits: no loop-region playback UI beyond existing Loop+range, no draggable region body/move, and no new marker editing system.'],
+    ['Waveform scrub audition (queue 35 pass 1)','Waveform scrubbing auditions continuously while dragging (seeks as you move, pauses on release) instead of short fixed bursts. Limits: dialogue-path scrub audition only; no full DAW dual-mode transport.'],
     ['Layer Depth (camera parallax)','Per-layer Depth (0-200%, default 100%) controls simple camera parallax during camera playback/export/preview: lower than 100% moves less (farther background), higher moves more (closer foreground). Editor view stays un-cammed; depth is saved/loaded with the project.'],
     ['Layer 2.5D transforms (queue 31 pass 1)','Layer panel 3D controls: RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px). When active, the rendered layer is projected as a 2.5D quad (perspective) in compose/preview/export. Saved/loaded with project. Limits (pass 1): static per-layer fields (not keyframed in timeline), no true 3D camera-plane tilt rendering (camera rx/ry/persp are interpolated/stored only), and vector/rig layers are projected as rendered bitmaps when 3D is active.'],
     ['Shape tween (basic/raster)','Workflow: draw a shape -> select with Lasso -> Set Shape A -> modify/draw target shape on same layer -> Shape Tween (generate frames). Bakes raster frames (simple point morph). Best for simple shapes.'],
