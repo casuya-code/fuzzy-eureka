@@ -1523,7 +1523,7 @@ async function unpackSceneScript(r){
   frames=Array.from({length:anim.total},()=>({h:1,c:[],rig:{},v:{}}));
   const scene={n:String(r.project_id||r.animation_id||'Scene Script'),LM:layers,frames,bg,fps:anim.fps,d1:0,d2:0,d3:0,dSync:'event',mSync:'event',fSync:'event',dv:100,mv:40,fv:70,dm:false,mm:false,fm:false,afIn:0,afOut:0,dp:0,mpan:0,fp:0,amix:null,up:null,interp:'smooth',au:'',auD:'',au2:'',au2D:'',au3:'',au3D:'',cam:[],cameraTimeline:[],layerTimeline:{},caps:[],flashes:[],tk:{},fx:[],mouth:[null,null,null,null],ref:null};
   Object.defineProperty(scene,'_sceneScript',{value:anim,enumerable:false,writable:true,configurable:true});
-  SC=[scene];si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
+  SC=[scene];si=0;CAM=[];REF=null;CAPS=[];MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null);FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
   window.__viralPlaySpeed=1;window.__viralPrevT=null;
   enter(0);
   if(window.__upgradeLoad)await window.__upgradeLoad({});
@@ -1543,7 +1543,7 @@ async function unpackRigSpec(r){
   PROPS=[];PSEL=-1;if(typeof propUI==='function')propUI();
   frames=[{h:1,c:[art],rig:{},v:{}}];
   SC=[{n:r.rig_id||'Rig Spec',LM:layers,frames,bg,fps:12,d1:0,d2:0,d3:0,dSync:'event',mSync:'event',fSync:'event',dv:100,mv:40,fv:70,dm:false,mm:false,fm:false,afIn:0,afOut:0,dp:0,mpan:0,fp:0,amix:null,up:null,interp:'smooth',au:'',auD:'',au2:'',au2D:'',au3:'',au3D:'',cam:[],cameraTimeline:[],layerTimeline:{},caps:[],flashes:[],tk:{},fx:[],mouth:[null,null,null,null],ref:null}];
-  si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
+  si=0;CAM=[];REF=null;CAPS=[];MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null);FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
   enter(0);
   if(window.__upgradeLoad)await window.__upgradeLoad({});
   if(window.dismissEmptyHint)window.dismissEmptyHint();
@@ -1561,7 +1561,7 @@ async function unpackRigSpecAnim(r){
   PROPS=[];PSEL=-1;if(typeof propUI==='function')propUI();
   frames=Array.from({length:anim.total},()=>({h:1,c:[],rig:{},v:{}}));
   SC=[{n:r.animation_id||r.rig_id||'Rig Spec Anim',LM:layers,frames,bg,fps:anim.fps,d1:0,d2:0,d3:0,dSync:'event',mSync:'event',fSync:'event',dv:100,mv:40,fv:70,dm:false,mm:false,fm:false,afIn:0,afOut:0,dp:0,mpan:0,fp:0,amix:null,up:null,interp:'smooth',au:'',auD:'',au2:'',au2D:'',au3:'',au3D:'',cam:[],cameraTimeline:[],layerTimeline:{},caps:[],flashes:[],tk:{},fx:[],mouth:[null,null,null,null],ref:null}];
-  si=0;CAM=[];REF=null;CAPS=[];MS=[null,null,null,null];FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
+  si=0;CAM=[];REF=null;CAPS=[];MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null);FX=[];TK={};FLASHES=[];window._flashes=FLASHES;
   enter(0);
   if(window.__upgradeLoad)await window.__upgradeLoad({});
   if(window.dismissEmptyHint)window.dismissEmptyHint();
