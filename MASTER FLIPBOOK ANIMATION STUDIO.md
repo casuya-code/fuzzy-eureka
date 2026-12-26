@@ -1139,6 +1139,11 @@ How to place text:
 - **Camera:** camAt interpolates/carries `rx/ry/persp` keyframe fields when present.
 - **Limits (pass 1):** static per-layer fields (not timeline-keyframed), no true 3D camera-plane tilt rendering in camDraw, no keyed camera-layer UI, no z-depth sorting, 3D active layers are projected as bitmaps.
 
+### 17.5 Saved FX presets (queue 32 pass 1)
+- **Save FX preset / Saved FX / Del FX preset:** save active layer FX+blend+tint+filter stack+2.5D+depth as named project preset, apply to active layer, or delete.
+- **Persistence:** presets round-trip in project JSON.
+- **Limits (pass 1):** no preset import/export file, no partial merge modes, no thumbnails.
+
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
 
