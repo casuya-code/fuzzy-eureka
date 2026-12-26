@@ -1096,11 +1096,18 @@ How to use action polish:
 - **Note:** this is a rough mode selector; true vector fill/line erase is limited.
 
 ### 17.2 Text (side panel settings)
-- **Text input:** the text content.
-- **Font:** choose font.
-- **Size:** text size.
-- **Outline:** adds black stroke for readability.
+- **Text input:** the text content (supports line breaks).
+- **Font:** choose font. **Load font** loads a `.ttf/.otf/.woff` for glyph outlines, registers/embeds a FontFace for canvas/SVG, and adds an `Embedded:` option to the Font dropdown.
+- **Size / LH:** text size and line height multiplier.
+- **Outline / Fill / Stroke / Opacity / Align:** text styling.
+- **Dynamic:** resolves tokens per rendered frame: `{frame}` (0-based), `{frameNo}`/`{frame1}` (1-based), `{total}`/`{frames}`, `{fps}`, `{scene}`, `{time}` (seconds), `{timecode}` (`mm:ss.ss`). Static (unticked) text leaves braces untouched.
+- **Spacing:** letter spacing in pixels (negative tightens; clamped to font size). Canvas kerning and OpenType glyph advances are used.
+- **Path:** `None` / `Arc up` / `Arc down` / `Wave` lays each line along a generated path (multi-line offsets use LH).
 - **Text tool:** then use Text tool and click canvas to place text.
+- **Apply text:** saves edited fields (including Dynamic/Spacing/Path) to the selected text object.
+- **Text SVG:** exports the selected text as vector SVG text; path mode uses per-character transforms, spacing emits `letter-spacing`, dynamic values resolve at the current frame, and the loaded font is embedded via `@font-face` data URL when used.
+- **Glyph outlines:** uses the loaded font via OpenType.js; honors Dynamic/Spacing/Path and converts counters to true transparent hole rings (even-odd) on outer shapes.
+- **Limits:** dynamic text is token-based only (no interactive runtime input/fields or per-character animation); text-on-path is generated arc/wave presets, not arbitrary vector-stroke attachment; no full OpenType ligature/contextual/bidi shaping; embedded font binaries are session/SVG-export only (not saved in project JSON, reload after reopening); bitmap **Text to vectors** keeps its background-fill hole heuristic.
 
 How to place text:
 1. Type text in Text input.

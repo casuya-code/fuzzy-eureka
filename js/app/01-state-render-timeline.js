@@ -323,6 +323,107 @@ function drawRigProp(c,pose){
   c.drawImage(pr.c,-w/2,-h/2);
   c.restore();
 }
+/* Text engine helpers (queue 28): dynamic tokens, spacing, text-on-path, shared canvas/SVG layout. */
+let _avaTextMeasureCanvas=null;
+function avaTextFontCss(t){
+  const fs=Math.max(8,Math.min(300,+((t&&t.size)||48)));
+  return fs+'px '+((t&&t.font)||'Impact, Arial Black, sans-serif');
+}
+function avaTextResolve(t, fi, tf){
+  const raw=String(t&&t.text!=null?t.text:'');
+  if(!t||!t.dynamic) return raw;
+  const frame=Math.max(0,Math.floor(typeof fi==='number'&&isFinite(fi)?fi:((typeof cur!=='undefined'&&cur&&+cur.f)||0)));
+  const tfloat=(typeof tf==='number'&&isFinite(tf))?tf:frame;
+  const total=(typeof frames!=='undefined'&&frames&&frames.length)||1;
+  let fps=12; try{ const el=document.getElementById('fps'); fps=Math.max(1,+((el&&el.value)||12)||12); }catch(_){ }
+  let sceneName=''; try{ if(typeof SC!=='undefined'&&SC&&SC[si]) sceneName=String(SC[si].n||''); }catch(_){ }
+  const frameNo=frame+1, sec=tfloat/fps, mm=Math.floor(sec/60), ss=sec-mm*60;
+  const timecode=String(mm).padStart(2,'0')+':'+ss.toFixed(2).padStart(5,'0');
+  const map={frame:String(frame),frameno:String(frameNo),frame1:String(frameNo),total:String(total),frames:String(total),fps:String(fps),scene:sceneName,time:sec.toFixed(2),timecode:timecode};
+  return raw.replace(/\{\s*(frame|frameNo|frame1|total|frames|fps|scene|time|timecode)\s*\}/gi,(m,k)=>{ const v=map[String(k).toLowerCase()]; return v!=null?v:m; });
+}
+function avaTextPathKind(t){
+  const v=t&&t.textPath;
+  return (v==='arcUp'||v==='arcDown'||v==='wave')?v:'';
+}
+function avaTextSpacing(t){
+  const fs=Math.max(8,Math.min(300,+((t&&t.size)||48)));
+  const v=+(t&&t.spacing)||0;
+  return Math.max(-fs*0.4,Math.min(fs*2,v));
+}
+function avaTextMeasureCtx(t){
+  if(!_avaTextMeasureCanvas){ _avaTextMeasureCanvas=document.createElement('canvas'); _avaTextMeasureCanvas.width=8; _avaTextMeasureCanvas.height=8; }
+  const c=_avaTextMeasureCanvas.getContext('2d');
+  c.font=avaTextFontCss(t);
+  return c;
+}
+function avaTextPathPoint(kind, t, off, totalWidth, lineIndex){
+  const Wc=(typeof W!=='undefined'&&+W)?+W:960, Hc=(typeof H!=='undefined'&&+H)?+H:540;
+  const fs=Math.max(8,Math.min(300,+((t&&t.size)||48)));
+  const lh=(+((t&&t.lineHeight)||1.2))*fs;
+  const bx=(t&&+t.x)||0, by=((t&&+t.y)||0)+(lineIndex||0)*lh;
+  if(kind==='wave'){
+    const amp=Math.max(10,Math.min(90,fs*0.38)), k=2*Math.PI/Math.max(70,fs*4.4);
+    return {x:bx+off, y:by+Math.sin(off*k)*amp, rot:Math.atan2(Math.cos(off*k)*amp*k,1)};
+  }
+  const R=Math.max(40,Math.min(Wc,Hc)*0.34), span=Math.PI*1.15;
+  const scale=(totalWidth>R*span && totalWidth>1)?(R*span/totalWidth):1;
+  const th=(off*scale)/R;
+  if(kind==='arcDown') return {x:bx+R*Math.sin(th), y:by-R+R*Math.cos(th), rot:-th};
+  return {x:bx+R*Math.sin(th), y:by+R-R*Math.cos(th), rot:th};
+}
+function avaTextCharLayout(t, line, lineIndex){
+  const c=avaTextMeasureCtx(t), fs=Math.max(8,Math.min(300,+((t&&t.size)||48))), spacing=avaTextSpacing(t), kind=avaTextPathKind(t);
+  const text=String(line==null?'':line);
+  const total=Math.max(0,c.measureText(text).width+spacing*Math.max(0,text.length-1));
+  const chars=[]; let prefix='';
+  for(let i=0;i<text.length;i++){
+    const ch=text[i], preW=c.measureText(prefix).width, next=prefix+ch, nextW=c.measureText(next).width;
+    const adv=nextW-preW, cx=preW+spacing*i+adv/2-total/2;
+    let pt={x:0,y:0,rot:0};
+    if(kind) pt=avaTextPathPoint(kind,t,cx,total,lineIndex||0);
+    chars.push({ch:ch,x:pt.x,y:pt.y,rot:pt.rot,w:adv,cx:cx});
+    prefix=next;
+  }
+  return {chars:chars,total:total,spacing:spacing,size:fs,kind:kind,font:avaTextFontCss(t)};
+}
+function avaDrawTextObject(c,t,opts){
+  opts=opts||{};
+  if(!c||!t) return;
+  const fi=(opts.fi!=null)?+opts.fi:((typeof cur!=='undefined'&&cur&&+cur.f)||0);
+  const tf=(opts.tf!=null)?+opts.tf:fi;
+  const content=avaTextResolve(t,fi,tf);
+  const lines=content.split(/\n/);
+  const fs=Math.max(8,Math.min(300,+t.size||48));
+  const lh=(+t.lineHeight||1.2)*fs;
+  const spacing=avaTextSpacing(t), kind=avaTextPathKind(t);
+  const op=Math.max(0,Math.min(1,(t.opacity==null?1:+t.opacity)));
+  c.save();
+  c.globalAlpha=(opts.baseAlpha!=null?+opts.baseAlpha:1)*op;
+  c.fillStyle=t.color||'#16202b';
+  c.strokeStyle=t.stroke||'#000';
+  c.lineWidth=Math.max(1,fs*(t.outline?0.08:0.05));
+  c.font=avaTextFontCss(t);
+  c.lineCap='round'; c.lineJoin='round';
+  if(kind){
+    c.textAlign='center'; c.textBaseline='middle';
+    const all=[]; lines.forEach((ln,li)=>{ const lay=avaTextCharLayout(t,ln,li); all.push(...lay.chars); });
+    if(t.outline){ for(const ch of all){ if(!ch.ch.trim()) continue; c.save(); c.translate(ch.x,ch.y); c.rotate(ch.rot); c.strokeText(ch.ch,0,0); c.restore(); } }
+    for(const ch of all){ if(!ch.ch.trim()) continue; c.save(); c.translate(ch.x,ch.y); c.rotate(ch.rot); c.fillText(ch.ch,0,0); c.restore(); }
+  } else if(Math.abs(spacing)>0.001){
+    c.textAlign='left'; c.textBaseline='top';
+    const lays=lines.map((ln,li)=>avaTextCharLayout(t,ln,li));
+    const x0=+t.x||0, y0=+t.y||0, al=t.align||'left';
+    const lineX=(total)=> al==='center'?(x0-total/2):(al==='right'?(x0-total):x0);
+    const pass=(stroke)=>{ lays.forEach((lay,li)=>{ const sx=lineX(lay.total), y=y0+li*lh; for(const ch of lay.chars){ if(!ch.ch || ch.ch==='\n') continue; const px=sx+ch.cx+lay.total/2; if(stroke) c.strokeText(ch.ch,px,y); else c.fillText(ch.ch,px,y); } }); };
+    if(t.outline) pass(true);
+    pass(false);
+  } else {
+    c.textBaseline='top'; c.textAlign=t.align||'left';
+    lines.forEach((ln,i)=>{ const y=(+t.y||0)+i*lh; if(t.outline) c.strokeText(ln,+t.x||0,y); c.fillText(ln,+t.x||0,y); });
+  }
+  c.restore();
+}
 function compose(fr,c,opts={}){
   const _tlEngine=window.AvaTimeline;
   const L=(opts&&opts.layers)||LM;
@@ -496,22 +597,15 @@ function compose(fr,c,opts={}){
       const owner = (t.layer!=null && LM[t.layer]) ? LM[t.layer] : null;
       if(owner && (!owner.v || owner.type==='folder' || owner.maskRole)) return;
       if(owner && _groupHidden && t.layer!=null && _groupHidden(t.layer,0)) return;
-      c.save();
-      c.globalAlpha = (t.opacity==null?1:+t.opacity);
-      c.fillStyle = t.color||'#16202b';
-      c.strokeStyle = t.stroke||'#000';
-      c.lineWidth = Math.max(1,(+t.size||48)*(t.outline?0.08:0.05));
-      c.font = `${Math.max(8,Math.min(300,+t.size||48))}px ${t.font||'Impact, Arial Black, sans-serif'}`;
-      c.textBaseline='top';
-      c.textAlign = t.align||'left';
-      const lines=String(t.text||'').split(/\n/);
-      const lh=(+t.lineHeight||1.2)*(+t.size||48);
-      lines.forEach((ln,i)=>{ const y=(+t.y||0)+i*lh; if(t.outline) c.strokeText(ln,+t.x||0,y); c.fillText(ln,+t.x||0,y); });
+      const _tfi=(opts&&opts.frameIndex!=null)?+opts.frameIndex:((typeof window._renderFrame==='number')?window._renderFrame:((typeof cur!=='undefined'&&cur&&+cur.f)||0));
+      avaDrawTextObject(c,t,{fi:_tfi,tf:_tf,baseAlpha:1});
       if(window.__selTextId && t.id===window.__selTextId && !opts.export && !opts.noTextSel){
-        const w=Math.max(20, ...lines.map(ln=>c.measureText(ln).width));
-        c.setLineDash([6,4]); c.strokeStyle='#ff3b6b'; c.lineWidth=1; c.strokeRect((+t.x||0)-4,(+t.y||0)-4,w+8,lines.length*lh+8); c.setLineDash([]);
+        const rlines=avaTextResolve(t,_tfi,_tf).split(/\n/), mc=avaTextMeasureCtx(t);
+        const w=Math.max(20, ...rlines.map(ln=>mc.measureText(ln).width));
+        const bx=avaTextPathKind(t)?((+t.x||0)-w/2):(+t.x||0);
+        const lh=(+t.lineHeight||1.2)*(+t.size||48);
+        c.save(); c.setLineDash([6,4]); c.strokeStyle='#ff3b6b'; c.lineWidth=1; c.strokeRect(bx-4,(+t.y||0)-4,w+8,rlines.length*lh+8); c.setLineDash([]); c.restore();
       }
-      c.restore();
     });
   }
   c.globalAlpha=1; c.globalCompositeOperation='source-over';

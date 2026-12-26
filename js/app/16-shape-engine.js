@@ -2398,6 +2398,47 @@
   /* ------------------------- True font glyph outline conversion (opentype.js) ------------------------- */
   let _glyphFont = null;
   let _glyphFontName = '';
+  let _glyphFontFamily = '';
+  const _embeddedFonts = (window.__embeddedFonts = window.__embeddedFonts || {});
+  function _fontMimeFromName(name) {
+    const n = String(name || '').toLowerCase();
+    if (n.endsWith('.woff')) return 'font/woff';
+    if (n.endsWith('.otf')) return 'font/otf';
+    return 'font/ttf';
+  }
+  function _bufferToDataUrl(buf, mime) {
+    return new Promise((resolve, reject) => {
+      try {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || ''));
+        fr.onerror = () => reject(fr.error || new Error('read failed'));
+        fr.readAsDataURL(new Blob([buf], { type: mime || 'application/octet-stream' }));
+      } catch (e) { reject(e); }
+    });
+  }
+  async function _embedFontBuffer(buf, name, mime) {
+    const clean = String(name || 'font').replace(/\.[^.]+$/, '').replace(/[^a-z0-9]+/gi, '_').slice(0, 22) || 'font';
+    const fam = 'AvaEmbedded_' + clean + '_' + (((buf && buf.byteLength) || 0) % 9973).toString(36);
+    let dataUrl = '';
+    try { dataUrl = await _bufferToDataUrl(buf, mime); } catch (e) { }
+    if (!dataUrl) return '';
+    _embeddedFonts[fam] = { name: String(name || fam), family: fam, mime: mime || 'font/ttf', dataUrl: dataUrl, bytes: (buf && buf.byteLength) || 0 };
+    _glyphFontFamily = fam;
+    try {
+      if (typeof FontFace !== 'undefined' && document.fonts && document.fonts.add) {
+        const ff = new FontFace(fam, buf.slice ? buf.slice(0) : buf);
+        await ff.load(); document.fonts.add(ff);
+      }
+    } catch (e) { console.warn('Embedded font registration failed (glyph outlines still work):', e); }
+    return fam;
+  }
+  window.__embeddedFontCss = function (family) {
+    const f = _embeddedFonts[family]; if (!f) return '';
+    const fmt = f.mime === 'font/woff' ? 'woff' : (f.mime === 'font/otf' ? 'opentype' : 'truetype');
+    return '@font-face{font-family:"' + String(family).replace(/["\\]/g, '\\$&') + '";src:url("' + f.dataUrl + '") format("' + fmt + '");font-display:block;}';
+  };
+  window.__embeddedFontList = () => Object.keys(_embeddedFonts);
+  window.__glyphFontFamily = () => _glyphFontFamily;
   function ensureOpenType() {
     if (window.opentype) return Promise.resolve(window.opentype);
     if (window.__opentypeLoading) return window.__opentypeLoading;
@@ -2413,17 +2454,20 @@
   async function loadGlyphFontFromFile(file) {
     await ensureOpenType();
     const buf = await file.arrayBuffer();
-    _glyphFont = window.opentype.parse(buf);
+    _glyphFont = window.opentype.parse(buf.slice(0));
     _glyphFontName = file.name || 'font';
+    try { await _embedFontBuffer(buf, _glyphFontName, _fontMimeFromName(_glyphFontName)); } catch (e) { console.warn('Font embed failed:', e); }
     return _glyphFont;
   }
   async function loadGlyphFontFromUrl(url, name) {
     await ensureOpenType();
     const res = await fetch(url);
     if (!res.ok) throw new Error('Font fetch failed: ' + res.status);
+    const nm = name || url.split('/').pop() || 'font';
     const buf = await res.arrayBuffer();
-    _glyphFont = window.opentype.parse(buf);
-    _glyphFontName = name || url.split('/').pop() || 'font';
+    _glyphFont = window.opentype.parse(buf.slice(0));
+    _glyphFontName = nm;
+    try { await _embedFontBuffer(buf, _glyphFontName, _fontMimeFromName(_glyphFontName)); } catch (e) { console.warn('Font embed failed:', e); }
     return _glyphFont;
   }
   window.__loadGlyphFontFromUrl = loadGlyphFontFromUrl;
@@ -2474,6 +2518,83 @@
     // drop empty shapes
     return shapes.filter(s => s.p && s.p.length > 1);
   }
+  function _glyphFlattenShape(s, steps) {
+    const p = (s && s.p) || [], n = p.length;
+    if (n < 2) return [];
+    const closed = !!(s && s.closed), segs = closed ? n : n - 1, out = [], subSteps = Math.max(2, steps || 8);
+    for (let i = 0; i < segs; i++) {
+      const a = p[i], b = p[(i + 1) % n];
+      const ax = +a[0], ay = +a[1], bx = +b[0], by = +b[1];
+      const ca = a[7] === 'corner', cb = b[7] === 'corner';
+      const c1x = ax + (ca ? 0 : (+a[5] || 0)), c1y = ay + (ca ? 0 : (+a[6] || 0));
+      const c2x = bx + (cb ? 0 : (+b[3] || 0)), c2y = by + (cb ? 0 : (+b[4] || 0));
+      const linear = (c1x === ax && c1y === ay && c2x === bx && c2y === by);
+      const sub = linear ? 1 : subSteps;
+      for (let k = 0; k < sub; k++) {
+        const t = k / sub, mt = 1 - t, mt2 = mt * mt, t2 = t * t;
+        out.push([mt2 * mt * ax + 3 * mt2 * t * c1x + 3 * mt * t2 * c2x + t2 * t * bx, mt2 * mt * ay + 3 * mt2 * t * c1y + 3 * mt * t2 * c2y + t2 * t * by]);
+      }
+    }
+    if (!closed && n) out.push([+p[n - 1][0], +p[n - 1][1]]);
+    return out;
+  }
+  function _glyphPolyArea(poly) {
+    let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }
+    return a / 2;
+  }
+  function _glyphPointInPoly(pt, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / ((yj - yi) || 1e-9) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  /* Group glyph contours into outer shapes + hole rings (even-odd nesting) so counters cut true transparent holes. */
+  function _groupGlyphContours(shapes) {
+    const out = [], items = [];
+    for (let k = 0; k < shapes.length; k++) {
+      const s = shapes[k];
+      if (!s || !s.p || s.p.length < 3) { if (s) out.push(s); continue; }
+      const poly = _glyphFlattenShape(s, 8);
+      if (poly.length < 3) { out.push(s); continue; }
+      items.push({ s: s, poly: poly, area: Math.abs(_glyphPolyArea(poly)), depth: 0, parent: -1 });
+    }
+    items.sort((a, b) => b.area - a.area);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i], probe = it.poly[0] || [0, 0];
+      let parent = -1;
+      for (let j = 0; j < i; j++) { if (_glyphPointInPoly(probe, items[j].poly)) parent = j; }
+      it.parent = parent; it.depth = parent >= 0 ? items[parent].depth + 1 : 0;
+      if (it.depth % 2 === 1) {
+        let p = parent; while (p >= 0 && items[p].depth % 2 === 1) p = items[p].parent;
+        if (p >= 0) { const host = items[p].s; if (!Array.isArray(host.holes)) host.holes = []; host.holes.push(it.poly); }
+      } else out.push(it.s);
+    }
+    return out;
+  }
+  function _glyphTransformShapes(shapes, info) {
+    const rot = info.rot || 0, cos = Math.cos(rot), sin = Math.sin(rot), tx = info.tx || 0, ty = info.ty || 0, oy = info.oy || 0;
+    const rv = (x, y) => [x * cos - y * sin, x * sin + y * cos];
+    for (let k = 0; k < shapes.length; k++) {
+      const s = shapes[k];
+      if (Array.isArray(s.holes)) for (let h = 0; h < s.holes.length; h++) {
+        const ring = s.holes[h];
+        for (let i = 0; i < ring.length; i++) {
+          const x = +ring[i][0], y = +ring[i][1];
+          ring[i] = [x * cos - y * sin + tx, x * sin + y * cos + ty];
+        }
+      }
+      for (let i = 0; i < (s.p || []).length; i++) {
+        const p = s.p[i], x = +p[0], y = +p[1] + oy;
+        p[0] = x * cos - y * sin + tx; p[1] = x * sin + y * cos + ty;
+        const iv = rv(+p[3] || 0, +p[4] || 0); p[3] = iv[0]; p[4] = iv[1];
+        const ov = rv(+p[5] || 0, +p[6] || 0); p[5] = ov[0]; p[6] = ov[1];
+      }
+      if (info.mark) s._glyph = info.mark;
+    }
+    return shapes;
+  }
   async function textToGlyphOutlines() {
     if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
     const fr = frames[cur.f]; if (!fr || !Array.isArray(fr.txt)) { flashMsg('No text object selected'); return false; }
@@ -2485,35 +2606,48 @@
     try {
       const fs = Math.max(8, Math.min(300, +t.size || 48));
       const lh = (+t.lineHeight || 1.2) * fs;
-      const lines = String(t.text || '').split(/\n/);
+      const spacing = (typeof avaTextSpacing === 'function') ? avaTextSpacing(t) : 0;
+      const kind = (typeof avaTextPathKind === 'function') ? avaTextPathKind(t) : '';
+      const content = (typeof avaTextResolve === 'function') ? avaTextResolve(t, cur.f, cur.f) : String(t.text || '');
+      const lines = content.split(/\n/);
       const allShapes = [];
-      const bgCol = (typeof bg !== 'undefined' && bg) ? bg : '#ffffff';
+      const strokeCol = t.outline ? (t.stroke || '#000') : (t.color || '#16202b');
+      const strokeW = t.outline ? Math.max(1, fs * 0.06) : 1;
+      const advW = (s) => _glyphFont.getAdvanceWidth(s || '', fs);
+      const glyphShapesFor = (pathObj) => _groupGlyphContours(glyphPathToShapes(pathObj, { color: strokeCol, fill: t.color || '#16202b', strokeW: strokeW }));
       for (let li = 0; li < lines.length; li++) {
-        const line = lines[li];
-        let x = +t.x || 0;
+        const line = lines[li]; if (!line) continue;
         const y = (+t.y || 0) + li * lh + fs; // opentype uses baseline y
-        if (t.align === 'center' || t.align === 'right') {
-          const w = _glyphFont.getAdvanceWidth(line, fs);
-          if (t.align === 'center') x -= w / 2; else x -= w;
+        const total = advW(line) + spacing * Math.max(0, line.length - 1);
+        let x = +t.x || 0;
+        if (t.align === 'center') x -= total / 2; else if (t.align === 'right') x -= total;
+        if (kind && typeof avaTextPathPoint === 'function') {
+          let prefix = '';
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i], prevW = advW(prefix), adv = advW(prefix + ch) - prevW;
+            if (ch.trim()) {
+              const center = prevW + spacing * i + adv / 2 - total / 2;
+              const pt = avaTextPathPoint(kind, t, center, total, li);
+              const shapes = glyphShapesFor(_glyphFont.getPath(ch, 0, 0, fs));
+              _glyphTransformShapes(shapes, { tx: pt.x, ty: pt.y, rot: pt.rot, oy: fs * 0.32, mark: kind });
+              allShapes.push(...shapes);
+            }
+            prefix += ch;
+          }
+        } else if (Math.abs(spacing) > 0.001) {
+          let prefix = '', cx = x;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i], prevW = advW(prefix), adv = advW(prefix + ch) - prevW;
+            if (ch.trim()) {
+              const shapes = glyphShapesFor(_glyphFont.getPath(ch, cx, y, fs));
+              allShapes.push(...shapes);
+            }
+            cx += adv + spacing; prefix += ch;
+          }
+        } else {
+          const pathObj = _glyphFont.getPath(line, x, y, fs);
+          allShapes.push(...glyphShapesFor(pathObj));
         }
-        const pathObj = _glyphFont.getPath(line, x, y, fs);
-        const strokeCol = t.outline ? (t.stroke || '#000') : (t.color || '#16202b');
-        const strokeW = t.outline ? Math.max(1, fs * 0.06) : 1;
-        const shapes = glyphPathToShapes(pathObj, { color: strokeCol, fill: t.color || '#16202b', strokeW: strokeW });
-        // hole detection: inner contours (odd nesting depth) become background-filled cutouts
-        const metas = shapes.map(s => {
-          const pts = (s.p || []).map(p => [p[0], p[1]]);
-          let area = 0; for (let k = 0; k < pts.length; k++) { const a = pts[k], b = pts[(k + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
-          const cxp = pts.reduce((sum, p) => sum + p[0], 0) / Math.max(1, pts.length);
-          const cyp = pts.reduce((sum, p) => sum + p[1], 0) / Math.max(1, pts.length);
-          return { s, pts, area: Math.abs(area) / 2, cx: cxp, cy: cyp };
-        }).sort((a, b) => b.area - a.area);
-        for (let i = 0; i < metas.length; i++) {
-          let depth = 0;
-          for (let j = 0; j < i; j++) { if (pointInPoly([metas[i].cx, metas[i].cy], metas[j].pts)) depth++; }
-          if (depth % 2 === 1) { metas[i].s.fill = bgCol; metas[i].s.c = bgCol; metas[i].s._hole = true; }
-        }
-        allShapes.push(...metas.map(m => m.s));
       }
       if (!allShapes.length) { flashMsg('No glyph outlines produced (check font/text)'); return false; }
       if (!fr.v) fr.v = {};
@@ -2527,7 +2661,8 @@
       if (typeof save === 'function') save();
       if (typeof sync === 'function') sync();
       if (typeof render === 'function') render();
-      flashMsg('Text converted to ' + allShapes.length + ' glyph outline shape(s) using ' + (_glyphFontName || 'font'));
+      const holes = allShapes.reduce((n, s) => n + ((s.holes && s.holes.length) || 0), 0);
+      flashMsg('Text converted to ' + allShapes.length + ' glyph outline shape(s)' + (holes ? ' with ' + holes + ' true hole(s)' : '') + ' using ' + (_glyphFontName || 'font'));
       return true;
     } catch (e) {
       console.error(e);
@@ -2539,6 +2674,40 @@
   window.__loadGlyphFontFromFile = loadGlyphFontFromFile;
   window.__glyphFontName = () => _glyphFontName;
   /* ------------------------------ SVG export ------------------------------ */
+  function textObjectToSVG(t, opts) {
+    opts = opts || {};
+    const fi = (opts.fi != null) ? +opts.fi : ((typeof cur !== 'undefined' && cur && typeof cur.f === 'number') ? cur.f : 0);
+    const tf = (opts.tf != null) ? +opts.tf : fi;
+    const content = (typeof avaTextResolve === 'function') ? avaTextResolve(t, fi, tf) : String((t && t.text) || '');
+    const lines = content.split(/\n/);
+    const fs = Math.max(8, Math.min(300, +(t.size || 48)));
+    const lh = (+t.lineHeight || 1.2) * fs;
+    const spacing = (typeof avaTextSpacing === 'function') ? avaTextSpacing(t) : 0;
+    const kind = (typeof avaTextPathKind === 'function') ? avaTextPathKind(t) : '';
+    const tx = (+t.x || 0), ty = (+t.y || 0), op = (t.opacity == null ? 1 : +t.opacity);
+    const fmt = SH.fmt;
+    const esc = SH.escapeXml;
+    const font = esc(t.font || 'Impact, Arial Black, sans-serif');
+    const fill = esc(t.color || '#16202b');
+    const stroke = t.outline ? ' stroke="' + esc(t.stroke || '#000') + '" stroke-width="' + fmt(Math.max(1, fs * 0.08)) + '" paint-order="stroke fill"' : '';
+    if (kind && typeof avaTextCharLayout === 'function') {
+      let inner = '';
+      for (let li = 0; li < lines.length; li++) {
+        const lay = avaTextCharLayout(t, lines[li], li);
+        for (let ci = 0; ci < lay.chars.length; ci++) {
+          const ch = lay.chars[ci];
+          if (!ch.ch || !ch.ch.trim()) continue;
+          const deg = ch.rot * 180 / Math.PI;
+          inner += '<text x="0" y="0" transform="translate(' + fmt(ch.x) + ' ' + fmt(ch.y) + ') rotate(' + fmt(deg) + ')" font-family="' + font + '" font-size="' + fmt(fs) + '" fill="' + fill + '" text-anchor="middle" dominant-baseline="central"' + stroke + '>' + esc(ch.ch) + '</text>';
+        }
+      }
+      return '<g data-text-object="1" data-text-path="' + esc(kind) + '"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + (op < 1 ? ' opacity="' + fmt(op) + '"' : '') + '>' + inner + '</g>';
+    }
+    const anchor = t.align === 'center' ? 'middle' : (t.align === 'right' ? 'end' : 'start');
+    const spans = lines.map((ln, i) => '<tspan x="' + fmt(tx) + '" y="' + fmt(ty + fs + i * lh) + '">' + esc(ln) + '</tspan>').join('');
+    return '<text data-text-object="1" data-text-baseline="top"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + ' font-family="' + font + '" font-size="' + fmt(fs) + '" fill="' + fill + '" text-anchor="' + anchor + '"' + (Math.abs(spacing) > 0.001 ? ' letter-spacing="' + fmt(spacing) + '"' : '') + (op < 1 ? ' opacity="' + fmt(op) + '"' : '') + stroke + '>' + spans + '</text>';
+  }
+  window.__textObjectToSVG = textObjectToSVG;
   function exportFrameSVG(fi, opts) {
     opts = opts || {};
     if (typeof frames === 'undefined' || !frames || !frames.length) return '';
@@ -2636,22 +2805,22 @@
       if (m.blend && m.blend !== 'source-over') ex.push('style="mix-blend-mode:' + SH.escapeXml(m.blend === 'lighter' ? 'plus-lighter' : m.blend) + '"');
       layers.push('<g data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '"' + (ex.length ? ' ' + ex.join(' ') : '') + '>' + inner + '</g>');
     }
-    // Text objects (editable text objects rendered as SVG text)
+    // Text objects (editable text objects rendered as SVG text; dynamic/spacing/path aware + embedded font CSS)
     if (Array.isArray(fr.txt) && fr.txt.length) {
-      const tparts = [];
+      const tparts = [], usedFonts = {};
       for (let ti = 0; ti < fr.txt.length; ti++) {
         const t = fr.txt[ti]; if (!t || t.hidden) continue;
-        const lines = String(t.text || '').split(/\n/);
-        const fs = Math.max(8, Math.min(300, +t.size || 48));
-        const lh = (+t.lineHeight || 1.2) * fs;
-        const anchor = t.align === 'center' ? 'middle' : (t.align === 'right' ? 'end' : 'start');
-        const tx = (+t.x || 0), ty = (+t.y || 0);
-        const spans = lines.map((ln, i) => '<tspan x="' + SH.fmt(tx) + '" y="' + SH.fmt(ty + fs + i * lh) + '">' + SH.escapeXml(ln) + '</tspan>').join('');
-        const stroke = t.outline ? ' stroke="' + SH.escapeXml(t.stroke || '#000') + '" stroke-width="' + SH.fmt(Math.max(1, fs * 0.08)) + '" paint-order="stroke fill"' : '';
-        const op = (t.opacity == null ? 1 : +t.opacity);
-        tparts.push('<text font-family="' + SH.escapeXml(t.font || 'Impact, Arial Black, sans-serif') + '" font-size="' + SH.fmt(fs) + '" fill="' + SH.escapeXml(t.color || '#16202b') + '" text-anchor="' + anchor + '"' + (op < 1 ? ' opacity="' + SH.fmt(op) + '"' : '') + stroke + '>' + spans + '</text>');
+        if (t.layer != null && lm[t.layer] && (!lm[t.layer].v || lm[t.layer].type === 'folder')) continue;
+        tparts.push(textObjectToSVG(t, { fi: fi, tf: tf }));
+        if (t.font) usedFonts[t.font] = 1;
       }
       if (tparts.length) layers.push('<g id="text-objects">' + tparts.join('') + '</g>');
+      const seenCss = {};
+      for (const f in usedFonts) {
+        if (seenCss[f]) continue; seenCss[f] = 1;
+        const css = (typeof window.__embeddedFontCss === 'function') ? window.__embeddedFontCss(f) : '';
+        if (css) defs.push('<style>' + css + '</style>');
+      }
     }
     const camActive = cam && (Math.abs((+cam.z || 1) - 1) > 1e-6 || Math.abs((+cam.x || 0) - Wc / 2) > 1e-6 || Math.abs((+cam.y || 0) - Hc / 2) > 1e-6 || Math.abs(+cam.a || 0) > 1e-6);
     const camT = camActive ? ' transform="translate(' + SH.fmt(Wc / 2) + ' ' + SH.fmt(Hc / 2) + ') rotate(' + SH.fmt(cam.a || 0) + ') scale(' + SH.fmt(cam.z || 1) + ') translate(' + SH.fmt(-cam.x) + ' ' + SH.fmt(-cam.y) + ')"' : '';

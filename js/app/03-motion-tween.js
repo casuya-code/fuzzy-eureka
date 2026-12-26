@@ -482,6 +482,11 @@ const txtApply=$('txtApply'); if(txtApply) txtApply.onclick=()=>{
   t.opacity=Math.max(0,Math.min(1,(+($('txtOp')?.value ?? Math.round((t.opacity==null?1:t.opacity)*100))||0)/100));
   t.color=($('txtFill')&&$('txtFill').value)||t.color||color;
   t.stroke=($('txtStroke')&&$('txtStroke').value)||t.stroke||'#000000';
+  t.dynamic=!!($('txtDynamic')&&$('txtDynamic').checked);
+  const _sp=($('txtSpacing')&&$('txtSpacing').value);
+  t.spacing=Math.max(-20,Math.min(80,+(_sp==null?0:_sp)||0));
+  const _tpath=($('txtPath')&&$('txtPath').value)||'';
+  if(_tpath)t.textPath=_tpath; else delete t.textPath;
   render(); thumb(cur.f); save(); flash('Text object updated');
 };
 const txtInEl=$('txtIn'); if(txtInEl && !txtInEl.dataset.txtEnter){ txtInEl.dataset.txtEnter='1'; txtInEl.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=$('txtApply'); if(b) b.click(); } }); }
@@ -519,36 +524,36 @@ const txtRaster=$('txtRaster'); if(txtRaster) txtRaster.onclick=()=>{
   const t=fr.txt[i];
   if(typeof pushH==='function') pushH();
   const x=(typeof lc==='function')?lc():null; if(!x) return flash('No active drawing layer');
-  x.save();
-  x.globalAlpha = (t.opacity==null?1:+t.opacity);
-  x.fillStyle = t.color||'#16202b';
-  x.strokeStyle = t.stroke||'#000';
-  x.lineWidth = Math.max(1,(+t.size||48)*(t.outline?0.08:0.05));
-  x.font = `${Math.max(8,Math.min(300,+t.size||48))}px ${t.font||'Impact, Arial Black, sans-serif'}`;
-  x.textBaseline='top';
-  x.textAlign = t.align||'left';
-  const lines=String(t.text||'').split(/\n/);
-  const lh=(+t.lineHeight||1.2)*(+t.size||48);
-  lines.forEach((ln,li)=>{ const y=(+t.y||0)+li*lh; if(t.outline) x.strokeText(ln,+t.x||0,y); x.fillText(ln,+t.x||0,y); });
-  x.restore();
+  if(typeof avaDrawTextObject==='function') avaDrawTextObject(x,t,{fi:cur.f,tf:cur.f,baseAlpha:1});
+  else {
+    x.save();
+    x.globalAlpha = (t.opacity==null?1:+t.opacity);
+    x.fillStyle = t.color||'#16202b';
+    x.strokeStyle = t.stroke||'#000';
+    x.lineWidth = Math.max(1,(+t.size||48)*(t.outline?0.08:0.05));
+    x.font = `${Math.max(8,Math.min(300,+t.size||48))}px ${t.font||'Impact, Arial Black, sans-serif'}`;
+    x.textBaseline='top';
+    x.textAlign = t.align||'left';
+    const lines=String(t.text||'').split(/\n/);
+    const lh=(+t.lineHeight||1.2)*(+t.size||48);
+    lines.forEach((ln,li)=>{ const y=(+t.y||0)+li*lh; if(t.outline) x.strokeText(ln,+t.x||0,y); x.fillText(ln,+t.x||0,y); });
+    x.restore();
+  }
   fr.txt.splice(i,1); window.__selTextId=null;
   render(); thumb(cur.f); save(); flash('Text rasterized to active layer (text object removed)');
 };
 const txtSvg=$('txtSvg'); if(txtSvg) txtSvg.onclick=()=>{
   const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
   const t=fr.txt.find(x=>x&&x.id===window.__selTextId); if(!t) return flash('Select a text object first');
-  const lines=String(t.text||'').split(/\n/);
-  const fs=Math.max(8,Math.min(300,+t.size||48));
-  const lh=(+t.lineHeight||1.2)*fs;
   const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  const x=(+t.x||0), y=(+t.y||0);
-  const anchor = t.align==='center'?'middle':(t.align==='right'?'end':'start');
-  const spans = lines.map((ln,i)=>`<tspan x="${x.toFixed(2)}" y="${(y + fs + i*lh).toFixed(2)}">${esc(ln)}</tspan>`).join('');
-  const stroke = t.outline ? ` stroke="${esc(t.stroke||'#000')}" stroke-width="${Math.max(1,fs*0.08).toFixed(2)}" paint-order="stroke fill"` : '';
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">\n  <text font-family="${esc(t.font||'Impact, Arial Black, sans-serif')}" font-size="${fs}" fill="${esc(t.color||'#16202b')}" text-anchor="${anchor}" opacity="${(t.opacity==null?1:+t.opacity)}"${stroke}>${spans}</text>\n</svg>`;
+  const snip=(typeof window.__textObjectToSVG==='function')?window.__textObjectToSVG(t,{fi:cur.f,tf:cur.f}):('<text>'+esc(typeof avaTextResolve==='function'?avaTextResolve(t,cur.f,cur.f):(t.text||''))+'</text>');
+  const css=(t.font&&typeof window.__embeddedFontCss==='function')?window.__embeddedFontCss(t.font):'';
+  const defs=css?('<defs><style>'+css+'</style></defs>'):'';
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}\n  ${snip}\n</svg>`;
   const blob=new Blob([svg],{type:'image/svg+xml'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='text-vector.svg'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  flash('SVG text exported (vector text element)');
+  window.__lastTextSvg=svg;
+  flash(css?'SVG text exported (vector text + embedded font)':'SVG text exported (vector text element)');
 };
 const txtTrace=$('txtTrace'); if(txtTrace) txtTrace.onclick=()=>{ if(typeof window.__traceTextToVectorShapes==='function') window.__traceTextToVectorShapes(); else flash('Text trace not available'); };
 const txtFontLoad=$('txtFontLoad'); const fontFile=$('fontFile');
@@ -560,8 +565,19 @@ if(fontFile) fontFile.onchange=async (e)=>{
     if(typeof window.__loadGlyphFontFromFile!=='function'){ flash('Glyph font loader not available'); return; }
     await window.__loadGlyphFontFromFile(f);
     const nm = (typeof window.__glyphFontName==='function' && window.__glyphFontName()) || f.name || 'font';
-    if(txtFontLoad){ txtFontLoad.textContent = 'Font: ' + (nm.length>18?nm.slice(0,15)+'...':nm); txtFontLoad.title = 'Loaded font for glyph outlines: ' + nm + ' (click to load another)'; }
-    flash('Font loaded for glyph outlines: ' + nm);
+    const fam = (typeof window.__glyphFontFamily==='function' && window.__glyphFontFamily()) || '';
+    if(fam){
+      const sel=$('txtFont');
+      if(sel){
+        let has=false; for(let oi=0;oi<sel.options.length;oi++){ if(sel.options[oi].value===fam){ has=true; break; } }
+        if(!has){ const opt=document.createElement('option'); opt.value=fam; opt.textContent='Embedded: '+(nm.length>16?nm.slice(0,13)+'...':nm); sel.appendChild(opt); }
+        sel.value=fam;
+      }
+      const fr=frames[cur.f], t=(fr&&Array.isArray(fr.txt))?fr.txt.find(x=>x&&x.id===window.__selTextId):null;
+      if(t){ t.font=fam; render(); if(typeof thumb==='function')thumb(cur.f); save(); }
+    }
+    if(txtFontLoad){ txtFontLoad.textContent = 'Font: ' + (nm.length>18?nm.slice(0,15)+'...':nm); txtFontLoad.title = 'Loaded + embedded font for glyph outlines/text SVG: ' + nm + ' (click to load another)'; }
+    flash('Font loaded + embedded' + (fam?' (selected in Font dropdown)':'') + ': ' + nm);
   }catch(err){ console.error(err); flash('Font load failed: ' + (err&&err.message?err.message:err)); }
 };
 const txtGlyph=$('txtGlyph'); if(txtGlyph) txtGlyph.onclick=async ()=>{ if(typeof window.__textToGlyphOutlines==='function') await window.__textToGlyphOutlines(); else flash('Glyph outline conversion not available'); };
@@ -569,8 +585,11 @@ const txtCX=$('txtCX'); if(txtCX) txtCX.onclick=()=>{
   const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
   const t=fr.txt.find(x=>x&&x.id===window.__selTextId); if(!t) return flash('Select a text object first');
   const c=mk().getContext('2d'); c.font = `${Math.max(8,Math.min(300,+t.size||48))}px ${t.font||'Impact, Arial Black, sans-serif'}`;
-  const lines=String(t.text||'').split(/\n/); const w=Math.max(10,...lines.map(ln=>c.measureText(ln).width));
-  if((t.align||'left')==='center') t.x = Math.round(W/2);
+  const lines=(typeof avaTextResolve==='function'?avaTextResolve(t,cur.f,cur.f):String(t.text||'')).split(/\n/);
+  const sp=(typeof avaTextSpacing==='function')?avaTextSpacing(t):0;
+  const w=Math.max(10,...lines.map(ln=>c.measureText(ln).width+sp*Math.max(0,ln.length-1)));
+  if((typeof avaTextPathKind==='function')&&avaTextPathKind(t)) t.x = Math.round(W/2);
+  else if((t.align||'left')==='center') t.x = Math.round(W/2);
   else if((t.align||'left')==='right') t.x = Math.round(W/2 + w/2);
   else t.x = Math.round(W/2 - w/2);
   render(); thumb(cur.f); save(); flash('Text centered horizontally');
@@ -578,7 +597,7 @@ const txtCX=$('txtCX'); if(txtCX) txtCX.onclick=()=>{
 const txtCY=$('txtCY'); if(txtCY) txtCY.onclick=()=>{
   const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
   const t=fr.txt.find(x=>x&&x.id===window.__selTextId); if(!t) return flash('Select a text object first');
-  const lines=String(t.text||'').split(/\n/); const lh=(+t.lineHeight||1.2)*(+t.size||48); const h=Math.max(lh, lines.length*lh);
+  const lines=(typeof avaTextResolve==='function'?avaTextResolve(t,cur.f,cur.f):String(t.text||'')).split(/\n/); const lh=(+t.lineHeight||1.2)*(+t.size||48); const h=Math.max(lh, lines.length*lh);
   t.y = Math.round(H/2 - h/2);
   render(); thumb(cur.f); save(); flash('Text centered vertically');
 };
