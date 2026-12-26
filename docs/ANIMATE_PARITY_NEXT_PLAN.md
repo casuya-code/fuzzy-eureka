@@ -150,6 +150,18 @@ Each numbered item is one slice in order. Source tags: `NP` = original next-plan
 - Consolidated every unimplemented item from those plan files into the ordered queue 1-57 above, mapped open-source inspiration ideas to queue items, moved already-shipped features into the verified catalog so slices are not re-implemented, and recorded roadmap scope-freeze supersession.
 - Consolidated the four plan MDs into this single master MD (appendices A-C); the former roadmap/upgrade-audit/pose-plan files are removed. No app behavior changed; only manual link-path/version text + plan MD changed; no parity claims added.
 
+## Status update (2026-12-26, queue 28-38 pass 1 progress)
+- Executed plan order slices for queues 28-38 (one scoped pass each). Each queue now has a **PARTIAL (pass 1)** note in the queue above with what landed, verification, and remaining limits.
+- Queues 1-27 remain as previously marked (done/partial per their notes).
+- Queues 39-57 remain not started/unchanged from this pass-1 run.
+- No queue in 28-38 is marked fully complete; remaining work is the limits listed per queue. Status is tracked against this plan (not against external products).
+
+## Status update (2026-12-26, queue 28-38 pass 1 progress)
+- Executed plan order slices for queues 28-38 (one scoped pass each). Each queue now has a **PARTIAL (pass 1)** note in the queue above with what landed, verification, and remaining limits.
+- Queues 1-27 remain as previously marked (done/partial per their notes).
+- Queues 39-57 remain not started/unchanged from this pass-1 run.
+- No queue in 28-38 is marked fully complete; remaining work is the limits listed per queue. Status is tracked against this plan (not against external products).
+
 ---
 
 ## Appendix A: Workflow upgrade audit (formerly `docs/ANIMATION_UPGRADES.md`)
