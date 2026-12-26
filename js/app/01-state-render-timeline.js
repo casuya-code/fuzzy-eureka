@@ -220,6 +220,84 @@ function drawRig(c,pose,opts={}){
   }
   c.restore();
 }
+/* Vector SVG output for rig poses (queue 27): mirrors drawRig geometry for preview/PNG/SVG parity. */
+function rigPoseToSVG(pose, opts={}){
+  if(!pose || !pose.j) return '';
+  const esc=(v)=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const f=(n)=>Math.round((+n||0)*100)/100;
+  const j=stretchedJoints(pose), sw=pose.width||6, sc=pose.scale||1, isQuad=pose.template==='quadruped';
+  const col=esc(pose.stroke||'#16202b');
+  const parts=[];
+  const line=(a,b,extra='')=>parts.push('<line x1="'+f(a.x)+'" y1="'+f(a.y)+'" x2="'+f(b.x)+'" y2="'+f(b.y)+'" stroke="'+col+'" stroke-width="'+f(sw)+'"'+extra+'/>');
+  const limb=(a,b,d)=>{
+    const qx=2*b.x-0.5*(a.x+d.x), qy=2*b.y-0.5*(a.y+d.y);
+    parts.push('<path d="M '+f(a.x)+' '+f(a.y)+' Q '+f(qx)+' '+f(qy)+' '+f(d.x)+' '+f(d.y)+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'" stroke-linecap="round" stroke-linejoin="round"/>');
+  };
+  // spine (same cubic smoothing as drawRig smoothPath)
+  if(j.head&&j.neck&&j.spineCtrl&&j.hip){
+    const pts=[j.head,j.neck,j.spineCtrl,j.hip]; let d='M '+f(pts[0].x)+' '+f(pts[0].y);
+    for(let i=0;i<pts.length-1;i++){
+      const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)],t=0.9;
+      const c1x=p1.x+(p2.x-p0.x)/6*t, c1y=p1.y+(p2.y-p0.y)/6*t;
+      const c2x=p2.x-(p3.x-p1.x)/6*t, c2y=p2.y-(p3.y-p1.y)/6*t;
+      d+=' C '+f(c1x)+' '+f(c1y)+' '+f(c2x)+' '+f(c2y)+' '+f(p2.x)+' '+f(p2.y);
+    }
+    parts.push('<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'" stroke-linecap="round" stroke-linejoin="round"/>');
+  }
+  if(!isQuad){
+    if(j.neck&&j.lSh&&j.lEl&&j.lHa){ line(j.neck,j.lSh); limb(j.lSh,j.lEl,j.lHa); }
+    if(j.neck&&j.rSh&&j.rEl&&j.rHa){ line(j.neck,j.rSh); limb(j.rSh,j.rEl,j.rHa); }
+    if(j.hip&&j.lKn&&j.lFo) limb(j.hip,j.lKn,j.lFo);
+    if(j.hip&&j.rKn&&j.rFo) limb(j.hip,j.rKn,j.rFo);
+  }
+  const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head&&j.hip&&(j.head.x-j.hip.x)>2)?1:((j.head&&j.hip&&(j.hip.x-j.head.x)>2)?-1:1)));
+  const foot=(ankle)=>{
+    if(!ankle) return;
+    const fl=Math.max(10,Math.min(30,sw*1.5)), fh=Math.max(3,sw*0.55), soleY=ankle.y+Math.max(2,sw*0.42);
+    const d='M '+f(ankle.x-facing*fl*0.24)+' '+f(ankle.y+sw*0.10)+
+      ' Q '+f(ankle.x-facing*fl*0.36)+' '+f(soleY)+' '+f(ankle.x-facing*fl*0.06)+' '+f(soleY)+
+      ' L '+f(ankle.x+facing*fl*0.72)+' '+f(soleY)+
+      ' Q '+f(ankle.x+facing*fl*0.98)+' '+f(soleY)+' '+f(ankle.x+facing*fl*0.94)+' '+f(soleY-fh*0.38);
+    parts.push('<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+f(Math.max(3,sw*0.9))+'" stroke-linecap="round" stroke-linejoin="round"/>');
+  };
+  if(!isQuad){ foot(j.lFo); foot(j.rFo); }
+  const hand=(h,elbow)=>{
+    if(!h||!elbow) return;
+    const dx=h.x-elbow.x, dy=h.y-elbow.y, len=Math.hypot(dx,dy)||1;
+    const ang=Math.atan2(dy,dx), ux=dx/len, uy=dy/len;
+    const hs=Math.max(7,Math.min(20,sw*1.05)), palmR=hs*0.36;
+    const cx=h.x+ux*hs*0.20, cy=h.y+uy*hs*0.20;
+    parts.push('<line x1="'+f(h.x)+'" y1="'+f(h.y)+'" x2="'+f(cx)+'" y2="'+f(cy)+'" stroke="'+col+'" stroke-width="'+f(hs*0.58)+'" stroke-linecap="round"/>');
+    parts.push('<ellipse cx="'+f(cx)+'" cy="'+f(cy)+'" rx="'+f(palmR*1.14)+'" ry="'+f(palmR)+'" fill="'+col+'" transform="rotate('+f(ang*180/Math.PI)+' '+f(cx)+' '+f(cy)+')"/>');
+    const flens=[0.72,0.95,0.90,0.72];
+    for(let i=0;i<4;i++){
+      const off=(i-1.5)*0.19, fa=ang+off;
+      const fx=cx+Math.cos(fa)*palmR*0.85, fy=cy+Math.sin(fa)*palmR*0.85;
+      const tx=fx+Math.cos(fa+off*0.15)*hs*flens[i], ty=fy+Math.sin(fa+off*0.15)*hs*flens[i];
+      const m1x=(fx+tx)/2-Math.sin(fa)*hs*0.07, m1y=(fy+ty)/2+Math.cos(fa)*hs*0.07;
+      parts.push('<path d="M '+f(fx)+' '+f(fy)+' Q '+f(m1x)+' '+f(m1y)+' '+f(tx)+' '+f(ty)+'" fill="none" stroke="'+col+'" stroke-width="'+f(Math.max(1.5,sw*0.30))+'" stroke-linecap="round"/>');
+    }
+    const ta=ang-0.95, bx=cx+Math.cos(ang)*palmR*0.35, by=cy+Math.sin(ang)*palmR*0.35;
+    const ttx=bx+Math.cos(ta)*hs*0.62, tty=by+Math.sin(ta)*hs*0.62;
+    const tmx=(bx+ttx)/2+Math.cos(ta+0.35)*hs*0.12, tmy=(by+tty)/2+Math.sin(ta+0.35)*hs*0.12;
+    parts.push('<path d="M '+f(bx)+' '+f(by)+' Q '+f(tmx)+' '+f(tmy)+' '+f(ttx)+' '+f(tty)+'" fill="none" stroke="'+col+'" stroke-width="'+f(Math.max(1.5,sw*0.32))+'" stroke-linecap="round"/>');
+  };
+  if(!isQuad){ hand(j.lHa,j.lEl); hand(j.rHa,j.rEl); }
+  if(j.head){
+    const hr=12*sc;
+    if(pose.head==='ring') parts.push('<circle cx="'+f(j.head.x)+'" cy="'+f(j.head.y)+'" r="'+f(hr)+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'"/>');
+    else parts.push('<circle cx="'+f(j.head.x)+'" cy="'+f(j.head.y)+'" r="'+f(hr)+'" fill="'+col+'" stroke="'+col+'" stroke-width="'+f(sw)+'"/>');
+  }
+  if(pose.bones && typeof pose.bones==='object'){
+    const bsw=Math.max(2,sw*0.75);
+    for(const name of Object.keys(pose.bones)){
+      const b=pose.bones[name]; const a=j[b&&b.parent]; const d=j[name];
+      if(a&&d) parts.push('<line x1="'+f(a.x)+'" y1="'+f(a.y)+'" x2="'+f(d.x)+'" y2="'+f(d.y)+'" stroke="'+col+'" stroke-width="'+f(bsw)+'" stroke-linecap="round"/>');
+    }
+  }
+  return '<g data-rig-vector="1" data-rig-template="'+esc(pose.template||'humanoid')+'" fill="none">'+parts.join('')+'</g>';
+}
+window.rigPoseToSVG=rigPoseToSVG;
 function drawRigProp(c,pose){
   const p=pose.prop;if(!p||!PROPS[p.id])return;
   const pr=PROPS[p.id],w=pr.c.width,h=pr.c.height;

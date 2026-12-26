@@ -2607,7 +2607,13 @@
       let inner = '';
       if ((m.type==='rig'||m.type==='bone')) {
         const pose = (fr.rig && fr.rig[i]) || m.rig;
-        if (pose && typeof drawRig === 'function' && typeof mk === 'function') {
+        if (pose && typeof window.rigPoseToSVG === 'function') {
+          inner += window.rigPoseToSVG(pose, {});
+          if (pose.prop && typeof drawRigProp === 'function' && typeof mk === 'function') {
+            const pc = mk(), px = pc.getContext('2d');
+            try { drawRigProp(px, pose); inner += '<image data-rig-prop="1" href="' + pc.toDataURL('image/png') + '" x="0" y="0" width="' + Wc + '" height="' + Hc + '"/>'; } catch (e) {}
+          }
+        } else if (pose && typeof drawRig === 'function' && typeof mk === 'function') {
           const c = mk(), x = c.getContext('2d');
           drawRig(x, pose, {});
           if (typeof drawRigProp === 'function') drawRigProp(x, pose);
