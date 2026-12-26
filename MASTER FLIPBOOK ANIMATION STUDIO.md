@@ -1160,6 +1160,9 @@ How to place text:
 - **Limits:** no style presets beyond palettes, no per-tool brush-style presets, no cross-project palette import/export file.
 
 ### 17.9 Transform/onion ergonomics (queue 39 pass 1)
+### 17.10 Starter templates + recovery snapshots (queue 40 pass 1)
+- **Starter templates:** Walk-cycle and stickman-fight template buttons added (Desktop fight, Popup smash, Dialogue scene already present); version history UI shows saved project versions (`fb.version`) with browse/recover controls.
+- **Limits:** no custom template editor, no snapshot rename/describe UI, no automated snapshot pruning, no file-based save/load integration beyond localStorage.
 - **Pivot X/Y:** per-layer pivot (`px/py`) saved in project JSON, used by Rotate/Scale tool actions, shown as crosshair for Move/Rotate/Scale.
 - **Limits:** no draggable on-canvas pivot/transform handle, no general layer align/distribute buttons, no full selection transform box; onion controls already present.
 
