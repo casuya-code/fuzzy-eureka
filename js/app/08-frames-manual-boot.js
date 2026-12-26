@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.151';
+const USER_MANUAL_VERSION='2026-12-26.152';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -338,6 +338,7 @@ const USER_MANUAL_SECTIONS=[
     ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1).'],
     ['Version history / recovery snapshots (queue 40 pass 1)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Click Versions to open the history panel, select a version, then Recover. Clear all history removes local snapshots. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
     ['Keyboard shortcuts (queue 41 pass 1)','Click Shortcuts to open the shortcut map. Click a shortcut button, press a new key/combo to rebind, Esc cancels. Bindings are saved in browser localStorage; Reset defaults restores them. Tool-key shortcuts are shown but fixed in this pass.'],
+    ['Workspace layout & onboarding (queue 42 pass 1)','Side panel visibility is remembered in this browser. Use Reset layout to restore default panel layout. A dismissible first-run tip appears once; key controls include basic aria labels/roles. Limits: no named layout presets, no localization, no full tutorials.'],
     ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.'],
     ['Pose step 12/24 + Track mode','Toggles a pose-step workflow: switches to 24 FPS render and turns global on-twos off so rig pose keys can be placed on 12 FPS (twos), marks even timeline frames, and shows the current mode in the Track readout. Toggling off restores the previous FPS and global on-twos setting and clears the marks.']
   ]},
@@ -763,6 +764,21 @@ window.__renderShortcutsPanel=function(){
   });
 };
 (function(){
+  // queue 42 pass 1: onboarding tip
+  try{
+    const tip=document.getElementById('onboardTip'); const close=document.getElementById('onboardTipClose');
+    if(tip && !localStorage.getItem('fb.onboardTip.dismissed')) tip.style.display='flex';
+    if(close&&tip){ close.addEventListener('click',()=>{ tip.style.display='none'; try{ localStorage.setItem('fb.onboardTip.dismissed','1'); }catch(_){} }); }
+  }catch(_){ }
+  // basic accessibility labels (queue 42 pass 1)
+  try{
+    const pairs=[['panelBtn','Toggle side panel'],['layoutResetBtn','Reset workspace layout'],['manualBtn','Open manual'],['shortcutsBtn','Open keyboard shortcuts'],['svToggle','Open version history'],['psv','Save project'],['pop','Open project']];
+    pairs.forEach(([id,label])=>{ const el=document.getElementById(id); if(el && !el.getAttribute('aria-label')) el.setAttribute('aria-label', label); });
+    const side=document.getElementById('side'); if(side && !side.getAttribute('role')) side.setAttribute('role','complementary');
+    const stage=document.getElementById('stage'); if(stage && !stage.getAttribute('role')) stage.setAttribute('role','main');
+  }catch(_){ }
+})();
+(function(){
   const btn=document.getElementById('shortcutsBtn'); const panel=document.getElementById('shortcutsPanel');
   const close=document.getElementById('shortcutsClose'); const reset=document.getElementById('shortcutsReset');
   if(btn&&panel){ btn.addEventListener('click',()=>{ panel.style.display=(panel.style.display==='none'||!panel.style.display)?'block':'none'; if(panel.style.display==='block') window.__renderShortcutsPanel(); }); }
@@ -923,12 +939,15 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
       requestAnimationFrame(()=>{ try{ fitWrap(); }catch(_){} });
     };
     let hidden = window.innerWidth <= 900 ? true : false;
+    try{ const saved=localStorage.getItem('fb.layout.panelHidden'); if(saved==='1') hidden=true; else if(saved==='0') hidden=false; }catch(_){ }
     apply(hidden);
-    btn.addEventListener('click',()=>{ hidden=!hidden; apply(hidden); });
+    btn.addEventListener('click',()=>{ hidden=!hidden; apply(hidden); try{ localStorage.setItem('fb.layout.panelHidden', hidden?'1':'0'); }catch(_){} });
     window.addEventListener('resize',()=>{
       // keep user choice, but ensure layout sane
       if(window.innerWidth>900 && hidden===false) apply(false);
     });
+    const resetBtn=document.getElementById('layoutResetBtn');
+    if(resetBtn && !resetBtn.dataset.boundLayout){ resetBtn.dataset.boundLayout='1'; resetBtn.addEventListener('click',()=>{ hidden=false; apply(false); try{ localStorage.removeItem('fb.layout.panelHidden'); }catch(_){} if(typeof flash==='function') flash('Layout reset'); }); }
   }
   function reverseRange(){
     if(window.__procBlock&&window.__procBlock()) return;

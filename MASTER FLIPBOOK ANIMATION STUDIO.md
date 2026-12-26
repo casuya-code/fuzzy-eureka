@@ -1167,6 +1167,11 @@ How to place text:
 ### 17.11 Keyboard shortcuts (queue 41 pass 1)
 - **Shortcuts panel:** Shortcuts button opens map; action shortcuts (play/prev/next/new/dup/onion/undo/redo/copy/paste/delete) are rebindable and persisted in localStorage; reset defaults available.
 - **Limits:** tool-key shortcuts shown but not customizable in this pass; no chord sequences, no profile import/export, no conflict warnings.
+
+### 17.12 Workspace layout & onboarding (queue 42 pass 1)
+- **Layout:** side panel visibility persisted (`fb.layout.panelHidden`), Reset layout button.
+- **Onboarding/accessibility:** dismissible first-run tip; basic aria labels/roles on key controls/regions.
+- **Limits:** no named layout presets, no full panel redesign, no localization/i18n, no full tutorials.
 - **Pivot X/Y:** per-layer pivot (`px/py`) saved in project JSON, used by Rotate/Scale tool actions, shown as crosshair for Move/Rotate/Scale.
 - **Limits:** no draggable on-canvas pivot/transform handle, no general layer align/distribute buttons, no full selection transform box; onion controls already present.
 
