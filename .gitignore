@@ -23,6 +23,26 @@ yarn-error.log*
 
 # Python / temp
 __pycache__/
+
+# Local fixture/output files
+_ids.txt
+_used_ids.txt
+great-mb-heist-*.json
+full_page.png
+stamp_*.png
+*-check.png
+*-final.png
+
+# Test/tool artifacts
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+playwright-report/
+test-results/
+.cache/
+*.tmp
+*.bak
+*~
 *.pyc
 
 # Local editor settings
