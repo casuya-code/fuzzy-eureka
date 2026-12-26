@@ -1121,6 +1121,12 @@ How to place text:
 - **Chroma:** chromatic offset effect.
 - **Scope:** per active layer visual effects.
 
+### 17.3b Filter stack (per layer, queue 29 pass 1)
+- **What it is:** an ordered per-layer filter stack (top to bottom) for Drop shadow, Blur, Glow, Bevel, Gradient glow, and Color adjust (plus Chroma). Add filters from the Layer panel, reorder with arrows, toggle on/off, edit params, or Clear stack.
+- **Order matters:** filters apply in stack order (e.g. shadow before blur vs blur before shadow looks different).
+- **Compatibility:** existing flat layer FX controls still work and stay synced. Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded and copied/pasted with layer FX.
+- **Limits (pass 1):** no per-keyframe filter animation/tweening, no SVG filter export parity, motion blur amount/angle remains a separate legacy control.
+
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
 
