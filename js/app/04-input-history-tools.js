@@ -333,6 +333,9 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
       const top=$('txtOp'); if(top) top.value=String(Math.round((hit.opacity==null?1:hit.opacity)*100));
       const tfill=$('txtFill'); if(tfill) tfill.value=hit.color||'#16202b';
       const tstroke=$('txtStroke'); if(tstroke) tstroke.value=hit.stroke||'#000000';
+      const tdyn=$('txtDynamic'); if(tdyn) tdyn.checked=!!hit.dynamic;
+      const tsp=$('txtSpacing'); if(tsp) tsp.value=String(+hit.spacing||0);
+      const tpath=$('txtPath'); if(tpath) tpath.value=hit.textPath||'';
       render(); flash('Text object selected (drag to move, or edit fields then Apply text)');
       drw=null; return;
     }
@@ -343,7 +346,10 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.se
     const opacity = Math.max(0,Math.min(1,(+($('txtOp')?.value ?? 100)||0)/100));
     const fill = ($('txtFill')&&$('txtFill').value) || color || '#16202b';
     const stroke = ($('txtStroke')&&$('txtStroke').value) || '#000000';
-    const obj={id:'txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),x:Math.round(p.x),y:Math.round(p.y),text:txt,font:ff,size:fs,color:fill,stroke,outline,align,lineHeight,opacity,layer:cur.l};
+    const dynamic = !!($('txtDynamic') && $('txtDynamic').checked);
+    const spacing = Math.max(-20,Math.min(80,+($('txtSpacing')?.value||0)||0));
+    const textPath = ($('txtPath')&&$('txtPath').value)||'';
+    const obj={id:'txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),x:Math.round(p.x),y:Math.round(p.y),text:txt,font:ff,size:fs,color:fill,stroke,outline,align,lineHeight,opacity,layer:cur.l,dynamic,spacing,...(textPath?{textPath}:{} )};
     fr.txt.push(obj); window.__selTextId=obj.id;
     render(); thumb(cur.f); save(); drw=null; if(window.__editMultiFramesApply) window.__editMultiFramesApply(); flash('Text object added (editable)');
     return;
