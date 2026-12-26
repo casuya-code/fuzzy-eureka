@@ -335,7 +335,8 @@ const USER_MANUAL_SECTIONS=[
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
     ['Backdrop / UI Stamps','Quick background/window/grid helpers and built-in UI stamp selection.'],
-    ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1); also version history UI shows saved project versions (fb.version) with browse/recover controls.'],
+    ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1).'],
+    ['Version history / recovery snapshots (queue 40 pass 1)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Click Versions to open the history panel, select a version, then Recover. Clear all history removes local snapshots. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
     ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.'],
     ['Pose step 12/24 + Track mode','Toggles a pose-step workflow: switches to 24 FPS render and turns global on-twos off so rig pose keys can be placed on 12 FPS (twos), marks even timeline frames, and shows the current mode in the Track readout. Toggling off restores the previous FPS and global on-twos setting and clears the marks.']
   ]},
@@ -1032,6 +1033,31 @@ function setupFrameMeta(){
   function setupGrid(){
     ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); try{ if(['onMode','on','onNext','onAlpha','onTint','onKeys'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.onion')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.onion', JSON.stringify(p)); } if(['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.view')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.view', JSON.stringify(p)); } }catch(_){} }); });
     ;['apx','apy'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.boundPivot) return; el.dataset.boundPivot='1'; const fn=()=>{ const L=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!L) return; L.px=Math.max(0,Math.min(1,+(document.getElementById('apx')?.value ?? 0.5))); L.py=Math.max(0,Math.min(1,+(document.getElementById('apy')?.value ?? 0.5))); if(window.render) window.render(); if(typeof save==='function') save(); }; el.addEventListener('input',fn); el.addEventListener('change',fn); });
+
+    // queue 40 pass 1: version history UI
+    window.__refreshVersionHistory=function(){
+      try{
+        const vs=Number(localStorage.getItem('fb.version')||0);
+        const ls=document.getElementById('svList'); if(!ls) return;
+        if(!vs){ ls.innerHTML='<span style="color:#888">No versions yet</span>'; return; }
+        let html=''; let count=0;
+        for(let i=vs;i>=1;i--){
+          const raw=localStorage.getItem('fb.v'+i); if(!raw) continue;
+          try{ const vi=JSON.parse(raw); const d=new Date(vi.ts||0); count++; html+='<div class="svItem" data-v="'+i+'" style="padding:4px;margin:2px 0;border-bottom:1px solid #3e9fe8;cursor:pointer;font-size:12px"><b>V'+i+'</b> <span style="color:#aaa">'+(vi.n||'')+'</span><br><span style="color:#888">'+d.toLocaleString()+'</span></div>'; }catch(_){ }
+        }
+        if(!count){ ls.innerHTML='<span style="color:#888">No versions yet</span>'; return; }
+        ls.innerHTML=html;
+        ls.querySelectorAll('.svItem').forEach(el=>{ el.addEventListener('click',()=>{ ls.querySelectorAll('.svItem').forEach(x=>x.style.background=''); el.style.background='#1f3a4a'; window.__selectedVersion=Number(el.dataset.v); }); });
+      }catch(_){ }
+    };
+    window.__refreshVersionHistory();
+    const svRecover=document.getElementById('svRecover');
+    if(svRecover && !svRecover.dataset.boundV){ svRecover.dataset.boundV='1'; svRecover.addEventListener('click',()=>{ const v=window.__selectedVersion; if(!v){ flash('Select a version first'); return; } if(window.__recoverVersion) window.__recoverVersion(v); }); }
+    const svClearAll=document.getElementById('svClearAll');
+    if(svClearAll && !svClearAll.dataset.boundV){ svClearAll.dataset.boundV='1'; svClearAll.addEventListener('click',()=>{ if(window.__clearVersionHistory) window.__clearVersionHistory(); }); }
+    const svToggle=document.getElementById('svToggle');
+    if(svToggle && !svToggle.dataset.boundV){ svToggle.dataset.boundV='1'; svToggle.addEventListener('click',()=>{ const p=document.getElementById('svPanel'); if(!p) return; p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; window.__refreshVersionHistory(); }); }
+
     try{ const p=JSON.parse(localStorage.getItem('fb.onion')||'null'); if(p&&typeof p==='object'){ ['onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); } }catch(_){}
     try{ const p=JSON.parse(localStorage.getItem('fb.view')||'null'); if(p&&typeof p==='object'){ ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); } }catch(_){}
     window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked);
