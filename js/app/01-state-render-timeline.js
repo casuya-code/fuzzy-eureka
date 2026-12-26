@@ -424,6 +424,191 @@ function avaDrawTextObject(c,t,opts){
   }
   c.restore();
 }
+/* ------------------------------ Per-layer filter stack (queue 29) ------------------------------ */
+const FX_STACK_DEFAULTS={
+  blur:{r:6}, chroma:{shift:3}, adjust:{sat:100,hue:0,bri:100,con:100,inv:false},
+  glow:{r:18,color:'#7df9ff'}, shadow:{dx:6,dy:6,blur:5,color:'#000000',alpha:0.6},
+  bevel:{size:2,hi:'#ffffff',lo:'#000000'}, gglow:{r:18,c1:'#7df9ff',c2:'#ff5fc7'}
+};
+const FX_STACK_LABELS={blur:'Blur',chroma:'Chroma',adjust:'Color adjust',glow:'Glow',shadow:'Drop shadow',bevel:'Bevel',gglow:'Gradient glow'};
+function fxClampNum(v,min,max,def){const n=+v;return Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;}
+function fxColor(v,def){v=String(v||'');if(/^#[0-9a-f]{6}$/i.test(v))return v.toLowerCase();if(/^#[0-9a-f]{3}$/i.test(v))return ('#'+v[1]+v[1]+v[2]+v[2]+v[3]+v[3]).toLowerCase();return def;}
+function fxNormalizeItem(it,idx){
+  if(!it||typeof it!=='object')return null;
+  const type=String(it.type||''),d=FX_STACK_DEFAULTS[type];if(!d)return null;
+  const o={id:String(it.id||('fx_'+type+'_'+(idx||0))),type,on:it.on!==false};
+  if(type==='blur')o.r=fxClampNum(it.r,0,40,d.r);
+  else if(type==='chroma')o.shift=fxClampNum(it.shift,0,30,d.shift);
+  else if(type==='adjust'){o.sat=fxClampNum(it.sat,0,200,d.sat);o.hue=fxClampNum(it.hue,-180,180,d.hue);o.bri=fxClampNum(it.bri,0,200,d.bri);o.con=fxClampNum(it.con,0,200,d.con);o.inv=!!it.inv;}
+  else if(type==='glow'){o.r=fxClampNum(it.r,0,80,d.r);o.color=fxColor(it.color,d.color);}
+  else if(type==='shadow'){o.dx=fxClampNum(it.dx,-200,200,d.dx);o.dy=fxClampNum(it.dy,-200,200,d.dy);o.blur=fxClampNum(it.blur,0,40,d.blur);o.color=fxColor(it.color,d.color);o.alpha=fxClampNum(it.alpha,0,1,d.alpha);}
+  else if(type==='bevel'){o.size=fxClampNum(it.size,0,20,d.size);o.hi=fxColor(it.hi,d.hi);o.lo=fxColor(it.lo,d.lo);}
+  else if(type==='gglow'){o.r=fxClampNum(it.r,0,80,d.r);o.c1=fxColor(it.c1,d.c1);o.c2=fxColor(it.c2,d.c2);}
+  return o;
+}
+function fxStackNormalizeList(list){return Array.isArray(list)?list.map(fxNormalizeItem).filter(Boolean):[];}
+function fxStackExplicit(m){return (m&&Array.isArray(m.fxStack))?fxStackNormalizeList(m.fxStack):null;}
+function fxStackFromLegacy(m){
+  m=m||{};const out=[];
+  const blur=+m.blur||0;if(blur>0)out.push(fxNormalizeItem({id:'fx_blur',type:'blur',on:true,r:blur},0));
+  const sat=(m.sat==null?100:+m.sat),hue=(+m.hue||0),bri=(m.bri==null?100:+m.bri),con=(m.con==null?100:+m.con);
+  if(sat!==100||hue!==0||bri!==100||con!==100||m.inv)out.push(fxNormalizeItem({id:'fx_adjust',type:'adjust',on:true,sat,hue,bri,con,inv:!!m.inv},out.length));
+  const chrom=+m.chroma||0;if(chrom>0)out.push(fxNormalizeItem({id:'fx_chroma',type:'chroma',on:true,shift:chrom},out.length));
+  const g=(typeof layerGlow==='function')?layerGlow(m):((m.glowOn===undefined?((+m.glow||0)>0):!!m.glowOn)?(+m.glow||0):0);
+  if(g>0)out.push(fxNormalizeItem({id:'fx_glow',type:'glow',on:true,r:g,color:m.glowC||'#7df9ff'},out.length));
+  const sh=+m.shadow||0;if(sh>0)out.push(fxNormalizeItem({id:'fx_shadow',type:'shadow',on:true,dx:(m.sx==null?6:+m.sx),dy:(m.sy==null?6:+m.sy),blur:Math.max(1,sh/2),color:'#000000',alpha:Math.min(1,sh)},out.length));
+  return out;
+}
+function fxStackEnsure(m){if(!m)return[];m.fxStack=Array.isArray(m.fxStack)?fxStackNormalizeList(m.fxStack):fxStackFromLegacy(m);return m.fxStack;}
+function fxStackSyncFlat(m){
+  if(!m)return;const st=fxStackExplicit(m)||[];
+  const first=(type)=>st.find(it=>it.on&&it.type===type);
+  const b=first('blur');m.blur=b?b.r:0;
+  const c=first('chroma');m.chroma=c?c.shift:0;
+  const a=first('adjust');if(a){m.sat=a.sat;m.hue=a.hue;m.bri=a.bri;m.con=a.con;m.inv=!!a.inv;}else{m.sat=100;m.hue=0;m.bri=100;m.con=100;m.inv=false;}
+  const g=first('glow');if(g){m.glow=g.r;m.glowOn=true;m.glowC=g.color;}else{m.glow=0;m.glowOn=false;if(!m.glowC)m.glowC='#7df9ff';}
+  const sh=first('shadow');if(sh){m.shadow=sh.alpha;m.sx=sh.dx;m.sy=sh.dy;}else{m.shadow=0;}
+}
+function fxStackSyncLegacy(m,type){
+  if(!m||!Array.isArray(m.fxStack))return;let st=fxStackNormalizeList(m.fxStack);
+  const upsert=(params,active,defId)=>{const j=st.findIndex(it=>it.type===type);if(!active){if(j>=0)st.splice(j,1);return;}if(j>=0)st[j]=fxNormalizeItem(Object.assign({},st[j],params,{on:true}),j);else st.push(fxNormalizeItem(Object.assign({id:defId||('fx_'+type),type,on:true},params),st.length));};
+  if(type==='blur'){const v=+m.blur||0;upsert({r:v},v>0);}
+  else if(type==='chroma'){const v=+m.chroma||0;upsert({shift:v},v>0);}
+  else if(type==='adjust'){const sat=(m.sat==null?100:+m.sat),hue=(+m.hue||0),bri=(m.bri==null?100:+m.bri),con=(m.con==null?100:+m.con),inv=!!m.inv;const active=sat!==100||hue!==0||bri!==100||con!==100||inv;upsert({sat,hue,bri,con,inv},active);}
+  else if(type==='glow'){const g=(typeof layerGlow==='function')?layerGlow(m):((m.glowOn===undefined?((+m.glow||0)>0):!!m.glowOn)?(+m.glow||0):0);upsert({r:g,color:m.glowC||'#7df9ff'},g>0);}
+  else if(type==='shadow'){const sh=+m.shadow||0,j=st.findIndex(it=>it.type==='shadow'),col=(j>=0&&st[j].color)||'#000000';upsert({dx:(m.sx==null?6:+m.sx),dy:(m.sy==null?6:+m.sy),blur:Math.max(1,sh/2),color:col,alpha:Math.min(1,sh)},sh>0);}
+  m.fxStack=st;
+  if(window.__renderFilterStackUI)window.__renderFilterStackUI();
+}
+window.__fxStackEnsure=fxStackEnsure;
+window.__fxStackSyncLegacy=fxStackSyncLegacy;
+window.__fxStackSyncFlat=fxStackSyncFlat;
+window.__layerFxStackGet=function(m){const ex=fxStackExplicit(m);return ex!=null?ex:fxStackFromLegacy(m);};
+window.__fxStackRemoveTypes=function(m,types){
+  if(!m||!Array.isArray(m.fxStack))return;const rem=new Set(types||[]);m.fxStack=fxStackNormalizeList(m.fxStack).filter(it=>!rem.has(it.type));fxStackSyncFlat(m);
+  if(window.__fxStackSyncControls)window.__fxStackSyncControls(m);
+  if(window.__renderFilterStackUI)window.__renderFilterStackUI();
+};
+function fxStackSilhouette(src,color,alpha){
+  const cv=mk(),x=cv.getContext('2d');x.drawImage(src,0,0);x.globalCompositeOperation='source-in';x.globalAlpha=(alpha==null?1:alpha);x.fillStyle=color||'#000000';x.fillRect(0,0,W,H);return cv;
+}
+function fxStackApplyStack(m,src,list){
+  let cur=src;const st=Array.isArray(list)?fxStackNormalizeList(list):(fxStackExplicit(m)||[]);
+  for(const raw of st){
+    if(!raw||!raw.on)continue;const it=fxNormalizeItem(raw,0);if(!it)continue;
+    const dst=mk(),d=dst.getContext('2d');
+    if(it.type==='blur'){
+      if(it.r<=0)continue;d.filter='blur('+it.r+'px)';d.drawImage(cur,0,0);d.filter='none';cur=dst;
+    }else if(it.type==='chroma'){
+      const red=fxStackSilhouette(cur,'rgba(255,0,80,0.9)'),cyan=fxStackSilhouette(cur,'rgba(0,200,255,0.9)');
+      d.globalAlpha=0.85;d.drawImage(red,-it.shift,0);d.drawImage(cyan,it.shift,0);d.globalAlpha=1;d.drawImage(cur,0,0);cur=dst;
+    }else if(it.type==='adjust'){
+      d.filter='saturate('+it.sat+'%) hue-rotate('+it.hue+'deg) brightness('+it.bri+'%) contrast('+it.con+'%) invert('+(it.inv?1:0)+')';d.drawImage(cur,0,0);d.filter='none';cur=dst;
+    }else if(it.type==='glow'){
+      if(it.r>0){d.shadowColor=it.color;d.shadowBlur=it.r;d.drawImage(cur,0,0);d.shadowColor='transparent';d.shadowBlur=0;}else d.drawImage(cur,0,0);cur=dst;
+    }else if(it.type==='shadow'){
+      const sil=fxStackSilhouette(cur,it.color,1);
+      d.save();d.globalAlpha=it.alpha;d.filter='blur('+it.blur+'px)';d.drawImage(sil,it.dx,it.dy);d.restore();d.drawImage(cur,0,0);cur=dst;
+    }else if(it.type==='bevel'){
+      const hi=fxStackSilhouette(cur,it.hi,1),lo=fxStackSilhouette(cur,it.lo,1),sz=it.size;
+      if(sz>0){d.save();d.globalAlpha=0.85;d.drawImage(lo,sz,sz);d.drawImage(hi,-sz,-sz);d.restore();}
+      d.drawImage(cur,0,0);cur=dst;
+    }else if(it.type==='gglow'){
+      let sil=fxStackSilhouette(cur,'#ffffff',1);
+      const tinted=mk(),tg=tinted.getContext('2d');const gr=tg.createLinearGradient(0,0,W,H);gr.addColorStop(0,it.c1);gr.addColorStop(1,it.c2);
+      tg.drawImage(sil,0,0);tg.globalCompositeOperation='source-in';tg.fillStyle=gr;tg.fillRect(0,0,W,H);sil=tinted;
+      if(it.r>0){d.save();d.globalAlpha=0.9;d.filter='blur('+it.r+'px)';d.drawImage(sil,0,0);d.restore();d.save();d.globalAlpha=0.5;d.filter='blur('+Math.max(1,it.r*0.35)+'px)';d.drawImage(sil,0,0);d.restore();}
+      d.drawImage(cur,0,0);cur=dst;
+    }
+  }
+  return cur;
+}
+window.__fxStackApplyToCanvas=function(m,src,list){return fxStackApplyStack(m,src,list);};
+function fxStackSmear(src,vb,angleDeg,m){
+  if(vb<=0)return src;const out=mk(),d=out.getContext('2d'),a=(+angleDeg||0)*Math.PI/180,dx=Math.cos(a)*vb,dy=Math.sin(a)*vb,n=Math.max(2,Math.ceil(vb/2));
+  for(let k=n;k>=1;k--){d.globalAlpha=Math.min(1,(m.o==null?1:+m.o)*0.5*(0.12+0.5*(1-k/n)));d.drawImage(src,dx*k,dy*k);}
+  d.globalAlpha=1;d.drawImage(src,0,0);return out;
+}
+window.__fxStackSyncControls=function(m){
+  if(!m)return;const set=(id,v)=>{const el=document.getElementById(id);if(el&&document.activeElement!==el)el.value=String(v);};const txt=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};
+  const b=Math.round(+m.blur||0);set('layBlur',b);txt('layBlurV',b);set('mblur',+m.blur||0);
+  const c=Math.round(+m.chroma||0);set('layChroma',c);txt('layChromaV',c);set('chroma',+m.chroma||0);
+  const sat=(m.sat==null?100:+m.sat),hue=(+m.hue||0),bri=(m.bri==null?100:+m.bri),con=(m.con==null?100:+m.con);
+  set('laySat',sat);txt('laySatV',sat+'%');set('layHue',hue);txt('layHueV',hue);set('layBri',bri);txt('layBriV',bri+'%');set('layCon',con);txt('layConV',con+'%');
+  const linv=document.getElementById('layInv');if(linv)linv.checked=!!m.inv;
+  const gi=document.getElementById('glowI');if(gi)gi.value=String(+m.glow||0);const gc=document.getElementById('glowC');if(gc)gc.value=m.glowC||'#7df9ff';
+  set('shAmt',m.shadow==null?0:m.shadow);set('shX',m.sx==null?6:m.sx);set('shY',m.sy==null?6:m.sy);
+  if(window.__syncGlowUI)window.__syncGlowUI();
+};
+window.__fxStackAfterEdit=function(m,rebuild){
+  if(!m)return;m.fxStack=fxStackNormalizeList(m.fxStack);fxStackSyncFlat(m);
+  if(window.__fxStackSyncControls)window.__fxStackSyncControls(m);
+  if(rebuild!==false&&window.__renderFilterStackUI)window.__renderFilterStackUI();
+  if(typeof render==='function')render();if(typeof markAllThumbs==='function')markAllThumbs();else if(typeof markThumb==='function'&&typeof cur!=='undefined')markThumb(cur.f);
+  if(typeof save==='function')save();
+};
+function fxStackParamHtml(it){
+  const num=(key,label,min,max,step)=>`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="number" data-fx-key="${key}" min="${min}" max="${max}" step="${step||1}" value="${it[key]}" style="width:48px"></label>`;
+  const col=(key,label)=>`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="color" data-fx-key="${key}" value="${it[key]}"></label>`;
+  if(it.type==='blur')return num('r','Radius',0,40,1);
+  if(it.type==='chroma')return num('shift','Shift',0,30,1);
+  if(it.type==='adjust')return num('sat','Sat',0,200,1)+num('hue','Hue',-180,180,1)+num('bri','Bri',0,200,1)+num('con','Con',0,200,1)+`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)"><input type="checkbox" data-fx-key="inv" ${it.inv?'checked':''}>Inv</label>`;
+  if(it.type==='glow')return num('r','Radius',0,80,1)+col('color','Color');
+  if(it.type==='shadow')return num('dx','X',-200,200,1)+num('dy','Y',-200,200,1)+num('blur','Blur',0,40,1)+num('alpha','Alpha',0,1,0.05)+col('color','Color');
+  if(it.type==='bevel')return num('size','Size',0,20,1)+col('hi','Highlight')+col('lo','Shadow');
+  if(it.type==='gglow')return num('r','Radius',0,80,1)+col('c1','Color 1')+col('c2','Color 2');
+  return '';
+}
+window.__renderFilterStackUI=function(){
+  const host=document.getElementById('fxStackList');if(!host)return;
+  window.__filterStackBindUI&&window.__filterStackBindUI();
+  const m=(typeof LM!=='undefined'&&LM&&typeof cur!=='undefined'&&cur&&LM[cur.l])?LM[cur.l]:null;
+  const hint=document.getElementById('fxStackHint');
+  if(!m){host.innerHTML='<div style="font-size:11px;color:var(--mu)">Select a layer to edit its filter stack.</div>';if(hint)hint.textContent='';return;}
+  const explicit=Array.isArray(m.fxStack),st=explicit?fxStackNormalizeList(m.fxStack):fxStackFromLegacy(m);
+  if(!st.length){host.innerHTML='<div style="font-size:11px;color:var(--mu)">No filters on this layer.</div>';}
+  else{
+    const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    host.innerHTML=st.map((it,idx)=>`<div class="fxStackRow" data-idx="${idx}" data-fx-id="${esc(it.id)}" data-fx-type="${it.type}" style="border:1px solid rgba(128,128,128,.28);border-radius:4px;padding:3px 4px;display:flex;flex-direction:column;gap:3px">
+      <div style="display:flex;align-items:center;gap:4px">
+        <input type="checkbox" data-fx-act="toggle" ${it.on?'checked':''} title="Enable or disable filter">
+        <span style="flex:1;font-size:12px;text-align:left">${idx+1}. ${FX_STACK_LABELS[it.type]||it.type}${it.on?'':' <span style="color:var(--mu)">(off)</span>'}</span>
+        <button type="button" data-fx-act="up" title="Move filter up">&uarr;</button>
+        <button type="button" data-fx-act="down" title="Move filter down">&darr;</button>
+        <button type="button" data-fx-act="remove" title="Remove filter">x</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">${fxStackParamHtml(it)}</div>
+    </div>`).join('');
+  }
+  if(hint)hint.textContent=explicit?'Stack active. Filters apply top to bottom.':'Legacy flat FX shown. Edit/add/reorder a filter to activate the ordered stack.';
+};
+window.__filterStackBindUI=function(){
+  const host=document.getElementById('fxStackList');if(!host||host.dataset.fxBound==='1')return;host.dataset.fxBound='1';
+  const getM=()=>((typeof LM!=='undefined'&&LM&&typeof cur!=='undefined'&&cur&&LM[cur.l])?LM[cur.l]:null);
+  host.addEventListener('click',e=>{
+    const t=e.target;if(!t||!t.dataset)return;const row=t.closest&&t.closest('.fxStackRow');if(!row)return;const m=getM();if(!m)return;const list=fxStackEnsure(m);const id=row.dataset.fxId;const idx=list.findIndex(it=>it.id===id);if(idx<0)return;
+    const act=t.dataset.fxAct;if(!act)return;
+    if(act==='toggle'){list[idx].on=!!t.checked;}
+    else if(act==='up'){if(idx<=0)return;const tmp=list[idx-1];list[idx-1]=list[idx];list[idx]=tmp;}
+    else if(act==='down'){if(idx>=list.length-1)return;const tmp=list[idx+1];list[idx+1]=list[idx];list[idx]=tmp;}
+    else if(act==='remove'){list.splice(idx,1);}
+    else return;
+    window.__fxStackAfterEdit(m,true);
+    if(typeof flash==='function'&&act!=='toggle')flash('Filter stack updated ('+FX_STACK_LABELS[list[idx]&&list[idx].type||'']+')');
+  });
+  host.addEventListener('input',e=>{
+    const t=e.target;if(!t||!t.dataset||!t.dataset.fxKey)return;const row=t.closest&&t.closest('.fxStackRow');if(!row)return;const m=getM();if(!m)return;const list=fxStackEnsure(m);const idx=list.findIndex(it=>it.id===row.dataset.fxId);if(idx<0)return;
+    const key=t.dataset.fxKey;const item=list[idx];item[key]=(t.type==='checkbox')?!!t.checked:(t.type==='color'?t.value:+t.value);
+    list[idx]=fxNormalizeItem(item,idx);window.__fxStackAfterEdit(m,false);
+    const rowNow=host.querySelector('.fxStackRow[data-fx-id="'+String(row.dataset.fxId).replace(/"/g,'')+'"]');if(rowNow){const ck=rowNow.querySelector('[data-fx-act="toggle"]');if(ck)ck.checked=!!list[idx].on;}
+  });
+  const add=document.getElementById('fxStackAdd');if(add&&!add.dataset.fxBound){add.dataset.fxBound='1';add.onchange=()=>{
+    const type=add.value;add.value='';if(!type)return;if(window.__procBlock&&window.__procBlock())return;const m=getM();if(!m)return;const list=fxStackEnsure(m);
+    list.push(fxNormalizeItem({id:'fx_'+type+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,5),type,on:true},list.length));
+    window.__fxStackAfterEdit(m,true);if(typeof flash==='function')flash((FX_STACK_LABELS[type]||type)+' filter added');
+  };}
+  const clr=document.getElementById('fxStackClear');if(clr&&!clr.dataset.fxBound){clr.dataset.fxBound='1';clr.onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=getM();if(!m)return;m.fxStack=[];window.__fxStackAfterEdit(m,true);if(typeof flash==='function')flash('Filter stack cleared');};}
+};
 function compose(fr,c,opts={}){
   const _tlEngine=window.AvaTimeline;
   const L=(opts&&opts.layers)||LM;
@@ -466,7 +651,8 @@ function compose(fr,c,opts={}){
     const _py = _cam ? ((+_cam.y||H/2) - H/2) * (1 - _depth) : 0;
     const ox0=pOff[0]+_px, oy0=pOff[1]+_py;
     c.globalCompositeOperation = m.blend || 'source-over';
-    const glow=layerGlow(m); if(glow>0){c.shadowColor=m.glowC||'#7df9ff';c.shadowBlur=glow}
+    const _fxStack = Array.isArray(m.fxStack) ? fxStackNormalizeList(m.fxStack) : null;
+    const glow=layerGlow(m); if(!_fxStack && glow>0){c.shadowColor=m.glowC||'#7df9ff';c.shadowBlur=glow}
     const blur = +m.blur||0;
     const chrom = +m.chroma||0;
     const sat = (m.sat==null?100:+m.sat);
@@ -485,7 +671,7 @@ function compose(fr,c,opts={}){
       if((m.type==='rig'||m.type==='bone')){
         const pose=(fr.rig&&fr.rig[i])||m.rig; if(pose){
           target.save(); if(ox||oy) target.translate(ox,oy);
-          drawRig(target,pose,{glow:glow,glowC:m.glowC,_li:i}); drawRigProp(target,pose);
+          drawRig(target,pose,{glow:_fxStack?0:glow,glowC:m.glowC,_li:i}); drawRigProp(target,pose);
           target.restore();
         }
       } else {
@@ -555,6 +741,30 @@ function compose(fr,c,opts={}){
         else target.drawImage(q,ox,oy);
       }
     };
+    if(_fxStack){
+      const _src=mk(), _sx=_src.getContext('2d');
+      const _prevRaw=window.__filterStackRaw; window.__filterStackRaw=true;
+      try { drawLayerBase(_sx); } finally { window.__filterStackRaw=_prevRaw; }
+      const _masks=((typeof window.__layerMasks==='function')?window.__layerMasks(m):((m.mask!=null)?[m.mask]:[])).filter(mi=>mi!=null&&L[mi]&&mi!==i);
+      if(_masks.length){
+        const _mode=(typeof window.__maskMode==='function')?window.__maskMode(m):(m.maskMode||'alpha');
+        for(const mi of _masks){
+          const _mc=mk(), _mx=_mc.getContext('2d');
+          try { drawMask(_mx,mi,fr,0,new Set([i])); } catch(_){ }
+          if(window.__applyMaskModeToCanvas) window.__applyMaskModeToCanvas(_mx,_mode);
+          _sx.save(); _sx.globalCompositeOperation='destination-in'; _sx.drawImage(_mc,0,0); _sx.restore();
+        }
+      }
+      let _out=fxStackApplyStack(m,_src,_fxStack);
+      const _fi=window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr));
+      const _vel=window.__upgradeVelDir?window.__upgradeVelDir(m,_fi,fr):null;
+      const _vb=_vel?_vel.len:(+m.vblur||0);
+      if(_vb>0)_out=fxStackSmear(_out,_vb,_vel?_vel.ang:(+m.vangle||0),m);
+      c.shadowBlur=0; c.shadowColor='transparent'; c.filter='none';
+      c.save(); c.globalAlpha=_baseAlpha; c.globalCompositeOperation=m.blend||'source-over'; c.drawImage(_out,0,0); c.restore();
+      c.restore();
+      return;
+    }
     if(blur>0 || sat!==100 || hue!==0 || bri!==100 || con!==100 || inv) c.filter = `blur(${blur}px) saturate(${sat}%) hue-rotate(${hue}deg) brightness(${bri}%) contrast(${con}%) invert(${inv})`;
     if(chrom>0){
       // simple chromatic aberration: render layer once, then tint-offset copies

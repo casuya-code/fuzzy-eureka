@@ -300,6 +300,7 @@ function syncRigUI(){
   if(window.__syncGlowUI) window.__syncGlowUI();
   const st=$('rigPoseStatus'); if(st) st.textContent=rigPoseStatusText();
   renderPoseList();
+  if(window.__renderFilterStackUI) window.__renderFilterStackUI();
 }
 window.__rigPoseStatusText=rigPoseStatusText;
 $('rgc').oninput=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();p.stroke=e.target.value;commitRigPose(p)};

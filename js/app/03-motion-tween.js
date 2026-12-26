@@ -460,8 +460,8 @@ let _procScratchCv=null;const _procScratch=()=>_procScratchCv||(_procScratchCv=m
 const lay=()=>{const m=LM[cur.l];if(!m)return _procScratch();if(m.s&&m.sc)return m.sc;if(m._sceneScript||m._specAnim)return _procScratch();const f=frames[cur.f];const q=f&&f.c&&f.c[cur.l];return q||_procScratch()},lc=()=>lay().getContext('2d');
 function bindLayerFX(){
   const lb=$('lblend'); if(lb) lb.onchange=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m) lb.value=m.blend||'source-over'; return; } if(!LM[cur.l])return; LM[cur.l].blend=lb.value; render(); frames.forEach((_,k)=>thumb(k)); save(); };
-  const mb=$('mblur'); if(mb) mb.oninput=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m) mb.value=String(+m.blur||0); return; } if(!LM[cur.l])return; LM[cur.l].blur=+mb.value||0; render(); frames.forEach((_,k)=>thumb(k)); save(); };
-  const cb=$('chroma'); if(cb) cb.oninput=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m) cb.value=String(+m.chroma||0); return; } if(!LM[cur.l])return; LM[cur.l].chroma=+cb.value||0; render(); frames.forEach((_,k)=>thumb(k)); save(); };
+  const mb=$('mblur'); if(mb) mb.oninput=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m) mb.value=String(+m.blur||0); return; } if(!LM[cur.l])return; LM[cur.l].blur=+mb.value||0; if(window.__fxStackSyncLegacy)window.__fxStackSyncLegacy(LM[cur.l],'blur'); render(); frames.forEach((_,k)=>thumb(k)); save(); };
+  const cb=$('chroma'); if(cb) cb.oninput=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=LM[cur.l]; if(m) cb.value=String(+m.chroma||0); return; } if(!LM[cur.l])return; LM[cur.l].chroma=+cb.value||0; if(window.__fxStackSyncLegacy)window.__fxStackSyncLegacy(LM[cur.l],'chroma'); render(); frames.forEach((_,k)=>thumb(k)); save(); };
   const em=$('eraseMode'); if(em) em.onchange=()=>{ eraseMode=em.value; };
 }
 let eraseMode='normal';

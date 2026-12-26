@@ -229,6 +229,7 @@ function syncUI(){
     }
   }
   symRenderList();
+  if(window.__renderFilterStackUI) window.__renderFilterStackUI();
 }
 $('parBind').onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return;
@@ -272,7 +273,7 @@ const _maskModeEl=$('maskMode'); if(_maskModeEl){ _maskModeEl.onchange=()=>{ if(
 const _showMaskOverlay=$('showMaskOverlay'); if(_showMaskOverlay){ _showMaskOverlay.onchange=()=>{ try{ if(typeof render==='function') render(); }catch(_){} }; }
 $('grpSet') && ($('grpSet').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l],v=$('grpL').value; if(!m||v==='') return flash('Pick a folder layer'); const gi=+v; if(gi===cur.l || !LM[gi] || LM[gi].type!=='folder') return flash('Pick a valid folder layer'); if(m.type==='folder'){let a=LM[gi],_c=0;while(a&&a.type==='folder'&&a.group!=null&&_c++<8){if(a.group===cur.l)return flash('Cannot nest a folder inside itself');a=LM[a.group];}} m.group=gi; buildLY(); sync(); save(); flash('Layer moved into folder');});
 $('grpClear') && ($('grpClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;const m=LM[cur.l]; if(!m) return; delete m.group; buildLY(); sync(); save(); flash('Layer folder cleared');});
-function layerFX(id,key,scale=1){const el=$(id);if(el)el.oninput=()=>{if(window.__procBlock&&window.__procBlock()){const m=LM[cur.l];if(m)el.value=String((m[key]||0)/scale);return;}const m=LM[cur.l];if(!m)return;el.value=String(el.value);m[key]=+el.value*scale;render();markAllThumbs();save()}}
+function layerFX(id,key,scale=1){const el=$(id);if(el)el.oninput=()=>{if(window.__procBlock&&window.__procBlock()){const m=LM[cur.l];if(m)el.value=String((m[key]||0)/scale);return;}const m=LM[cur.l];if(!m)return;el.value=String(el.value);m[key]=+el.value*scale;if((key==='shadow'||key==='sx'||key==='sy')&&window.__fxStackSyncLegacy)window.__fxStackSyncLegacy(m,'shadow');render();markAllThumbs();save()}}
 layerFX('vbAmt','vblur');layerFX('vbAng','vangle');layerFX('shAmt','shadow');layerFX('shX','sx');layerFX('shY','sy');
 
 function drawBase(target,m,i,fr,ox,oy){
@@ -307,6 +308,7 @@ function __applyMaskModeToCanvas(maskCtx, mode){
     maskCtx.putImageData(img,0,0);
   }catch(_){ }
 }
+window.__applyMaskModeToCanvas=__applyMaskModeToCanvas;
 function drawMask(target,li,fr,depth,seen){
   depth = (+depth||0); if(depth>8) return false;
   seen = seen || new Set();
@@ -349,6 +351,7 @@ function drawMask(target,li,fr,depth,seen){
   return true;
 }
 function sceneDrawLayer(target,c,m,i,fr,ox,oy){
+  if(window.__filterStackRaw) return false;
   const fi=window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr));
   const vel=window.__upgradeVelDir?window.__upgradeVelDir(m,fi,fr):null;
   const vb=vel?vel.len:+m.vblur||0,sh=+m.shadow||0;
