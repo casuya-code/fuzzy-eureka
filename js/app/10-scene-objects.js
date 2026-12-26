@@ -230,6 +230,7 @@ function syncUI(){
   }
   symRenderList();
   if(window.__renderFilterStackUI) window.__renderFilterStackUI();
+  if(window.__sync3dUI) window.__sync3dUI();
 }
 $('parBind').onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return;

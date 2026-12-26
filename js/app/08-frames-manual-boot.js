@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-26.141';
+const USER_MANUAL_VERSION='2026-12-26.142';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -345,6 +345,7 @@ const USER_MANUAL_SECTIONS=[
     ['Layer FX (Blur / Chroma / Sat / Hue / Bright / Contrast / Tint / Invert)','Per-layer visual effects for active layer: blur, chromatic offset, saturation (0-200%), hue rotate (-180 to 180), brightness (0-200%), contrast (0-200%), tint color+amount (0-100%), and Invert toggle. Reset FX restores defaults; Copy/Paste FX transfers FX/depth settings between layers; FX preset applies quick looks (Grayscale/Sepia/Warm/Cool/Faded/High contrast). Saved/loaded with the project.'],
     ['Filter stack (per layer, queue 29 pass 1 + queue 30 color pass 1)','Layer panel Filter stack adds ordered per-layer filters (top to bottom): Blur, Chroma, Color adjust, Glow, Drop shadow, Bevel, Gradient glow, Tint, Advanced color. Use Add filter, then reorder with arrows, toggle on/off, edit params, or remove/clear. When the stack is active it is the source of truth and renders in order (so effect order matters, e.g. shadow before/after blur differs); legacy flat FX controls still work and stay synced. Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded in project JSON and copied/pasted with layer FX. Limits: no per-keyframe filter animation/tweening, no SVG filter export parity, and motion blur remains a separate legacy control.'],
     ['Layer Depth (camera parallax)','Per-layer Depth (0-200%, default 100%) controls simple camera parallax during camera playback/export/preview: lower than 100% moves less (farther background), higher moves more (closer foreground). Editor view stays un-cammed; depth is saved/loaded with the project.'],
+    ['Layer 2.5D transforms (queue 31 pass 1)','Layer panel 3D controls: RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px). When active, the rendered layer is projected as a 2.5D quad (perspective) in compose/preview/export. Saved/loaded with project. Limits (pass 1): static per-layer fields (not keyframed in timeline), no true 3D camera-plane tilt rendering (camera rx/ry/persp are interpolated/stored only), and vector/rig layers are projected as rendered bitmaps when 3D is active.'],
     ['Shape tween (basic/raster)','Workflow: draw a shape -> select with Lasso -> Set Shape A -> modify/draw target shape on same layer -> Shape Tween (generate frames). Bakes raster frames (simple point morph). Best for simple shapes.'],
     ['Shape tween range (vector, v2 scoped)','Vector panel: set From/To range on frames with compatible vector shapes (same shape count + same point count/topology). Use Shape tween range to morph across the range; Check compat explains mismatches. Optional shape hints pair start/end nodes for better correspondence. Easing is basic (linear/ease in/out/in-out). Timeline gets a shape-span marker (baked vector morph).'], 
     ['Props Import/Remove/Stamp tool','Import images as props (PNG/JPG/SVG), select in grid, stamp onto canvas. Remove deletes selected prop.'],
@@ -885,6 +886,10 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
     e.addEventListener('input',apply); e.addEventListener('change',apply);
   };
   bindDepth('layDepth','layDepthV');
+  (function(){
+    const bind=(id,key,def,min,max)=>{ const e=document.getElementById(id); if(!e||e.dataset.bound==='1') return; e.dataset.bound='1'; const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(m) e.value=String(m[key]==null?def:m[key]); return; } const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; let v=+e.value; if(!Number.isFinite(v)) v=def; if(min!=null) v=Math.max(min,v); if(max!=null) v=Math.min(max,v); m[key]=v; if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); else if(typeof markThumb==='function'&&typeof cur!=='undefined') markThumb(cur.f); if(typeof save==='function') save(); }; e.addEventListener('input',apply); e.addEventListener('change',apply); };
+    bind('layRotX','rotX',0,-180,180); bind('layRotY','rotY',0,-180,180); bind('layRotZ3d','rotZ3d',0,-180,180); bind('layZPos','zPos',0,-2000,2000); bind('layPersp3d','persp3d',800,120,4000);
+  })();
   const linv=document.getElementById('layInv');
   if(linv && linv.dataset.bound!=='1'){
     linv.dataset.bound='1';

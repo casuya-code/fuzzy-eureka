@@ -1133,6 +1133,12 @@ How to place text:
 - **Advanced color:** stack-only RGBA multiplier/offset transform (R*/G*/B*/A* and R+/G+/B+/A+).
 - **Limits (pass 1):** no Animate-style named color-effect presets beyond these controls, no SVG/CSS filter parity for stack/advanced effects, and advanced color is pixel-processed (not GPU-accelerated).
 
+### 17.4 2.5D layer transforms (queue 31 pass 1)
+- **Controls:** Layer panel RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px).
+- **Render:** when active, compose projects the rendered layer as a 2.5D quad (perspective) for preview/export.
+- **Camera:** camAt interpolates/carries `rx/ry/persp` keyframe fields when present.
+- **Limits (pass 1):** static per-layer fields (not timeline-keyframed), no true 3D camera-plane tilt rendering in camDraw, no keyed camera-layer UI, no z-depth sorting, 3D active layers are projected as bitmaps.
+
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
 
