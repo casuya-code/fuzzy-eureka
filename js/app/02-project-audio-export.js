@@ -1839,9 +1839,11 @@ for(const t of trk){
     src.connect(gn); let outNode=gn;
     if(off.createStereoPanner){const pn=off.createStereoPanner();pn.pan.value=Math.max(-1,Math.min(1,t.pan||0));gn.connect(pn);outNode=pn;}
     outNode.connect(off.destination);
-    const startAt=Math.max(0,outAt);
-    const stopAt=Math.max(startAt,outAt+sl.dur);
-    if(stopAt > startAt + 1e-4){ src.start(startAt,Math.max(0,sl.offset)); src.stop(stopAt); }
+    const qSamp=(v)=>Math.round(v*SR)/SR;
+    const startAt=qSamp(Math.max(0,outAt));
+    const stopAt=qSamp(Math.max(startAt,outAt+sl.dur));
+    const offS=qSamp(Math.max(0,sl.offset));
+    if(stopAt > startAt + (1/SR)){ src.start(startAt,offS); src.stop(stopAt); }
     continue;
   }
   const src=off.createBufferSource(); src.buffer=buf;
