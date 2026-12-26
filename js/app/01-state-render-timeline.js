@@ -73,13 +73,26 @@ const newFrame=()=>{const f={c:LM.map(mk),h:window.__upgradeHold?window.__upgrad
 const TOOLS=[['vec','Vector','V'],['brush','Brush','B'],['eraser','Eraser','E'],['fill','Fill','G'],['ink','Ink','K'],['bone','Bone','N'],['line','Line','L'],['rect','Box','R'],['ell','Ellipse','O'],['curve','Curve','C'],['text','Text','X'],['move','Move','M'],['rot','Rotate','T'],['scl','Scale','S'],['lasso','Lasso','A'],['stamp','Stamp','P'],['beam','Beam','Y']];
 $('tools').innerHTML=TOOLS.map(t=>`<button class="tb" data-t="${t[0]}">${t[1]}<i>${t[2]}</i></button>`).join('');
 const SW_BASE=['#16202b','#ffffff','#e5484d','#f5a524','#f7d84a','#46a758','#3e9fe8','#6e56cf','#ff8fb1','#8b5e3c','#8d99a6','#2fd1c5'];
-function swSaved(){ try{ const a=JSON.parse(localStorage.getItem('fb.swatches')||'[]'); return Array.isArray(a)?a.filter(x=>typeof x==='string'&&/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(x)).slice(0,24):[]; }catch(_){ return []; } }
-function swSave(list){ try{ localStorage.setItem('fb.swatches', JSON.stringify(list.slice(0,24))); }catch(_){} }
-function swRender(){ const sw=$('sw'); if(!sw) return; sw.innerHTML=''; [...SW_BASE, ...swSaved()].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c;}; sw.append(s);}); }
+function _swNorm(c){ c=(c||'').toLowerCase(); return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)?c:''; }
+function swSaved(){ try{ const a=JSON.parse(localStorage.getItem('fb.swatches')||'[]'); return Array.isArray(a)?a.map(_swNorm).filter(Boolean).slice(0,24):[]; }catch(_){ return []; } }
+function swSave(list){ try{ localStorage.setItem('fb.swatches', JSON.stringify(list.map(_swNorm).filter(Boolean).slice(0,24))); }catch(_){} }
+function swRecent(){ try{ const a=JSON.parse(localStorage.getItem('fb.recentColors')||'[]'); return Array.isArray(a)?a.map(_swNorm).filter(Boolean).slice(0,12):[]; }catch(_){ return []; } }
+function swRecentSave(list){ try{ localStorage.setItem('fb.recentColors', JSON.stringify(list.map(_swNorm).filter(Boolean).slice(0,12))); }catch(_){} }
+function swRecentAdd(c){ c=_swNorm(c); if(!c) return; const list=swRecent().filter(x=>x!==c); list.unshift(c); swRecentSave(list); swRenderRecent(); }
+function swRenderRecent(){ const el=$('swRecent'); if(!el) return; el.innerHTML=''; swRecent().forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c);}; el.append(s);}); }
+function swPalettes(){ return Array.isArray(window.__colorPalettes)?window.__colorPalettes:[]; }
+function swPalettesSave(arr){ window.__colorPalettes=Array.isArray(arr)?arr.filter(p=>p&&typeof p.name==='string').map(p=>({name:String(p.name).slice(0,40), colors:(Array.isArray(p.colors)?p.colors:[]).map(_swNorm).filter(Boolean).slice(0,32)})).slice(0,40):[]; swRenderPalettes(); }
+function swRenderPalettes(){ const sel=$('swPalSel'); if(!sel) return; const cur=sel.value; sel.innerHTML='<option value="">Saved palettes...</option>'+swPalettes().map((p,i)=>`<option value="${i}">${String(p.name).replace(/</g,'&lt;')}</option>`).join(''); if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur; }
+window.__getColorPalettes=()=>swPalettes();
+window.__setColorPalettes=(arr)=>swPalettesSave(arr||[]);
+function swRender(){ const sw=$('sw'); if(!sw) return; sw.innerHTML=''; [...SW_BASE, ...swSaved()].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c);}; sw.append(s);}); swRenderRecent(); swRenderPalettes(); }
 swRender();
-const _col=$('col'); if(_col) _col.oninput=e=>color=e.target.value;
-$('swAdd') && ($('swAdd').onclick=()=>{ const c=(color||'').toLowerCase(); if(!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c)) return; const list=swSaved(); if(!list.includes(c) && !SW_BASE.includes(c)){ list.unshift(c); swSave(list); swRender(); if(typeof flash==='function') flash('Color saved to palette'); } else { if(typeof flash==='function') flash('Color already in palette'); } });
+const _col=$('col'); if(_col) _col.oninput=e=>{ color=e.target.value; swRecentAdd(color); };
+$('swAdd') && ($('swAdd').onclick=()=>{ const c=_swNorm(color); if(!c) return; const list=swSaved(); if(!list.includes(c) && !SW_BASE.includes(c)){ list.unshift(c); swSave(list); swRender(); swRecentAdd(c); if(typeof flash==='function') flash('Color saved to palette'); } else { swRecentAdd(c); if(typeof flash==='function') flash('Color already in palette'); } });
 $('swClear') && ($('swClear').onclick=()=>{ swSave([]); swRender(); if(typeof flash==='function') flash('Saved palette colors cleared'); });
+$('swPalSave') && ($('swPalSave').onclick=()=>{ const name=prompt('Palette name:', 'Palette '+(swPalettes().length+1)); if(!name) return; const colors=[...new Set([...swSaved(), ...swRecent(), _swNorm(color)].filter(Boolean))]; const arr=swPalettes().slice(); const ex=arr.find(p=>p.name===name); if(ex) ex.colors=colors; else arr.push({name:name.slice(0,40), colors}); swPalettesSave(arr); const sel=$('swPalSel'); if(sel){ const i=arr.findIndex(p=>p.name===name); if(i>=0) sel.value=String(i);} if(typeof save==='function') save(); if(typeof flash==='function') flash('Saved palette: '+name); });
+$('swPalDel') && ($('swPalDel').onclick=()=>{ const sel=$('swPalSel'); const i=+(sel&&sel.value); const arr=swPalettes().slice(); if(!arr[i]) return flash('Pick a saved palette'); const name=arr[i].name; arr.splice(i,1); swPalettesSave(arr); if(typeof save==='function') save(); if(typeof flash==='function') flash('Deleted palette: '+name); });
+$('swPalSel') && ($('swPalSel').onchange=()=>{ const i=+($('swPalSel').value); const p=swPalettes()[i]; if(!p) return; swSave((p.colors||[]).filter(c=>!SW_BASE.includes(c))); swRender(); if(typeof flash==='function') flash('Loaded palette: '+p.name); });
 const _sz=$('sz'); if(_sz) _sz.oninput=e=>{size=+e.target.value; const v=$('szv'); if(v) v.textContent=size; if(typeof window.__updateBrushCursor==='function') window.__updateBrushCursor();};
 const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
 // Bone layer tool state (queue 22)
