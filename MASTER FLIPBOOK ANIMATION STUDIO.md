@@ -1149,6 +1149,11 @@ How to place text:
 - **UI Shatter:** deterministic gravity/floor-bounce/rotation physics (8 frames).
 - **Limits:** no spring camera follow, no limb-only blur, no full physics editor.
 
+### 17.7 Waveform region/loop (queue 34 pass 1)
+- **Drag-select:** drag waveform to select From/To frame range; click still scrubs; Alt/Shift set In/Out; edge/handle drags preserved.
+- **Loop range:** enables Loop for selected range.
+- **Limits:** no movable region body, no richer editable marker system.
+
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
 

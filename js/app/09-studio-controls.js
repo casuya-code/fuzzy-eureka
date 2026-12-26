@@ -111,6 +111,7 @@ function showWaveTime(p){ const el=document.getElementById('waveTime'); if(!el) 
 let waveScrub=null;
 let waveDragRange=null; // 'in' | 'out' | null
 let waveDragHandle=null; // {k,kind}
+let waveSel=null; // {startF,startX,moved}
 function waveXForFrame(fi){
   const fps=fpsValue();
   const total=frames.reduce((s,f)=>s+f.h,0)/Math.max(1,fps);
@@ -166,6 +167,8 @@ wave.onpointerdown=e=>{
     if(typeof drawWave==='function') drawWave();
     return;
   }
+  // queue 34 pass 1: drag-select region (click still scrubs if not dragged)
+  waveSel={startF:p.f,startX:e.clientX,moved:false};
   waveScrub=true;go(p.f);auditionAt(p.t);showWaveTime(p);
 };
 wave.onpointermove=e=>{
@@ -194,6 +197,16 @@ wave.onpointermove=e=>{
     if(el){ el.value=String(p.f+1); el.dispatchEvent(new Event('change',{bubbles:true})); }
     showWaveTime(p); if(typeof drawWave==='function') drawWave(); return;
   }
+  if(waveSel){
+    if(Math.abs(e.clientX-waveSel.startX) > 4) waveSel.moved=true;
+    if(waveSel.moved){
+      const a=Math.min(waveSel.startF,p.f), b=Math.max(waveSel.startF,p.f);
+      const rf=document.getElementById('rf'), rt=document.getElementById('rt');
+      if(rf){ rf.value=String(a+1); rf.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(rt){ rt.value=String(b+1); rt.dispatchEvent(new Event('change',{bubbles:true})); }
+      showWaveTime(p); if(typeof drawWave==='function') drawWave(); return;
+    }
+  }
   if(p.f!==cur.f)go(p.f);auditionAt(p.t);showWaveTime(p);
   if(e.altKey||e.shiftKey){
     if(e.altKey){ const rf=document.getElementById('rf'); if(rf){ rf.value=String(p.f+1); rf.dispatchEvent(new Event('change',{bubbles:true})); } }
@@ -201,7 +214,7 @@ wave.onpointermove=e=>{
     if(typeof drawWave==='function') drawWave();
   }
 };
-wave.onpointerup=wave.onpointercancel=()=>{if(!waveScrub)return; const wasHandle=!!waveDragHandle; waveScrub=null;waveDragRange=null;waveDragHandle=null; if(wasHandle){ try{ if(typeof save==='function') save(); }catch(_){ } } try{aud.pause()}catch(e){}};
+wave.onpointerup=wave.onpointercancel=()=>{if(!waveScrub)return; const wasHandle=!!waveDragHandle; const wasSel=!!(waveSel&&waveSel.moved); waveScrub=null;waveDragRange=null;waveDragHandle=null;waveSel=null; if(wasHandle||wasSel){ try{ if(typeof save==='function') save(); }catch(_){ } } try{aud.pause()}catch(e){}};
 function fpsValue(){return +$('fps').value||12}
 
 function sceneData(){
