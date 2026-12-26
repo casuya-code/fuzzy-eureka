@@ -1163,6 +1163,10 @@ How to place text:
 ### 17.10 Starter templates + recovery snapshots (queue 40 pass 1)
 - **Starter templates:** Walk-cycle and stickman-fight template buttons added (Desktop fight, Popup smash, Dialogue scene already present); version history UI shows saved project versions (`fb.version`) with browse/recover controls.
 - **Limits:** no custom template editor, no snapshot rename/describe UI, no automated snapshot pruning, no file-based save/load integration beyond localStorage.
+
+### 17.11 Keyboard shortcuts (queue 41 pass 1)
+- **Shortcuts panel:** Shortcuts button opens map; action shortcuts (play/prev/next/new/dup/onion/undo/redo/copy/paste/delete) are rebindable and persisted in localStorage; reset defaults available.
+- **Limits:** tool-key shortcuts shown but not customizable in this pass; no chord sequences, no profile import/export, no conflict warnings.
 - **Pivot X/Y:** per-layer pivot (`px/py`) saved in project JSON, used by Rotate/Scale tool actions, shown as crosshair for Move/Rotate/Scale.
 - **Limits:** no draggable on-canvas pivot/transform handle, no general layer align/distribute buttons, no full selection transform box; onion controls already present.
 
