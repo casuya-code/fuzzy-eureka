@@ -1144,6 +1144,11 @@ How to place text:
 - **Persistence:** presets round-trip in project JSON.
 - **Limits (pass 1):** no preset import/export file, no partial merge modes, no thumbnails.
 
+### 17.6 VFX physics polish (queue 33 pass 1)
+- **Glow passes:** Glow stack filter supports Passes (1-3) for simple multi-pass bloom.
+- **UI Shatter:** deterministic gravity/floor-bounce/rotation physics (8 frames).
+- **Limits:** no spring camera follow, no limb-only blur, no full physics editor.
+
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
 
