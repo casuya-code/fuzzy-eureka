@@ -1154,6 +1154,16 @@ How to place text:
 - **Loop range:** enables Loop for selected range.
 - **Limits:** no movable region body, no richer editable marker system.
 
+### 17.8 Palette/swatches + saved styles (queue 38 pass 1)
+- **Recent colors:** color picker updates a Recent swatch row (localStorage).
+- **Named palettes:** save/load/delete named color palettes; stored in project JSON (`colorPalettes`) and applied to swatches.
+- **Limits:** no style presets beyond palettes, no per-tool brush-style presets, no cross-project palette import/export file.
+
+### 17.8 Palette/swatches + saved styles (queue 38 pass 1)
+- **Recent colors:** color picker updates a Recent swatch row (localStorage).
+- **Named palettes:** save/load/delete named color palettes; stored in project JSON (`colorPalettes`) and applied to swatches.
+- **Limits:** no style presets beyond palettes, no per-tool brush-style presets, no cross-project palette import/export file.
+
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
 
