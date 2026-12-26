@@ -427,7 +427,7 @@ function avaDrawTextObject(c,t,opts){
 /* ------------------------------ Per-layer filter stack (queue 29) ------------------------------ */
 const FX_STACK_DEFAULTS={
   blur:{r:6}, chroma:{shift:3}, adjust:{sat:100,hue:0,bri:100,con:100,inv:false},
-  glow:{r:18,color:'#7df9ff'}, shadow:{dx:6,dy:6,blur:5,color:'#000000',alpha:0.6},
+  glow:{r:18,color:'#7df9ff',passes:1}, shadow:{dx:6,dy:6,blur:5,color:'#000000',alpha:0.6},
   bevel:{size:2,hi:'#ffffff',lo:'#000000'}, gglow:{r:18,c1:'#7df9ff',c2:'#ff5fc7'},
   tint:{color:'#ff6600',amt:50}, advcolor:{rm:1,gm:1,bm:1,am:1,ro:0,go:0,bo:0,ao:0}
 };
@@ -441,7 +441,7 @@ function fxNormalizeItem(it,idx){
   if(type==='blur')o.r=fxClampNum(it.r,0,40,d.r);
   else if(type==='chroma')o.shift=fxClampNum(it.shift,0,30,d.shift);
   else if(type==='adjust'){o.sat=fxClampNum(it.sat,0,200,d.sat);o.hue=fxClampNum(it.hue,-180,180,d.hue);o.bri=fxClampNum(it.bri,0,200,d.bri);o.con=fxClampNum(it.con,0,200,d.con);o.inv=!!it.inv;}
-  else if(type==='glow'){o.r=fxClampNum(it.r,0,80,d.r);o.color=fxColor(it.color,d.color);}
+  else if(type==='glow'){o.r=fxClampNum(it.r,0,80,d.r);o.color=fxColor(it.color,d.color);o.passes=Math.round(fxClampNum(it.passes,1,3,d.passes));}
   else if(type==='shadow'){o.dx=fxClampNum(it.dx,-200,200,d.dx);o.dy=fxClampNum(it.dy,-200,200,d.dy);o.blur=fxClampNum(it.blur,0,40,d.blur);o.color=fxColor(it.color,d.color);o.alpha=fxClampNum(it.alpha,0,1,d.alpha);}
   else if(type==='bevel'){o.size=fxClampNum(it.size,0,20,d.size);o.hi=fxColor(it.hi,d.hi);o.lo=fxColor(it.lo,d.lo);}
   else if(type==='gglow'){o.r=fxClampNum(it.r,0,80,d.r);o.c1=fxColor(it.c1,d.c1);o.c2=fxColor(it.c2,d.c2);}
@@ -511,7 +511,7 @@ function fxStackApplyStack(m,src,list){
     }else if(it.type==='adjust'){
       d.filter='saturate('+it.sat+'%) hue-rotate('+it.hue+'deg) brightness('+it.bri+'%) contrast('+it.con+'%) invert('+(it.inv?1:0)+')';d.drawImage(cur,0,0);d.filter='none';cur=dst;
     }else if(it.type==='glow'){
-      if(it.r>0){d.shadowColor=it.color;d.shadowBlur=it.r;d.drawImage(cur,0,0);d.shadowColor='transparent';d.shadowBlur=0;}else d.drawImage(cur,0,0);cur=dst;
+      if(it.r>0){const passes=Math.max(1,Math.min(3,Math.round(+it.passes||1)));for(let p=0;p<passes;p++){d.shadowColor=it.color;d.shadowBlur=it.r*(p===0?1:(p===1?0.55:0.25));d.globalAlpha=p===0?1:(p===1?0.7:0.45);d.drawImage(cur,0,0);}d.globalAlpha=1;d.shadowColor='transparent';d.shadowBlur=0;}else d.drawImage(cur,0,0);cur=dst;
     }else if(it.type==='shadow'){
       const sil=fxStackSilhouette(cur,it.color,1);
       d.save();d.globalAlpha=it.alpha;d.filter='blur('+it.blur+'px)';d.drawImage(sil,it.dx,it.dy);d.restore();d.drawImage(cur,0,0);cur=dst;
@@ -611,7 +611,7 @@ function fxStackParamHtml(it){
   if(it.type==='blur')return num('r','Radius',0,40,1);
   if(it.type==='chroma')return num('shift','Shift',0,30,1);
   if(it.type==='adjust')return num('sat','Sat',0,200,1)+num('hue','Hue',-180,180,1)+num('bri','Bri',0,200,1)+num('con','Con',0,200,1)+`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)"><input type="checkbox" data-fx-key="inv" ${it.inv?'checked':''}>Inv</label>`;
-  if(it.type==='glow')return num('r','Radius',0,80,1)+col('color','Color');
+  if(it.type==='glow')return num('r','Radius',0,80,1)+col('color','Color')+num('passes','Passes',1,3,1);
   if(it.type==='shadow')return num('dx','X',-200,200,1)+num('dy','Y',-200,200,1)+num('blur','Blur',0,40,1)+num('alpha','Alpha',0,1,0.05)+col('color','Color');
   if(it.type==='bevel')return num('size','Size',0,20,1)+col('hi','Highlight')+col('lo','Shadow');
   if(it.type==='gglow')return num('r','Radius',0,80,1)+col('c1','Color 1')+col('c2','Color 2');

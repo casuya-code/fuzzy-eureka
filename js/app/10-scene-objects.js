@@ -373,17 +373,27 @@ function sceneDrawLayer(target,c,m,i,fr,ox,oy){
 function shatterUI(){
   if(window.__procBlock&&window.__procBlock())return;if(pre()||busy)return;const L=cur.l;if(isRig(L)||!LM[L])return flash('Select a raster layer for shatter');
   const base=clone(frames[cur.f]),arr=[];
-  for(let s=0;s<8;s++){
-    const g=clone(base),x=g.c[L].getContext('2d');x.save();x.fillStyle=LM[L].glowC||'#9ad7ff';x.strokeStyle='#fff';x.lineWidth=1;
-    for(let k=0;k<12;k++){
-      const ang=k*Math.PI/6,sp=24+s*13+(k%3)*7;let px=W/2+Math.cos(ang)*sp+s*Math.cos(ang)*5,py=H/2+Math.sin(ang)*sp+s*s*1.4;
-      if(px<0)px=-px;if(px>W)px=W-(px-W);if(py>H)py=H-(py-H)*.55;
-      x.save();x.translate(px,py);x.rotate(ang+s*.28);x.globalAlpha=Math.max(.12,1-s*.11);
-      x.beginPath();x.moveTo(-6,-4);x.lineTo(7,-5+k%2);x.lineTo(5,6);x.lineTo(-5,4);x.closePath();x.fill();x.stroke();x.restore();
-    }
-    x.restore();arr.push(g);
+  const pieces=[]; const N=12;
+  for(let k=0;k<N;k++){
+    const ang=(k/N)*Math.PI*2 + (k%2?0.18:-0.12);
+    const sp=18+(k%4)*6;
+    pieces.push({x:W/2+Math.cos(ang)*18,y:H/2+Math.sin(ang)*14,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp-12-(k%3)*4,rot:ang,vr:(k%2?1:-1)*(0.18+(k%5)*0.03),size:5+(k%3)});
   }
-  frames.splice(cur.f+1,0,...arr);hist=[];go(cur.f+1);flash('UI shatter with border bounce added (8 frames)');
+  const dt=1, g=1.35, floorY=H-18, bounce=0.42;
+  for(let s=0;s<8;s++){
+    const fr2=clone(base),x=fr2.c[L].getContext('2d');x.save();x.fillStyle=LM[L].glowC||'#9ad7ff';x.strokeStyle='#fff';x.lineWidth=1;
+    for(let k=0;k<pieces.length;k++){
+      const p=pieces[k];
+      p.vy += g*dt; p.x += p.vx*dt; p.y += p.vy*dt; p.rot += p.vr*dt;
+      if(p.x<8){p.x=8;p.vx=Math.abs(p.vx)*0.8;}
+      if(p.x>W-8){p.x=W-8;p.vx=-Math.abs(p.vx)*0.8;}
+      if(p.y>floorY){p.y=floorY; p.vy=-Math.abs(p.vy)*bounce; p.vx*=0.82; p.vr*=0.8; if(Math.abs(p.vy)<1.2) p.vy=0;}
+      x.save();x.translate(p.x,p.y);x.rotate(p.rot);x.globalAlpha=Math.max(.12,1-s*.10);
+      x.beginPath();x.moveTo(-p.size,-p.size*0.6);x.lineTo(p.size*0.9,-p.size*0.7+(k%2));x.lineTo(p.size*0.7,p.size*0.8);x.lineTo(-p.size*0.8,p.size*0.6);x.closePath();x.fill();x.stroke();x.restore();
+    }
+    x.restore();arr.push(fr2);
+  }
+  frames.splice(cur.f+1,0,...arr);hist=[];go(cur.f+1);flash('UI shatter added (8 frames, simple physics bounce)');
 }
 $('shatter').onclick=shatterUI;
 window.__upgradeSceneData=()=>{const syms=symsData(); return {syms, symbols:syms}};
