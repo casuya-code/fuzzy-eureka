@@ -548,6 +548,10 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
       const active = (sel[tab]===realIdx) || (tab==='symbols' && it.active) || (tab==='props' && it.active);
       row.style.cssText='text-align:left;border:1px solid '+(active?'var(--ac,#5aa2ff)':'var(--ln,#2a3340)')+';background:'+(active?'rgba(90,162,255,.12)':'transparent')+';color:var(--tx);padding:4px 6px;border-radius:4px;cursor:pointer;display:flex;gap:8px;align-items:center;width:100%';
       row.innerHTML=assetThumb(it)+'<div style="min-width:0;flex:1"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(it.name)+'</div><div style="color:var(--mu);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(it.meta||'')+'</div></div>';
+      row.draggable = true;
+      row.ondragstart = (e)=>{
+        e.dataTransfer.setData('text/plain', JSON.stringify({tab, idx:realIdx, name:it.name}));
+      };
       row.onclick=()=>{ sel[tab]=realIdx; onSelect(it,realIdx); render(); };
       row.ondblclick=(e)=>{ e.preventDefault(); sel[tab]=realIdx; onSelect(it,realIdx); render(); doUse(); };
       row.title = (it.name||'') + (it.meta?('\n'+it.meta):'') + '\nDouble-click to use';
@@ -663,6 +667,24 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     const rp=byId('assetReplace'); if(rp) rp.onclick=doReplace;
     const rm=byId('assetRemove'); if(rm) rm.onclick=doRemove;
     const rf=byId('assetRefresh'); if(rf) rf.onclick=render;
+    const stageEl = byId('stage') || byId('cv');
+    if(stageEl && !stageEl.__assetDropBound){
+      stageEl.__assetDropBound = true;
+      stageEl.addEventListener('dragover', e=>e.preventDefault());
+      stageEl.addEventListener('drop', e=>{
+        e.preventDefault();
+        try{
+          const raw = e.dataTransfer.getData('text/plain');
+          if(!raw) return;
+          const data = JSON.parse(raw);
+          if(!data || typeof data.idx!=='number') return;
+          sel[data.tab] = data.idx;
+          render();
+          doUse();
+          if(typeof flash==='function') flash('Dropped asset: '+(data.name||'item'));
+        }catch(err){ console.error(err); }
+      });
+    }
     const as=byId('assetSearch'); if(as){ as.addEventListener('input', ()=>{ filter=as.value||''; render(); }); }
     const _oldSyncUI = window.syncUI;
     if(typeof _oldSyncUI==='function' && !_oldSyncUI.__assetWrapped){
