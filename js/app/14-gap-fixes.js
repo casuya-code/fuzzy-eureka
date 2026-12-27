@@ -309,7 +309,7 @@ const bind=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
 bind('impactCombo',()=>{if(window.__procBlock&&window.__procBlock())return; impactCombo()});
 bind('armStretchMore',()=>limbStretch('arm',1.15));bind('armStretchLess',()=>limbStretch('arm',.9));bind('armStretchReset',()=>limbStretch('arm',1));
 bind('legStretchMore',()=>limbStretch('leg',1.15));bind('legStretchLess',()=>limbStretch('leg',.9));bind('legStretchReset',()=>limbStretch('leg',1));
-bind('autoSmearToggle',()=>{GF.autoSmear=!GF.autoSmear;$('autoSmearToggle').textContent=GF.autoSmear?'Auto smear: on':'Auto smear: off';flash(GF.autoSmear?'Automatic smears on':'Automatic smears off')});
+bind('autoSmearToggle',()=>{GF.autoSmear=!GF.autoSmear;$('autoSmearToggle').textContent=GF.autoSmear?'Smear: on':'Smear: off';flash(GF.autoSmear?'Automatic smears on':'Automatic smears off')});
 bind('bloomToggle',()=>{GF.bloom=!GF.bloom;$('bloomToggle').textContent=GF.bloom?'Bloom: on':'Bloom: off';render();flash(GF.bloom?'Bloom on':'Bloom off')});
 bind('poseStepToggle',poseStepToggle);
 bind('dualFps',dualTrackToggle);

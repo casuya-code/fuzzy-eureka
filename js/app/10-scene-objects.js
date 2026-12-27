@@ -548,7 +548,7 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
         fonts:((byId('txtFont')&&byId('txtFont').options.length)||0),
         poses:(typeof POSES!=='undefined'&&POSES?POSES.length:0)
       };
-      info.textContent = 'Assets: '+counts.symbols+' symbols ? '+counts.props+' props ? '+counts.audio+' audio items ? '+counts.fonts+' fonts ? '+counts.poses+' poses';
+      info.textContent = 'Assets: '+counts.symbols+' sym \u00b7 '+counts.props+' props \u00b7 '+counts.audio+' audio \u00b7 '+counts.fonts+' fonts \u00b7 '+counts.poses+' poses';
     }
   }
   function onSelect(it,idx){

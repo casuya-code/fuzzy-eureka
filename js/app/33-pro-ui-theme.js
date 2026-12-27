@@ -2,12 +2,12 @@
 (function(){
   const proCSS = `
     :root, [data-theme="dark"] {
-      --pro-bg: #121316;
-      --pro-panel: #1a1b1f;
-      --pro-border: #2a2d35;
-      --pro-accent: #3b82f6;
-      --pro-text: #f8fafc;
-      --pro-text-dim: #94a3b8;
+      --pro-bg: #0c1016;
+      --pro-panel: #1a2330;
+      --pro-border: #2a3647;
+      --pro-accent: #3e9fe8;
+      --pro-text: #e6edf3;
+      --pro-text-dim: #93a2b6;
     }
     [data-theme="light"] {
       --pro-bg: #f1f5f9;
@@ -60,7 +60,8 @@
       document.head.prepend(st);
     }
     const saved = localStorage.getItem('ava_theme');
-    const initial = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    // The studio shell ships in its dark palette; the Theme button still switches to light.
+    const initial = saved || 'dark';
     document.documentElement.setAttribute('data-theme', initial);
 
     // Bind theme toggle button to persist state

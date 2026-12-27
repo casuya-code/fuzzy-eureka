@@ -29,13 +29,14 @@
     p = document.createElement('details');
     p.id = 'cmdPanel';
     p.style.marginTop = '8px';
-    p.innerHTML = '<summary style="cursor:pointer;font-weight:600">Commands / JS runner (partial)</summary>'
-      + '<div style="color:var(--mu);font-size:12px;margin:4px 0">Run small JS commands against the live studio (scoped JSFL-style start). History is session-only. Use carefully.</div>'
-      + '<textarea id="cmdSrc" rows="4" style="width:100%;font:11px/1.4 monospace" placeholder="// example: window.__recordCommand(\'hello\',{frame:cur.f});\nflash(\'Hi\');"></textarea>'
-      + '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">'
+    p.innerHTML = '<summary style="cursor:pointer;font-weight:600">Commands / JS runner</summary>'
+      + '<textarea id="cmdSrc" rows="4" style="width:100%;font:11px/1.4 monospace;margin-top:4px" placeholder="// example: window.__recordCommand(\'hello\',{frame:cur.f});"></textarea>'
+      + '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px">'
       + '<button id="cmdRun" type="button">Run</button>'
       + '<button id="cmdRepeat" type="button">Repeat last</button>'
       + '<button id="cmdCopy" type="button">Copy history</button>'
+      + '</div>'
+      + '<div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px">'
       + '<button id="cmdExport" type="button">Export history</button>'
       + '<button id="cmdClear" type="button">Clear</button>'
       + '</div>'
