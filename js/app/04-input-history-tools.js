@@ -96,7 +96,22 @@ function layerHitAt(p){
   return -1;
 }
 let drw=null;
-cv.onpointerdown=e=>{dismissEmptyHint();if(e.button==1){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(e.altKey){const pAlt=pt(e); if(isRig(cur.l)){ const poseAlt=rigPoseFor(cur.f,cur.l)||LM[cur.l].rig; const hitAlt=poseAlt?rigHit(poseAlt,pAlt):null; if(hitAlt && window.__poleJointFor && window.__poleJointFor(hitAlt) && window.__flipRigBend){ e.preventDefault(); window.__setLastPoleJoint && window.__setLastPoleJoint(hitAlt); window.__flipRigBend(hitAlt); return; } } e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;const procNow=!!(window._sceneIsProcedural&&window._sceneIsProcedural());if(!procNow&&playing)stop();cv.setPointerCapture(e.pointerId);const p=pt(e);p.shift=e.shiftKey===true;
+function __sampleCanvasColor(p){
+  try{
+    const r=Math.max(1, Math.round((typeof DPR!=='undefined'?DPR:1)||1));
+    const x=Math.min(W-1,Math.max(0,Math.round(p.x))), y=Math.min(H-1,Math.max(0,Math.round(p.y)));
+    const d=cv.getContext('2d').getImageData(x*r,y*r,1,1).data;
+    const hex='#'+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,'0')).join('');
+    color=hex; const col=$('col'); if(col) col.value=hex;
+    if(typeof swRecentAdd==='function') swRecentAdd(hex);
+    if(typeof flash==='function') flash('Picked color '+hex);
+    return hex;
+  }catch(err){ if(typeof flash==='function') flash('Color pick failed'); return null; }
+}
+window.__sampleCanvasColor=__sampleCanvasColor;
+$('eyedropBtn') && ($('eyedropBtn').onclick=()=>{ window.__eyedropOnce=!window.__eyedropOnce; const b=$('eyedropBtn'); if(b){ b.classList.toggle('on', !!window.__eyedropOnce); b.textContent=window.__eyedropOnce?'Pick?':'Pick'; } if(typeof flash==='function') flash(window.__eyedropOnce?'Click canvas to pick a color':'Color picker off'); });
+cv.addEventListener('pointermove',e=>{ if(!window.__eyedropOnce) return; const p=pt(e); const b=$('eyedropBtn'); if(b) b.title='Pick color ('+Math.round(p.x)+','+Math.round(p.y)+')'; });
+cv.onpointerdown=e=>{dismissEmptyHint();if(window.__eyedropOnce){ const p=pt(e); __sampleCanvasColor(p); window.__eyedropOnce=false; const b=$('eyedropBtn'); if(b){ b.classList.remove('on'); b.textContent='Pick'; b.title='Pick color from canvas (or hold Alt while drawing)'; } e.preventDefault(); return; }if(e.button==1){e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(e.altKey){const pAlt=pt(e); if(isRig(cur.l)){ const poseAlt=rigPoseFor(cur.f,cur.l)||LM[cur.l].rig; const hitAlt=poseAlt?rigHit(poseAlt,pAlt):null; if(hitAlt && window.__poleJointFor && window.__poleJointFor(hitAlt) && window.__flipRigBend){ e.preventDefault(); window.__setLastPoleJoint && window.__setLastPoleJoint(hitAlt); window.__flipRigBend(hitAlt); return; } } e.preventDefault();cv.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,px:PX,py:PY};return}if(busy)return;const procNow=!!(window._sceneIsProcedural&&window._sceneIsProcedural());if(!procNow&&playing)stop();cv.setPointerCapture(e.pointerId);const p=pt(e);p.shift=e.shiftKey===true;
   if(window.__tweenPathPointerDown && window.__tweenPathPointerDown(p,e)){ return; }
   if(e.detail===2&&isRig(cur.l)&&window.__upgradePinAt&&window.__upgradePinAt(p))return;
   if(!procNow && tool=='move' && !isRig(cur.l)){
@@ -442,14 +457,44 @@ const BRUSH_PRESETS={
   marker:{sz:18,sm:20,pressure:'opacity',taper:'off'},
   soft:{sz:24,sm:55,pressure:'off',taper:'in'}
 };
-$('brushPreset') && ($('brushPreset').onchange=e=>{
-  const p=BRUSH_PRESETS[e.target.value]; if(!p) return;
-  size=p.sz; smooth=p.sm/100;
-  const sz=$('sz'); if(sz){sz.value=String(p.sz);} const szv=$('szv'); if(szv){szv.textContent=String(p.sz);}
-  const sm=$('sm'); if(sm){sm.value=String(p.sm);}
-  const bp=$('brushPressure'); if(bp) bp.value=p.pressure;
-  const bt=$('brushTaper'); if(bt) bt.value=p.taper;
-  if(typeof flash==='function') flash('Brush preset: '+e.target.value);
+function __loadCustomBrushPresets(){ try{ const a=JSON.parse(localStorage.getItem('fb.brushPresets')||'[]'); return Array.isArray(a)?a.filter(p=>p&&p.name&&p.settings).slice(0,40):[]; }catch(_){ return []; } }
+function __saveCustomBrushPresets(list){ try{ localStorage.setItem('fb.brushPresets', JSON.stringify((list||[]).slice(0,40))); }catch(_){} }
+function __allBrushPresets(){ const out={...BRUSH_PRESETS}; __loadCustomBrushPresets().forEach(p=>{ out['user:'+p.name]=p.settings; }); return out; }
+function __renderBrushPresetSelect(){
+  const sel=$('brushPreset'); if(!sel) return;
+  const cur=sel.value;
+  const custom=__loadCustomBrushPresets();
+  sel.innerHTML='<option value="">Custom</option>'
+    +Object.keys(BRUSH_PRESETS).map(k=>`<option value="${k}">${k.charAt(0).toUpperCase()+k.slice(1)}</option>`).join('')
+     +(custom.length?'<option disabled>-- Custom presets --</option>'+custom.map(p=>`<option value="${'user:'+String(p.name).replace(/"/g,'&quot;')}">${String(p.name).replace(/</g,'&lt;')}</option>`).join(''):'');
+  if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur;
+}
+window.__renderBrushPresetSelect=__renderBrushPresetSelect;
+__renderBrushPresetSelect();
+function __applyBrushPreset(key){
+  const p=__allBrushPresets()[key]; if(!p) return;
+  size=+p.sz||size; smooth=((+p.sm)||35)/100;
+  const sz=$('sz'); if(sz){sz.value=String(size);} const szv=$('szv'); if(szv){szv.textContent=String(size);}
+  const sm=$('sm'); if(sm){sm.value=String(p.sm==null?35:p.sm);}
+  const bp=$('brushPressure'); if(bp) bp.value=p.pressure||'off';
+  const bt=$('brushTaper'); if(bt) bt.value=p.taper||'off';
+  if(typeof flash==='function') flash('Brush preset: '+key.replace(/^user:/,''));
+}
+$('brushPreset') && ($('brushPreset').onchange=e=>{ __applyBrushPreset(e.target.value); });
+$('brushPresetSave') && ($('brushPresetSave').onclick=()=>{
+  const name=prompt('Brush preset name:', 'My brush'); if(!name) return;
+  const entry={name:String(name).slice(0,40), settings:{sz:+($('sz')?$('sz').value:6)||6, sm:+($('sm')?$('sm').value:35)||0, pressure:($('brushPressure')?$('brushPressure').value:'size'), taper:($('brushTaper')?$('brushTaper').value:'off')}};
+  const list=__loadCustomBrushPresets(); const ex=list.findIndex(p=>p.name===entry.name); if(ex>=0) list[ex]=entry; else list.push(entry);
+  __saveCustomBrushPresets(list); __renderBrushPresetSelect();
+  const sel=$('brushPreset'); if(sel) sel.value='user:'+entry.name;
+  if(typeof flash==='function') flash('Brush preset saved: '+entry.name);
+});
+$('brushPresetDel') && ($('brushPresetDel').onclick=()=>{
+  const sel=$('brushPreset'); const v=sel?sel.value:''; if(!v || !v.startsWith('user:')) return flash('Select a custom brush preset to delete');
+  const name=v.slice(5);
+  __saveCustomBrushPresets(__loadCustomBrushPresets().filter(p=>p.name!==name));
+  __renderBrushPresetSelect(); if(sel) sel.value='';
+  if(typeof flash==='function') flash('Deleted brush preset: '+name);
 });
 
 (function(){

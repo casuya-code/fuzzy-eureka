@@ -494,8 +494,16 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
   const TABS=['symbols','props','audio','fonts','poses'];
   let tab='symbols';
   let sel={symbols:-1,props:-1,audio:-1,fonts:-1,poses:-1};
+  let filter='';
   function byId(id){return document.getElementById(id)}
   function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  function assetThumb(it){
+    if(tab==='props' && it && it.src && it.src.c && it.src.c.toDataURL){
+      try{ return '<img src="'+esc(it.src.c.toDataURL())+'" alt="" style="width:28px;height:28px;object-fit:contain;flex:0 0 28px;border-radius:4px;background:rgba(255,255,255,.04);border:1px solid var(--ln,#2a3340)"/>'; }catch(_){ }
+    }
+    const icons={symbols:'?', props:'?', audio:'?', fonts:'A', poses:'?'};
+    return '<span style="width:28px;height:28px;flex:0 0 28px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;background:rgba(255,255,255,.04);border:1px solid var(--ln,#2a3340);color:var(--mu);font-size:12px">'+(icons[tab]||'?')+'</span>';
+  }
   function setTab(t){
     tab=TABS.includes(t)?t:'symbols';
     TABS.forEach(n=>{
@@ -527,17 +535,22 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
   }
   function render(){
     const list=byId('assetList'), info=byId('assetInfo'); if(!list) return;
-    const items=getList();
-    if(sel[tab] >= items.length) sel[tab]=items.length?0:-1;
+    const all=getList();
+    const q=(filter||'').trim().toLowerCase();
+    const items = q ? all.filter(it => ((it.name||'')+' '+(it.meta||'')).toLowerCase().includes(q)) : all;
+    if(!q){ if(sel[tab] >= all.length) sel[tab]=all.length?0:-1; }
     list.innerHTML='';
-    if(!items.length){ list.innerHTML='<div style="color:var(--mu)">No assets in this category.</div>'; }
+    if(!items.length){ list.innerHTML='<div style="color:var(--mu);padding:6px 2px">'+(q?('No matches for "'+esc(filter)+'".'):'No assets in this category.')+'</div>'; }
     items.forEach((it,idx)=>{
       const row=document.createElement('button');
       row.type='button';
-      const active = sel[tab]===idx || (tab==='symbols' && it.active) || (tab==='props' && it.active);
-      row.style.cssText='text-align:left;border:1px solid '+(active?'var(--ac,#5aa2ff)':'var(--ln,#2a3340)')+';background:'+(active?'rgba(90,162,255,.12)':'transparent')+';color:var(--tx);padding:4px 6px;border-radius:4px;cursor:pointer';
-      row.innerHTML='<div style="font-weight:600">'+esc(it.name)+'</div><div style="color:var(--mu);font-size:10px">'+esc(it.meta||'')+'</div>';
-      row.onclick=()=>{ sel[tab]=idx; onSelect(it,idx); render(); };
+      const realIdx = (typeof it.i==='number') ? it.i : idx;
+      const active = (sel[tab]===realIdx) || (tab==='symbols' && it.active) || (tab==='props' && it.active);
+      row.style.cssText='text-align:left;border:1px solid '+(active?'var(--ac,#5aa2ff)':'var(--ln,#2a3340)')+';background:'+(active?'rgba(90,162,255,.12)':'transparent')+';color:var(--tx);padding:4px 6px;border-radius:4px;cursor:pointer;display:flex;gap:8px;align-items:center;width:100%';
+      row.innerHTML=assetThumb(it)+'<div style="min-width:0;flex:1"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(it.name)+'</div><div style="color:var(--mu);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(it.meta||'')+'</div></div>';
+      row.onclick=()=>{ sel[tab]=realIdx; onSelect(it,realIdx); render(); };
+      row.ondblclick=(e)=>{ e.preventDefault(); sel[tab]=realIdx; onSelect(it,realIdx); render(); doUse(); };
+      row.title = (it.name||'') + (it.meta?('\n'+it.meta):'') + '\nDouble-click to use';
       list.appendChild(row);
     });
     if(info){
@@ -548,7 +561,8 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
         fonts:((byId('txtFont')&&byId('txtFont').options.length)||0),
         poses:(typeof POSES!=='undefined'&&POSES?POSES.length:0)
       };
-      info.textContent = 'Assets: '+counts.symbols+' sym \u00b7 '+counts.props+' props \u00b7 '+counts.audio+' audio \u00b7 '+counts.fonts+' fonts \u00b7 '+counts.poses+' poses';
+      const shown = q ? (' ? showing '+items.length+'/'+all.length) : '';
+      info.textContent = 'Assets: '+counts.symbols+' sym \u00b7 '+counts.props+' props \u00b7 '+counts.audio+' audio \u00b7 '+counts.fonts+' fonts \u00b7 '+counts.poses+' poses'+shown;
     }
   }
   function onSelect(it,idx){
@@ -643,12 +657,13 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
   }
   function bind(){
     const map={assetTabSymbols:'symbols',assetTabProps:'props',assetTabAudio:'audio',assetTabFonts:'fonts',assetTabPoses:'poses'};
-    Object.keys(map).forEach(id=>{ const b=byId(id); if(b) b.onclick=()=>setTab(map[id]); });
+    Object.keys(map).forEach(id=>{ const b=byId(id); if(b) b.onclick=()=>{ const as=byId('assetSearch'); if(as){ as.value=''; filter=''; } setTab(map[id]); }; });
     const u=byId('assetUse'); if(u) u.onclick=doUse;
     const im=byId('assetImport'); if(im) im.onclick=doImport;
     const rp=byId('assetReplace'); if(rp) rp.onclick=doReplace;
     const rm=byId('assetRemove'); if(rm) rm.onclick=doRemove;
     const rf=byId('assetRefresh'); if(rf) rf.onclick=render;
+    const as=byId('assetSearch'); if(as){ as.addEventListener('input', ()=>{ filter=as.value||''; render(); }); }
     const _oldSyncUI = window.syncUI;
     if(typeof _oldSyncUI==='function' && !_oldSyncUI.__assetWrapped){
       const wrapped=function(){ const r=_oldSyncUI.apply(this, arguments); try{render()}catch(e){} return r; };

@@ -84,7 +84,13 @@ function swRecentAdd(c){ c=_swNorm(c); if(!c) return; const list=swRecent().filt
 function swRenderRecent(){ const el=$('swRecent'); if(!el) return; el.innerHTML=''; swRecent().forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c);}; el.append(s);}); }
 function swPalettes(){ return Array.isArray(window.__colorPalettes)?window.__colorPalettes:[]; }
 function swPalettesSave(arr){ window.__colorPalettes=Array.isArray(arr)?arr.filter(p=>p&&typeof p.name==='string').map(p=>({name:String(p.name).slice(0,40), colors:(Array.isArray(p.colors)?p.colors:[]).map(_swNorm).filter(Boolean).slice(0,32)})).slice(0,40):[]; swRenderPalettes(); }
-function swRenderPalettes(){ const sel=$('swPalSel'); if(!sel) return; const cur=sel.value; sel.innerHTML='<option value="">Saved palettes...</option>'+swPalettes().map((p,i)=>`<option value="${i}">${String(p.name).replace(/</g,'&lt;')}</option>`).join(''); if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur; }
+function swDefaultPalettes(){ return [
+  {name:'Classic', colors:['#16202b','#ffffff','#e5484d','#f5a524','#f7d84a','#46a758','#3e9fe8','#6e56cf','#ff8fb1','#8b5e3c','#8d99a6','#2fd1c5']},
+  {name:'Skin tones', colors:['#fce5d8','#f7c6a3','#e8a87c','#d08b5b','#a8683a','#7a4a2a','#4a2d1a','#2d1a10']},
+  {name:'Nature', colors:['#0b3d2e','#1a6b4a','#46a758','#a3d977','#f7d84a','#6b4f2a','#87ceeb','#f0f7ff']}
+]; }
+window.__ensureDefaultPalettes=()=>{ if(swPalettes().length) return; window.__colorPalettes=swDefaultPalettes(); swRenderPalettes(); };
+function swRenderPalettes(){ const sel=$('swPalSel'); if(!sel) return; if(!swPalettes().length) window.__colorPalettes=swDefaultPalettes(); const cur=sel.value; sel.innerHTML='<option value="">Saved palettes...</option>'+swPalettes().map((p,i)=>`<option value="${i}">${String(p.name).replace(/</g,'&lt;')}</option>`).join(''); if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur; }
 window.__getColorPalettes=()=>swPalettes();
 window.__setColorPalettes=(arr)=>swPalettesSave(arr||[]);
 function swRender(){ const sw=$('sw'); if(!sw) return; sw.innerHTML=''; [...SW_BASE, ...swSaved()].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c);}; sw.append(s);}); swRenderRecent(); swRenderPalettes(); }
@@ -95,6 +101,34 @@ $('swClear') && ($('swClear').onclick=()=>{ swSave([]); swRender(); if(typeof fl
 $('swPalSave') && ($('swPalSave').onclick=()=>{ const name=prompt('Palette name:', 'Palette '+(swPalettes().length+1)); if(!name) return; const colors=[...new Set([...swSaved(), ...swRecent(), _swNorm(color)].filter(Boolean))]; const arr=swPalettes().slice(); const ex=arr.find(p=>p.name===name); if(ex) ex.colors=colors; else arr.push({name:name.slice(0,40), colors}); swPalettesSave(arr); const sel=$('swPalSel'); if(sel){ const i=arr.findIndex(p=>p.name===name); if(i>=0) sel.value=String(i);} if(typeof save==='function') save(); if(typeof flash==='function') flash('Saved palette: '+name); });
 $('swPalDel') && ($('swPalDel').onclick=()=>{ const sel=$('swPalSel'); const i=+(sel&&sel.value); const arr=swPalettes().slice(); if(!arr[i]) return flash('Pick a saved palette'); const name=arr[i].name; arr.splice(i,1); swPalettesSave(arr); if(typeof save==='function') save(); if(typeof flash==='function') flash('Deleted palette: '+name); });
 $('swPalSel') && ($('swPalSel').onchange=()=>{ const i=+($('swPalSel').value); const p=swPalettes()[i]; if(!p) return; swSave((p.colors||[]).filter(c=>!SW_BASE.includes(c))); swRender(); if(typeof flash==='function') flash('Loaded palette: '+p.name); });
+
+$('swPalExport') && ($('swPalExport').onclick=()=>{
+  const data = {version:1, type:'flipbook-palettes', exportedAt:new Date().toISOString(), palettes:swPalettes(), recent:swRecent(), swatches:swSaved()};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='flipbook-palettes.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  if(typeof flash==='function') flash('Palettes exported');
+});
+$('swPalImport') && ($('swPalImport').onclick=()=>{ const f=$('swPalFile'); if(f) f.click(); });
+$('swPalFile') && ($('swPalFile').addEventListener('change', async e=>{
+  const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const raw=JSON.parse(await f.text());
+    const incoming = Array.isArray(raw) ? raw : (Array.isArray(raw.palettes)?raw.palettes : (Array.isArray(raw.colors)?[{name:raw.name||'Imported', colors:raw.colors}] : []));
+    const arr=swPalettes().slice();
+    incoming.forEach(p=>{
+      if(!p) return;
+      const name=String(p.name||('Imported '+(arr.length+1))).slice(0,40);
+      const colors=(Array.isArray(p.colors)?p.colors:[]).map(_swNorm).filter(Boolean).slice(0,32);
+      if(!colors.length) return;
+      const ex=arr.find(x=>x.name===name); if(ex) ex.colors=[...new Set([...(ex.colors||[]), ...colors])].slice(0,32); else arr.push({name,colors});
+    });
+    // also merge top-level swatches/recent if present
+    if(Array.isArray(raw.swatches)) swSave([...new Set([...swSaved(), ...raw.swatches.map(_swNorm).filter(Boolean)])].slice(0,24));
+    if(Array.isArray(raw.recent)) { raw.recent.map(_swNorm).filter(Boolean).slice(0,12).reverse().forEach(c=>swRecentAdd(c)); }
+    swPalettesSave(arr); swRender();
+    if(typeof save==='function') save(); if(typeof flash==='function') flash('Palettes imported: '+incoming.length);
+  }catch(err){ console.error(err); if(typeof flash==='function') flash('Palette import failed'); }
+}));
 const _sz=$('sz'); if(_sz) _sz.oninput=e=>{size=+e.target.value; const v=$('szv'); if(v) v.textContent=size; if(typeof window.__updateBrushCursor==='function') window.__updateBrushCursor();};
 const _sm=$('sm'); if(_sm) _sm.oninput=e=>smooth=e.target.value/100;
 // Bone layer tool state (queue 22)
