@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-28.181` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-28.182` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -1182,7 +1182,8 @@ How to place text:
 
 ### 17.9 Transform/onion ergonomics (queue 39 pass 1)
 ### 17.10 Starter templates + recovery snapshots (queue 40 pass 1)
-- **Starter templates:** Walk-cycle and stickman-fight template buttons added (Desktop fight, Popup smash, Dialogue scene already present); version history UI shows saved project versions (`fb.version`) with browse/recover controls.
+- **Starter templates:** Walk-cycle and stickman-fight template buttons added (Desktop fight, Popup smash, Dialogue scene already present).
+- **Version history / recovery snapshots:** Save project stores a recovery snapshot (last 10 kept). The Versions panel adds Snapshot now, per-item metadata (scene, time, frames, scenes, size, note), per-item delete, and Clear all. Recover first saves the current project as a labeled pre-recover safety snapshot so recovery can be undone by recovering that snapshot. Listings use lightweight `fb.vmN` metadata keys with backward-compatible fallback for older `fb.vN` snapshots. Quota failures prune oldest snapshots and retry; if the new snapshot still cannot fit, pruned snapshots are restored and the error is reported. Snapshots remain browser-local localStorage only, not embedded in project JSON.
 - **Limits:** no custom template editor, no snapshot rename/describe UI, no automated snapshot pruning, no file-based save/load integration beyond localStorage.
 
 ### 17.11 Keyboard shortcuts (queue 41 pass 1)
@@ -1631,7 +1632,7 @@ Director Coach helps plan a scene as a checklist/overlay.
 - Edits are autosaved to browser-local IndexedDB about 1.5 seconds after the last change; large canvases can wait up to 6 seconds and heavy audio projects up to 8 seconds.
 - The Project menu shows live Autosave status: pending, saving, saved with the save time, restored after reload, or failed.
 - Switching tabs/apps (visibility hidden) or closing the page flushes a pending autosave immediately. On the next launch the latest autosave is restored automatically.
-- If status reports a failure (for example storage is full or blocked), use **Save project** to write a file backup. **Versions** keeps manual-save recovery snapshots separately.
+- If status reports a failure (for example storage is full or blocked), use **Save project** to write a file backup. **Versions** keeps recovery snapshots separately (Save project or Snapshot now; last 10; Recover saves a pre-recover snapshot first; quota failures prune and retry or report an error without wiping existing history).
 - This is convenience, not a replacement for file saves.
 
 ### 25.2 Save project (.flipbook.json)

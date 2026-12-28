@@ -1894,42 +1894,178 @@ let DLP;
 function _downloadShim(){return{save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename||'file';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}}}
 const useDL=()=>DLP||(DLP=(window.claude&&window.claude.use?window.claude.use('downloads').then(d=>d||_downloadShim()).catch(()=>_downloadShim()):Promise.resolve(_downloadShim())));
 
-function _saveVersionSnapshot(packed){
+const VERSION_MAX=10;
+function _versionStatus(msg, isErr){
   try{
-    const max=10;
-    let vs=Number(localStorage.getItem('fb.version')||0)+1;
-    const key='fb.v'+vs;
-    const name=((SC[si]&&SC[si].n)||'scene')+'';
-    const snap={ts:Date.now(),n:name,v:vs,si:si,data:packed};
-    localStorage.setItem(key, JSON.stringify(snap));
-    localStorage.setItem('fb.version', String(vs));
-    for(let i=1;i<=vs-max;i++){ try{ localStorage.removeItem('fb.v'+i); }catch(_){} }
-    if(typeof window.__refreshVersionHistory==='function') window.__refreshVersionHistory();
-  }catch(e){ console.warn('version snapshot failed', e); }
+    const el=document.getElementById('svStatus');
+    if(el){ el.textContent=msg||''; el.style.color=isErr?'#ff8a80':'#9fd3ff'; el.dataset.err=isErr?'1':'0'; }
+  }catch(_){}
 }
-window.__saveVersionSnapshot=_saveVersionSnapshot;
-window.__recoverVersion=async function(v){
+window.__versionStatus=_versionStatus;
+function _versionMetaRead(v){
+  try{
+    const m=localStorage.getItem('fb.vm'+v);
+    if(m){ const o=JSON.parse(m); if(o&&typeof o==='object') return o; }
+  }catch(_){}
   try{
     const raw=localStorage.getItem('fb.v'+v);
-    if(!raw){ flash('Version not found'); return; }
+    if(!raw) return null;
+    const o=JSON.parse(raw);
+    if(!o||typeof o!=='object') return null;
+    const sc=Array.isArray(o.data&&o.data.scenes)?o.data.scenes:null;
+    const si=+o.si||0;
+    const fr=(sc&&sc[si]&&Array.isArray(sc[si].frames))?sc[si].frames.length:0;
+    return {ts:o.ts||0,n:o.n||'',v:o.v||v,si,note:o.note||'',scenes:sc?sc.length:0,frames:o.frames||fr,bytes:raw.length};
+  }catch(_){ return null; }
+}
+function _versionExistingKeys(limit){
+  const out=[];
+  try{
+    const vs=Number(localStorage.getItem('fb.version')||0);
+    const hi=Math.max(vs,limit||0);
+    for(let i=1;i<=hi;i++){ if(localStorage.getItem('fb.v'+i)!=null||localStorage.getItem('fb.vm'+i)!=null) out.push(i); }
+  }catch(_){}
+  return out;
+}
+window.__versionHistory=function(){
+  try{
+    const keys=_versionExistingKeys();
+    const out=[];
+    for(let i=keys.length-1;i>=0;i--){ const m=_versionMetaRead(keys[i]); if(m) out.push(m); }
+    return out;
+  }catch(_){ return []; }
+};
+function _saveVersionSnapshot(packed, opts){
+  opts=opts||{};
+  const removed=[];
+  try{
+    if(!packed||typeof packed!=='object') return {ok:false,error:'empty'};
+    const keys=_versionExistingKeys();
+    let vs=Number(localStorage.getItem('fb.version')||0);
+    if(!Number.isFinite(vs)||vs<0) vs=0;
+    vs=Math.max(vs,(keys.length?keys[keys.length-1]:0))+1;
+    const sc=Array.isArray(SC)?SC.length:0;
+    const frames=(SC[si]&&SC[si].frames)?SC[si].frames.length:0;
+    const meta={ts:Date.now(),n:((SC[si]&&SC[si].n)||'scene')+'',v:vs,si:si,note:String(opts.note||'').slice(0,120),scenes:sc,frames,version:(packed&&packed.v)||3};
+    let json;
+    try{ json=JSON.stringify(Object.assign({},meta,{data:packed})); }
+    catch(e){ _versionStatus('Snapshot failed: project could not be serialized', true); return {ok:false,error:'serialize'}; }
+    meta.bytes=json.length;
+    const payloadKey='fb.v'+vs, metaKey='fb.vm'+vs;
+    const pruneOne=()=>{
+      let oldest=null;
+      try{
+        const cur=_versionExistingKeys(vs).filter(k=>k!==vs).sort((a,b)=>a-b);
+        for(const k of cur){ if(localStorage.getItem('fb.v'+k)!=null){ oldest=k; break; } }
+        if(oldest==null) return false;
+        const raw=localStorage.getItem('fb.v'+oldest);
+        const mraw=localStorage.getItem('fb.vm'+oldest);
+        removed.push({k:oldest, raw, mraw});
+        localStorage.removeItem('fb.v'+oldest);
+        localStorage.removeItem('fb.vm'+oldest);
+        return true;
+      }catch(_){ return false; }
+    };
+    const restoreRemoved=()=>{
+      for(let i=removed.length-1;i>=0;i--){
+        const r=removed[i];
+        try{ if(r.raw!=null) localStorage.setItem('fb.v'+r.k, r.raw); }catch(_){}
+        try{ if(r.mraw!=null) localStorage.setItem('fb.vm'+r.k, r.mraw); }catch(_){}
+      }
+      removed.length=0;
+    };
+    let stored=false, lastErr=null;
+    for(let attempt=0;attempt<=4;attempt++){
+      try{ localStorage.setItem(payloadKey, json); stored=true; break; }
+      catch(e){ lastErr=e; if(attempt===4) break; if(!pruneOne()) break; }
+    }
+    if(!stored){
+      restoreRemoved();
+      _versionStatus('Snapshot failed: browser storage is full', true);
+      return {ok:false,error:(lastErr&&lastErr.name)||'quota'};
+    }
+    try{ localStorage.setItem(metaKey, JSON.stringify(meta)); }catch(_){}
+    try{ localStorage.setItem('fb.version', String(vs)); }catch(_){}
+    // Retain at most VERSION_MAX snapshots, pruning the oldest payloads.
+    const keep=_versionExistingKeys(vs).filter(k=>k!==vs).sort((a,b)=>a-b);
+    while(keep.length>=VERSION_MAX){
+      const old=keep.shift();
+      try{ localStorage.removeItem('fb.v'+old); }catch(_){}
+      try{ localStorage.removeItem('fb.vm'+old); }catch(_){}
+    }
+    removed.length=0;
+    if(typeof window.__refreshVersionHistory==='function') window.__refreshVersionHistory();
+    if(opts.status!==false) _versionStatus('Snapshot V'+vs+' saved'+(meta.note?' ('+meta.note+')':''));
+    return {ok:true,v:vs,meta};
+  }catch(e){
+    try{
+      for(let i=removed.length-1;i>=0;i--){ const r=removed[i]; try{ if(r.raw!=null) localStorage.setItem('fb.v'+r.k, r.raw); }catch(_){} try{ if(r.mraw!=null) localStorage.setItem('fb.vm'+r.k, r.mraw); }catch(_){} }
+    }catch(_){}
+    console.warn('version snapshot failed', e);
+    _versionStatus('Snapshot failed', true);
+    return {ok:false,error:String((e&&e.message)||e)};
+  }
+}
+window.__saveVersionSnapshot=_saveVersionSnapshot;
+window.__snapshotNow=async function(note){
+  try{
+    if(typeof pre==='function'&&pre()) return {ok:false,error:'busy'};
+    if(typeof packAsync!=='function'){ _versionStatus('Snapshot unavailable', true); return {ok:false,error:'unavailable'}; }
+    const p=await packAsync();
+    return await _saveVersionSnapshot(p,{note:note||''});
+  }catch(e){ console.warn('snapshot now failed', e); _versionStatus('Snapshot failed', true); return {ok:false,error:String((e&&e.message)||e)}; }
+};
+window.__recoverVersion=async function(v){
+  try{
+    v=Number(v);
+    const raw=localStorage.getItem('fb.v'+v);
+    if(!raw){ _versionStatus('Version V'+v+' not found', true); flash('Version not found'); return {ok:false,error:'not-found'}; }
     const snap=JSON.parse(raw);
-    if(!snap||!snap.data){ flash('Version snapshot is empty'); return; }
+    if(!snap||!snap.data){ _versionStatus('Version V'+v+' is empty or damaged', true); flash('Version snapshot is empty'); return {ok:false,error:'empty'}; }
+    let safetyV=null;
+    try{
+      if(typeof packAsync==='function'){
+        const cur=await packAsync();
+        const r=await _saveVersionSnapshot(cur,{note:'Before recovering V'+v,status:false});
+        if(r&&r.ok) safetyV=r.v;
+      }
+    }catch(_){}
     await unpack(snap.data);
+    _versionStatus('Recovered V'+v+(safetyV?' (previous state saved as V'+safetyV+')':''));
     flash('Recovered version V'+v);
-  }catch(e){ console.warn(e); flash('Could not recover version'); }
+    return {ok:true,v,safetyV};
+  }catch(e){ console.warn(e); _versionStatus('Could not recover version V'+v, true); flash('Could not recover version'); return {ok:false,error:String((e&&e.message)||e)}; }
+};
+window.__deleteVersion=function(v){
+  try{
+    v=Number(v);
+    if(!v) return false;
+    const had=localStorage.getItem('fb.v'+v)!=null||localStorage.getItem('fb.vm'+v)!=null;
+    try{ localStorage.removeItem('fb.v'+v); }catch(_){}
+    try{ localStorage.removeItem('fb.vm'+v); }catch(_){}
+    if(window.__selectedVersion===v) window.__selectedVersion=0;
+    if(typeof window.__refreshVersionHistory==='function') window.__refreshVersionHistory();
+    if(had) _versionStatus('Deleted V'+v);
+    return had;
+  }catch(e){ console.warn(e); return false; }
 };
 window.__clearVersionHistory=function(){
   try{
-    const vs=Number(localStorage.getItem('fb.version')||0);
-    for(let i=1;i<=vs;i++) localStorage.removeItem('fb.v'+i);
-    localStorage.removeItem('fb.version');
+    const keys=_versionExistingKeys();
+    for(const k of keys){
+      try{ localStorage.removeItem('fb.v'+k); }catch(_){}
+      try{ localStorage.removeItem('fb.vm'+k); }catch(_){}
+    }
+    try{ localStorage.removeItem('fb.version'); }catch(_){}
+    window.__selectedVersion=0;
     if(typeof window.__refreshVersionHistory==='function') window.__refreshVersionHistory();
+    _versionStatus('Version history cleared');
     flash('Version history cleared');
   }catch(e){ console.warn(e); }
 };
 
 const bu=d=>{const[h,b]=d.split(','),m=h.match(/:(.*?);/)[1],bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:m}))};
-$('psv').onclick=async()=>{if(pre())return;if(window.__nestEditing&&window.__nestEditing()){flash('Save or exit symbol edit before saving the project');return}const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}$('info').textContent='Preparing project…';const p=await packAsync();p.v=3;p.format='flipbook';try{_saveVersionSnapshot(p);}catch(_){ }p.library=window.AvaProjectSchema?window.AvaProjectSchema.collectLibrary(SC):p.library;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:fxDuration(c),...(c.fadeIn>0?{fadeIn:+c.fadeIn}:{}),...(c.fadeOut>0?{fadeOut:+c.fadeOut}:{})}))});try{const _nm=((SC[si]&&SC[si].n)||'my-animation').trim().replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,'-').slice(0,60)||'my-animation';await dl.save({filename:_nm+'.flipbook.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
+$('psv').onclick=async()=>{if(pre())return;if(window.__nestEditing&&window.__nestEditing()){flash('Save or exit symbol edit before saving the project');return}const dl=await useDL();if(!dl){$('info').textContent='Saving files is not available in this view';return}$('info').textContent='Preparing project…';const p=await packAsync();p.v=3;p.format='flipbook';p.library=window.AvaProjectSchema?window.AvaProjectSchema.collectLibrary(SC):p.library;p.scenes.forEach((s,i)=>{s.d1=SC[i].d1||0;s.d2=SC[i].d2||0;s.d3=SC[i].d3||0;s.auD=SC[i].auD||'';s.au2D=SC[i].au2D||'';s.au3D=SC[i].au3D||'';s.fx=(SC[i].fx||[]).map(c=>({n:c.n,f:c.f,v:c.v,d:c.d,dur:fxDuration(c),...(c.fadeIn>0?{fadeIn:+c.fadeIn}:{}),...(c.fadeOut>0?{fadeOut:+c.fadeOut}:{})}))});try{_saveVersionSnapshot(p);}catch(_){ }try{const _nm=((SC[si]&&SC[si].n)||'my-animation').trim().replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,'-').slice(0,60)||'my-animation';await dl.save({filename:_nm+'.flipbook.json',data:new Blob([JSON.stringify(p)],{type:'application/json'})});$('info').textContent='Project saved'}catch(e){$('info').textContent=e&&e.code=='declined'?'Save cancelled':'Could not save the project'}};
 {const b=$('pop');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Replace current project?';setTimeout(()=>{b.dataset.a='';b.textContent='Open project'},3000);return}b.dataset.a='';b.textContent='Open project';$('pif').click()}}
 async function _openProjectFile(f){
   if(!f||pre())return;

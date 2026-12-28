@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-28.181';
+const USER_MANUAL_VERSION='2026-12-28.182';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -344,7 +344,7 @@ const USER_MANUAL_SECTIONS=[
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
     ['Backdrop / UI Stamps','Quick background helpers on a bottom BG raster layer for the current frame: Desktop, Box and Grid draw preset backdrops; BG Img imports an image file scaled to cover the frame onto that bottom BG layer (replacing the current frame BG) so character layers draw on top. Use Multi-frame Edit > Apply to selected to copy the BG layer to other frames, or import a different image on each frame for per-frame backgrounds. Built-in UI stamp selection is below.'],
     ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1).'],
-    ['Version history / recovery snapshots (queue 40 pass 1)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Click Versions to open the history panel, select a version, then Recover. Clear all history removes local snapshots. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
+    ['Version history / recovery snapshots (queue 40 pass 2)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Snapshot now stores a snapshot without downloading a file. Click Versions to open the history panel: each row shows version, scene, time, frame/scene counts, size and an optional note. Select a row to Recover (the current project is first saved as a labeled pre-recover safety snapshot, so recovery is reversible), click the ? on a row to delete just that snapshot, or Clear all history. If browser storage is full, snapshots prune the oldest entries to make room and report a clear status/error; if even the new snapshot cannot fit, existing snapshots are restored and the failure is shown. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
     ['Keyboard shortcuts (queue 41 pass 1)','Click Shortcuts to open the shortcut map. Click a shortcut button, press a new key/combo to rebind, Esc cancels. Bindings are saved in browser localStorage; Reset defaults restores them. Tool-key shortcuts are shown but fixed in this pass.'],
     ['Web Tools (helper links)','Top-bar Web Tools opens quick external links for asset prep: AI Frame Grabber video-to-PNG (https://aiframegrabber.com/video-to-png), Ezgif video-to-PNG (https://ezgif.com/video-to-png), VocalRemover audio cutter (https://vocalremover.org), Ezgif audio cutter (https://ezgif.com), Rendley audio trimmer (https://rendley.com).'],
     ['Workspace layout & onboarding (queue 42 pass 1)','Side panel visibility is remembered in this browser. Use Reset layout to restore default panel layout. A dismissible first-run tip appears once; key controls include basic aria labels/roles. Limits: no named layout presets, no localization, no full tutorials.'],
@@ -1152,29 +1152,45 @@ function setupFrameMeta(){
     ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); try{ if(['onMode','on','onNext','onAlpha','onTint','onKeys'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.onion')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.onion', JSON.stringify(p)); } if(['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.view')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.view', JSON.stringify(p)); } }catch(_){} }); });
     ;['apx','apy'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.boundPivot) return; el.dataset.boundPivot='1'; const fn=()=>{ const L=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!L) return; L.px=Math.max(0,Math.min(1,+(document.getElementById('apx')?.value ?? 0.5))); L.py=Math.max(0,Math.min(1,+(document.getElementById('apy')?.value ?? 0.5))); if(window.render) window.render(); if(typeof save==='function') save(); }; el.addEventListener('input',fn); el.addEventListener('change',fn); });
 
-    // queue 40 pass 1: version history UI
+    // queue 40 pass 2: recovery snapshot / version history UI
     window.__refreshVersionHistory=function(){
       try{
-        const vs=Number(localStorage.getItem('fb.version')||0);
         const ls=document.getElementById('svList'); if(!ls) return;
-        if(!vs){ ls.innerHTML='<span style="color:#888">No versions yet</span>'; return; }
-        let html=''; let count=0;
-        for(let i=vs;i>=1;i--){
-          const raw=localStorage.getItem('fb.v'+i); if(!raw) continue;
-          try{ const vi=JSON.parse(raw); const d=new Date(vi.ts||0); count++; html+='<div class="svItem" data-v="'+i+'" style="padding:4px;margin:2px 0;border-bottom:1px solid #3e9fe8;cursor:pointer;font-size:12px"><b>V'+i+'</b> <span style="color:#aaa">'+(vi.n||'')+'</span><br><span style="color:#888">'+d.toLocaleString()+'</span></div>'; }catch(_){ }
+        const esc=(v)=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        const list=(typeof window.__versionHistory==='function')?window.__versionHistory():[];
+        if(!list.length){ ls.innerHTML='<span style="color:#888">No versions yet</span>'; return; }
+        let html='';
+        for(const vi of list){
+          const d=new Date(vi.ts||0);
+          const meta=[];
+          if(vi.frames) meta.push(vi.frames+'f');
+          if(vi.scenes) meta.push(vi.scenes+' scene'+(vi.scenes===1?'':'s'));
+          if(vi.bytes) meta.push((vi.bytes>=1048576?(vi.bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(vi.bytes/1024))+' KB'));
+          const sel=(Number(vi.v)===Number(window.__selectedVersion));
+          html+='<div class="svItem" data-v="'+esc(vi.v)+'" style="padding:4px;margin:2px 0;border-bottom:1px solid #3e9fe8;cursor:pointer;font-size:11px;display:flex;gap:4px;align-items:flex-start'+(sel?';background:#1f3a4a':'')+'">'
+            +'<div style="flex:1;min-width:0;overflow:hidden">'
+            +'<b>V'+esc(vi.v)+'</b> <span style="color:#ddd">'+esc(vi.n||'')+'</span>'
+            +'<div style="color:#888">'+esc(d.toLocaleString())+'</div>'
+            +(meta.length?'<div style="color:#8fb3c9">'+esc(meta.join(' ? '))+'</div>':'')
+            +(vi.note?'<div style="color:#c9b37a;word-break:break-word">'+esc(vi.note)+'</div>':'')
+            +'</div>'
+            +'<button class="svDel" data-v="'+esc(vi.v)+'" title="Delete snapshot V'+esc(vi.v)+'" type="button" style="padding:0 5px;font-size:12px;line-height:16px;flex:0 0 auto">?</button>'
+            +'</div>';
         }
-        if(!count){ ls.innerHTML='<span style="color:#888">No versions yet</span>'; return; }
         ls.innerHTML=html;
-        ls.querySelectorAll('.svItem').forEach(el=>{ el.addEventListener('click',()=>{ ls.querySelectorAll('.svItem').forEach(x=>x.style.background=''); el.style.background='#1f3a4a'; window.__selectedVersion=Number(el.dataset.v); }); });
+        ls.querySelectorAll('.svItem').forEach(el=>{ el.addEventListener('click',(ev)=>{ if(ev.target&&ev.target.classList&&ev.target.classList.contains('svDel')) return; ls.querySelectorAll('.svItem').forEach(x=>x.style.background=''); el.style.background='#1f3a4a'; window.__selectedVersion=Number(el.dataset.v); }); });
+        ls.querySelectorAll('.svDel').forEach(btn=>{ btn.addEventListener('click',(ev)=>{ ev.stopPropagation(); const v=Number(btn.dataset.v); if(typeof window.__deleteVersion==='function') window.__deleteVersion(v); }); });
       }catch(_){ }
     };
     window.__refreshVersionHistory();
     const svRecover=document.getElementById('svRecover');
     if(svRecover && !svRecover.dataset.boundV){ svRecover.dataset.boundV='1'; svRecover.addEventListener('click',()=>{ const v=window.__selectedVersion; if(!v){ flash('Select a version first'); return; } if(window.__recoverVersion) window.__recoverVersion(v); }); }
+    const svNow=document.getElementById('svNow');
+    if(svNow && !svNow.dataset.boundV){ svNow.dataset.boundV='1'; svNow.addEventListener('click',async()=>{ if(svNow.disabled) return; svNow.disabled=true; try{ if(window.__snapshotNow) await window.__snapshotNow(''); }finally{ svNow.disabled=false; } }); }
     const svClearAll=document.getElementById('svClearAll');
     if(svClearAll && !svClearAll.dataset.boundV){ svClearAll.dataset.boundV='1'; svClearAll.addEventListener('click',()=>{ if(window.__clearVersionHistory) window.__clearVersionHistory(); }); }
     const svToggle=document.getElementById('svToggle');
-    if(svToggle && !svToggle.dataset.boundV){ svToggle.dataset.boundV='1'; svToggle.addEventListener('click',()=>{ const p=document.getElementById('svPanel'); if(!p) return; p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; window.__refreshVersionHistory(); }); }
+    if(svToggle && !svToggle.dataset.boundV){ svToggle.dataset.boundV='1'; svToggle.addEventListener('click',()=>{ const p=document.getElementById('svPanel'); if(!p) return; p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; window.__refreshVersionHistory(); if(p.style.display==='block'&&typeof window.__versionStatus==='function'){ const st=document.getElementById('svStatus'); if(st&&!st.textContent) window.__versionStatus('Snapshots stay in this browser (last 10 kept).'); } }); }
 
     try{ const p=JSON.parse(localStorage.getItem('fb.onion')||'null'); if(p&&typeof p==='object'){ ['onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); } }catch(_){}
     try{ const p=JSON.parse(localStorage.getItem('fb.view')||'null'); if(p&&typeof p==='object'){ ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); } }catch(_){}
