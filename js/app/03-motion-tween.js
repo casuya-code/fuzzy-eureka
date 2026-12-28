@@ -631,8 +631,38 @@ const pick=k=>{for(let j=k;j>=0;j--)if(MS[j])return j;return have[0]};
 for(let i=lo;i<=hi;i++){const q=frames[i].c[cur.l];delete q._t;const x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(MS[pick(lvl[i-lo])],0,0)}
 hist=[];redo=[];sync();flash('Mouth shapes applied (hysteresis mapping) to frames '+(lo+1)+' to '+(hi+1))}}
 const DB=()=>new Promise((res,rej)=>{const r=indexedDB.open('flipbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej()});
-let st=0,_saveTok=0;function save(){clearTimeout(st);if(typeof markThumb==='function')markThumb(cur.f);const tok=++_saveTok;const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(async()=>{try{const p=await packAsync(); if(tok!==_saveTok) return; const d=await DB(); d.transaction('p','readwrite').objectStore('p').put(p,'cur')}catch(e){}},wait)}
-async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r)return;await unpack(r);sync()}catch(e){}}
+let st=0,_saveTok=0,_flushPromise=null,_saveDirty=false;
+function _autosaveMsg(state,msg){const el=document.getElementById('autosaveState');if(!el)return;el.dataset.state=state;el.textContent=msg}
+function _autosaveTime(t){try{return new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})}catch(e){return ''}}
+function _runAutosaveFlush(){
+  if(_flushPromise) return _flushPromise;
+  clearTimeout(st);st=0;
+  const tok=++_saveTok;
+  const p=(async function(){
+    try{
+      _autosaveMsg('saving','Autosave: saving?');
+      const data=await packAsync();
+      if(tok!==_saveTok) return false;
+      const d=await DB();
+      await new Promise((res,rej)=>{const tx=d.transaction('p','readwrite');tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error||new Error('autosave failed'));tx.onabort=()=>rej(tx.error||new Error('autosave aborted'));tx.objectStore('p').put(data,'cur')});
+      if(tok!==_saveTok) return false;
+      _saveDirty=false;
+      _autosaveMsg('saved','Autosave: saved '+_autosaveTime(Date.now()));
+      return true;
+    }catch(e){
+      if(tok===_saveTok) _autosaveMsg('error','Autosave failed - use Save project');
+      return false;
+    }
+  })();
+  _flushPromise=p;
+  p.then(()=>{if(_flushPromise===p)_flushPromise=null},()=>{if(_flushPromise===p)_flushPromise=null});
+  return p;
+}
+window.__autosaveNow=function(){_saveDirty=true;return _runAutosaveFlush()};
+window.__autosaveState=function(){return {dirty:_saveDirty,flushing:!!_flushPromise,state:(document.getElementById('autosaveState')||{}).dataset?document.getElementById('autosaveState').dataset.state:'none'}};
+function save(){clearTimeout(st);if(typeof markThumb==='function')markThumb(cur.f);_saveDirty=true;_autosaveMsg('pending','Autosave: pending?');++_saveTok;const heavy=SC.some(s=>(s.auD||'').length+(s.au2D||'').length+(s.au3D||'').length+(s.fx||[]).reduce((n,c)=>n+(c.d||'').length,0)>400000);const wait=heavy?8000:(W*H>1e6?6000:1500);st=setTimeout(function(){st=0;if(_flushPromise){_flushPromise.then(()=>{if(_saveDirty)_runAutosaveFlush()})}else _runAutosaveFlush()},wait)}
+async function load(){try{const d=await DB();const r=await new Promise((res,rej)=>{const q=d.transaction('p').objectStore('p').get('cur');q.onsuccess=()=>res(q.result);q.onerror=rej});if(!r){_autosaveMsg('idle','Autosave: on');return}await unpack(r);_saveDirty=false;sync();_autosaveMsg('restored','Autosave: restored '+_autosaveTime(Date.now()))}catch(e){_autosaveMsg('error','Autosave restore failed - opened new project')}}
+try{document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&_saveDirty)_runAutosaveFlush()});window.addEventListener('pagehide',function(){if(_saveDirty)_runAutosaveFlush()})}catch(e){}
 $('nw').onclick=()=>{if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return flash('Busy…');const b=$('nw');if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.a='';b.textContent='New'},3000);return}b.dataset.a='';b.textContent='New';if(playing)stop();clearTimeout(st);_saveTok++;adt.forEach(clearTimeout);adt=[];stopFx();LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}];frames=[newFrame()];cur={f:0,l:1};hist=[];redo=[];sel=null;bg='#ffffff';$('bgc').value=bg;SC=[{n:'Scene 1',au:'',layerTimeline:{},cameraTimeline:[]}];si=0;CAM=[];REF=null;CAPS=[];MS=Array((typeof MN!=='undefined'&&MN.length)||8).fill(null);FX=[];TK={};PROPS=[];PSEL=-1;propUI();FLASHES=[];window._flashes=[];$('d1').value=0;$('d2').value=0;$('d3').value=0;$('dv').value=100;if(window.__resetAudioMixUI)window.__resetAudioMixUI();if(window.__upgradeReset)window.__upgradeReset();setAud('');setAud2('');setAud3('');fillSC();sync()};
 let _procScratchCv=null;const _procScratch=()=>_procScratchCv||(_procScratchCv=mk());
 const lay=()=>{const m=LM[cur.l];if(!m)return _procScratch();if(m.s&&m.sc)return m.sc;if(m._sceneScript||m._specAnim)return _procScratch();const f=frames[cur.f];const q=f&&f.c&&f.c[cur.l];return q||_procScratch()},lc=()=>lay().getContext('2d');

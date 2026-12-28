@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-28.177` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-28.178` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -1628,7 +1628,10 @@ Director Coach helps plan a scene as a checklist/overlay.
 ## CHAPTER 25: SAVING, EXPORTING, AND FILE FORMATS
 
 ### 25.1 Autosave
-- The app autosaves in browser storage (local) when possible.
+- Edits are autosaved to browser-local IndexedDB about 1.5 seconds after the last change; large canvases can wait up to 6 seconds and heavy audio projects up to 8 seconds.
+- The Project menu shows live Autosave status: pending, saving, saved with the save time, restored after reload, or failed.
+- Switching tabs/apps (visibility hidden) or closing the page flushes a pending autosave immediately. On the next launch the latest autosave is restored automatically.
+- If status reports a failure (for example storage is full or blocked), use **Save project** to write a file backup. **Versions** keeps manual-save recovery snapshots separately.
 - This is convenience, not a replacement for file saves.
 
 ### 25.2 Save project (.flipbook.json)

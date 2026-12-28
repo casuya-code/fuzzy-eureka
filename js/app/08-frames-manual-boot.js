@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-28.177';
+const USER_MANUAL_VERSION='2026-12-28.178';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -426,7 +426,7 @@ const USER_MANUAL_SECTIONS=[
     ['Limits of procedural previews','Procedural scenes cannot be painted over, keyframed, or converted to raster frames. They have one render layer; edit the source JSON and reopen it to change timing, acts, captions, cues or rigs. Scene-script rendering is a separate code path from normal frame compositing, so normal editing tools do not modify it.']
   ]},
   {t:'Saving, exporting, and file behavior',items:[
-    ['Autosave','The app autosaves in browser storage (local) when possible. This is convenience, not a replacement for file saves.'],
+    ['Autosave','Edits are autosaved to browser-local IndexedDB about 1.5 seconds after the last change (longer for large canvases or heavy audio). Open the Project menu to see the Autosave status: pending, saving, saved with time, restored, or failed. Switching tabs/apps or closing the page flushes a pending autosave immediately, and the latest autosave is restored automatically on the next launch. If status says Autosave failed, or browser storage was cleared, use Save project for a file backup and Versions for manual-save recovery snapshots. Autosave is convenience, not a replacement for file saves.'],
     ['Save project (.flipbook.json)','Best for full editable backup/sharing. Saves project format v3 (`v:3`, `format:"flipbook"`, `tlv:1`) with a project-level symbol `library` plus all scene/frame/layer/rig/camera/prop data; imported scene-script specs are stored as sceneScript so procedural scenes survive save/open. The download name uses the current scene name (for example My-Scene.flipbook.json).'],
     ['Open project','Loads a saved .flipbook.json project. Older files are migrated automatically on open: flat legacy projects (frames at top level), v1 projects without a version, v2/timeline-v1 (`tlv:1`) projects, and old nested-cycle projects with project-level symbols or layer nest data. Project-level symbols become the v3 symbol library and legacy `syms` aliases are normalized to `symbols`. Malformed files show a plain-language reason in the status bar instead of a generic failure (for example invalid JSON, missing scenes, or an invalid canvas size); projects made by a newer format version are refused with a clear message. Also accepts external scene-script JSON and rig-spec JSON (see the procedural-scenes section). You can also drag and drop a .json project/pose-library file onto the app window to open/import it.'],
     ['Drag & drop / paste images','Drop an image file (PNG/JPG/WebP/GIF/SVG) onto the app to import it as a prop/stamp. You can also paste an image from the clipboard (when not typing in a text field) to import it as a prop/stamp.'],
