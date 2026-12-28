@@ -41,6 +41,7 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 |   +-- app-core.js           # original monolith (kept as reference, not loaded)
 |   +-- ai-assistant.js       # AI panel, local actions, Groq chat client
 |   +-- ava-engine.js         # AvA motion paths / impact FX / rig engine module
+|   +-- procedural/           # Procedural asset generator engine and effect library
 |   +-- vendor-mp4muxer.js    # MP4 muxer vendor script
 +-- api/
 |   +-- chat.js               # Vercel serverless Groq proxy
@@ -55,6 +56,14 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 ```
 
 ## Bundled demo reel — "The 3-View Club"
+
+## Procedural Asset Suite
+
+Open `procedural-suite.html` to access the integrated procedural generation engine.
+
+![Procedural Suite UI](assets/procedural-suite.png)
+
+The suite allows real-time tuning and export of high-quality, transparent PNG sequences (Shockwaves, Sparks, Lightning, Smoke, Rain, etc.) for direct import into your Flipbook Studio projects.
 
 Open `3-view-club.flipbook.json` with **Open project** to load the finished 12-second reel:
 540×960, 24 fps, 24 timeline frames held ×12 (= 288 exposure frames). It includes
