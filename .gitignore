@@ -45,6 +45,11 @@ test-results/
 *~
 *.pyc
 
+# Local generated previews / scratch outputs
+pose-previews/
+tmp_*.py
+*.tmp.json
+
 # Local editor settings
 .vscode/
 .idea/
