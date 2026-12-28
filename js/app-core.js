@@ -15,7 +15,7 @@ return L.rig}
 function setRigPose(fi,li,pose){if(!frames[fi].rig)frames[fi].rig={};frames[fi].rig[li]=rigCopy(pose)}
 function ensureRigFrame(f){if(!f.rig)f.rig={};LM.forEach((m,i)=>{if(m.type==='rig'&&!f.rig[i])f.rig[i]=rigCopy(m.rig)})}
 const newFrame=()=>{const f={c:LM.map(mk),h:1,rig:{}};LM.forEach((m,i)=>{if(m.type==='rig')f.rig[i]=rigCopy(m.rig)});return f};frames.push(newFrame());
-const TOOLS=[['brush','Brush','B'],['eraser','Eraser','E'],['fill','Fill','G'],['line','Line','L'],['rect','Box','R'],['ell','Ellipse','O'],['text','Text','X'],['move','Move','M'],['rot','Rotate','T'],['scl','Scale','S'],['lasso','Lasso','A'],['stamp','Stamp','P'],['beam','Beam','Y']];
+const TOOLS=[['brush','Brush','B'],['eraser','Eraser','E'],['fill','Fill','G'],['line','Line','L'],['rect','Box','R'],['ell','Ellipse','O'],['text','Text','X'],['move','Move','M'],['rot','Rotate','T'],['scl','Scale','S'],['lasso','Lasso','A'],['crop','Crop','Q'],['stamp','Stamp','P'],['beam','Beam','Y']];
 $('tools').innerHTML=TOOLS.map(t=>`<button class="tb" data-t="${t[0]}">${t[1]}<i>${t[2]}</i></button>`).join('');
 ['#16202b','#ffffff','#e5484d','#f5a524','#f7d84a','#46a758','#3e9fe8','#6e56cf','#ff8fb1','#8b5e3c','#8d99a6','#2fd1c5'].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c;}; const sw=$('sw'); if(sw) sw.append(s);});
 const _col=$('col'); if(_col) _col.oninput=e=>color=e.target.value;
@@ -393,6 +393,36 @@ function toggleHold(i){if(playing)stop();const m=LM[i];if(m.s){frames.forEach(f=
 {const b=$('lcp');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite range?';setTimeout(()=>{b.dataset.a='';b.textContent='Copy to range'},3000);return}b.dataset.a='';b.textContent='Copy to range';if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig); for(let i=LO();i<=HI();i++){if(i==cur.f)continue; setRigPose(i,cur.l,rigCopy(p)); } hist=[];sync(); return}
 const s=lay();for(let i=LO();i<=HI();i++){if(i==cur.f)continue;const q=frames[i].c[cur.l],x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(s,0,0);if(s._t)q._t=[...s._t];else delete q._t}hist=[];sync()}}
 function cutLasso(P){if(busy)return; if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return} if(!LM[cur.l]||LM[cur.l].s){flash('Layer is locked or hold');return}
+
+if(tool === 'crop') {
+  if(isRig(cur.l)){flash('Crop works on raster layers; select a drawing layer');return}
+  const L = cur.l;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  P.forEach(q=>{
+    minX = Math.min(minX, q.x);
+    maxX = Math.max(maxX, q.x);
+    minY = Math.min(minY, q.y);
+    maxY = Math.max(maxY, q.y);
+  });
+  if(!isFinite(minX)||!isFinite(minY)||maxX - minX < 1 || maxY - minY < 1){flash('Crop selection was too small');return}
+  const path = new Path2D();
+  P.forEach((q, i) => i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y));
+  path.closePath();
+  bake(cur.f, L);
+  const src = lay();
+  const nc = mk(), x = nc.getContext('2d');
+  x.clip(path);
+  x.drawImage(src, 0, 0);
+  pushH();
+  const ctx = src.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(nc, 0, 0);
+  delete src._t;
+  sync();
+  flash('Crop complete.');
+  return;
+}
+
 if(isRig(cur.l)){
   lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
   const L=cur.l;

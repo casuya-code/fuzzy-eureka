@@ -129,7 +129,7 @@ function setRigPose(fi,li,pose){if(!frames[fi].rig)frames[fi].rig={};frames[fi].
 function ensureRigFrame(f){if(!f.rig)f.rig={};LM.forEach((m,i)=>{if((m.type==='rig'||m.type==='bone')&&!f.rig[i])f.rig[i]=rigCopy(m.rig)})}
 const newFrame=()=>{const f={c:LM.map(mk),h:window.__upgradeHold?window.__upgradeHold():1,v:{},rig:{}};LM.forEach((m,i)=>{if((m.type==='rig'||m.type==='bone'))f.rig[i]=rigCopy(m.rig)});return f};frames.push(newFrame());
 // Tool rail order follows a drawing -> paint/erase -> select/transform -> rig -> light workflow
-const TOOLS=[['vec','Vector','V'],['brush','Brush','B'],['eyedrop','Eyedrop','I'],['ink','Ink','K'],['line','Line','L'],['rect','Box','R'],['ell','Ellipse','O'],['curve','Curve','C'],['text','Text','X'],['fill','Fill','G'],['eraser','Eraser','E'],['lasso','Lasso','A'],['move','Move','M'],['rot','Rotate','T'],['scl','Scale','S'],['stamp','Stamp','P'],['bone','Bone','N'],['beam','Beam','Y']];
+const TOOLS=[['vec','Vector','V'],['brush','Brush','B'],['eyedrop','Eyedrop','J'],['ink','Ink','K'],['line','Line','L'],['rect','Box','R'],['ell','Ellipse','O'],['curve','Curve','C'],['text','Text','X'],['fill','Fill','G'],['eraser','Eraser','E'],['lasso','Lasso','A'],['crop','Crop','Q'],['move','Move','M'],['rot','Rotate','T'],['scl','Scale','S'],['stamp','Stamp','P'],['bone','Bone','U'],['beam','Beam','Y']];
 const TOOL_GROUP_STARTS={fill:1,lasso:1,bone:1,beam:1};
 $('tools').innerHTML=TOOLS.map(t=>`<button class="tb${TOOL_GROUP_STARTS[t[0]]?' grp':''}" data-t="${t[0]}">${t[1]}<i>${t[2]}</i></button>`).join('');
 const SW_BASE=['#16202b','#ffffff','#e5484d','#f5a524','#f7d84a','#46a758','#3e9fe8','#6e56cf','#ff8fb1','#8b5e3c','#8d99a6','#2fd1c5'];
@@ -1158,8 +1158,8 @@ if(!noOnion&&!playing&&!busy&&(CAM.length || _showCamBox || _camDrag)){
   }
 }
 if(!playing&&!busy&&window.__drawTweenPathOverlay) try{ window.__drawTweenPathOverlay(cx); }catch(_){ }
-if(!playing&&!busy)capDraw(cx,CAPS,cur.f);
-drawFlash(cx);
+if(!playing&&!busy&&typeof capDraw==='function')capDraw(cx,CAPS,cur.f);
+if(typeof drawFlash==='function')drawFlash(cx);
 // draw beams for current frame
 const beams=FLASHES.filter(b=>b.f===cur.f&&b.beam);
 if(beams.length){

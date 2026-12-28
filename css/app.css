@@ -138,6 +138,7 @@ header #csi{font:11px var(--mono);color:#9ec8ff;padding:0 6px}
 
 /* property groups */
 #side > div{margin:0}
+#side button { flex: 1; }
 #side .rigRow,#side > div[style*="display:flex"]{row-gap:6px}
 #side hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 

@@ -134,6 +134,29 @@ function _rigCutExpand(selected, pose){
   return [...sel];
 }
 function cutLasso(P){if(busy)return; if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return} if(!LM[cur.l]||LM[cur.l].s){flash('Layer is locked or hold');return}
+if(tool==='crop'){
+  if(isRig(cur.l)){flash('Crop works on raster layers; select a drawing layer');return}
+  const L=cur.l;
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  P.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y)});
+  if(!isFinite(x0)||!isFinite(y0)||x1-x0<1||y1-y0<1){flash('Crop selection was too small');return}
+  const path=new Path2D();
+  P.forEach((q,i)=>i?path.lineTo(q.x,q.y):path.moveTo(q.x,q.y));
+  path.closePath();
+  bake(cur.f,L);
+  const src=frames[cur.f].c[L];
+  const nc=mk(),x=nc.getContext('2d');
+  x.clip(path);
+  x.drawImage(src,0,0);
+  pushH();
+  const sx=src.getContext('2d');
+  sx.clearRect(0,0,W,H);
+  sx.drawImage(nc,0,0);
+  delete src._t;
+  sync();
+  flash('Crop complete.');
+  return;
+}
 if(isRig(cur.l)){
   lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
   const L=cur.l;

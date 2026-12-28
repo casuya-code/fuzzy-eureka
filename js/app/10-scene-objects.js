@@ -513,7 +513,7 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     render();
   }
   function getList(){
-    if(tab==='symbols') return (UP&&Array.isArray(UP.syms)?UP.syms:[]).map((s,i)=>({i, name:(s.n||('Symbol '+(i+1))), meta:(s.type||'graphic')+' ? '+(s.frames&&s.frames.length||s.srcFrames&&s.srcFrames.length||0)+'f ? '+(typeof symUsageLabel==='function'?symUsageLabel(s):'') , active:!!s.sel}));
+    if(tab==='symbols') return (typeof UP!=='undefined'&&UP&&Array.isArray(UP.syms)?UP.syms:[]).map((s,i)=>({i, name:(s.n||('Symbol '+(i+1))), meta:(s.type||'graphic')+' ? '+(s.frames&&s.frames.length||s.srcFrames&&s.srcFrames.length||0)+'f ? '+(typeof symUsageLabel==='function'?symUsageLabel(s):'') , active:!!s.sel}));
     if(tab==='props') return (typeof PROPS!=='undefined'&&Array.isArray(PROPS)?PROPS:[]).map((p,i)=>({i,name:p.n||('Prop '+(i+1)), meta:(p.c&&p.c.width?p.c.width+'x'+p.c.height:'image')+(typeof PSEL!=='undefined'&&PSEL===i?' ? selected':''), active:(typeof PSEL!=='undefined'&&PSEL===i)}));
     if(tab==='audio'){
       const out=[];
