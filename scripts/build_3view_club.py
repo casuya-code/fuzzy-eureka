@@ -241,103 +241,117 @@ def make_fx(idx):
 
 # ---------- rig poses ----------
 
-def make_pose(hy=280, lean=0.0, arms='neutral', facepalm=False, point=False,
-              stretch=1.0, scale=1.0, head='solid'):
-    hip = (270, 620)
-    neck = [270 + lean * 18, hy + 55]
-    head_pt = [270 + lean * 24, hy]
-    spine = [270 + lean * 9, (neck[1] + hip[1]) / 2]
-    lsh = [240 + lean * 15, hy + 70]
-    rsh = [300 + lean * 15, hy + 70]
-    if arms == 'up':
-        lel, lha = [215, hy + 30], [195, hy - 10]
-        rel, rha = [325, hy + 30], [345, hy - 10]
-    elif arms == 'wave':
-        lel, lha = [210, hy + 35], [175, hy + 5]
-        rel, rha = [330, hy + 25], [365, hy - 5]
-    elif arms == 'facepalm':
-        lel, lha = [250, hy + 35], [head_pt[0], hy + 5]
-        rel, rha = [290, hy + 35], [head_pt[0] + 10, hy + 10]
-    elif point:
-        lel, lha = [245, hy + 120], [230, hy + 165]
-        rel, rha = [330, hy + 80], [430, hy + 40]
-    elif arms == 'shrug':
-        lel, lha = [220, hy + 110], [205, hy + 140]
-        rel, rha = [320, hy + 110], [335, hy + 140]
-    else:
-        lel, lha = [220, hy + 125], [205, hy + 170]
-        rel, rha = [320, hy + 125], [335, hy + 170]
-    # scale joints away from the hip (same rule as the app's rig scale slider)
-    pts = [neck, head_pt, spine, lsh, rsh, lel, lha, rel, rha]
-    if scale != 1.0:
-        for p in pts:
-            p[0] = hip[0] + (p[0] - hip[0]) * scale
-            p[1] = hip[1] + (p[1] - hip[1]) * scale
+def _rig(j, stretch=1.0, scale=1.0, glow=6):
     return {
-        'stroke': '#F97316', 'width': 6, 'head': head, 'scale': scale,
-        'stretch': stretch, 'glow': 6, 'glowC': '#F97316',
-        'j': {
-            'head': {'x': head_pt[0], 'y': head_pt[1]},
-            'neck': {'x': neck[0], 'y': neck[1]},
-            'spineCtrl': {'x': spine[0], 'y': spine[1]},
-            'hip': {'x': hip[0], 'y': hip[1]},
-            'lSh': {'x': lsh[0], 'y': lsh[1]},
-            'rSh': {'x': rsh[0], 'y': rsh[1]},
-            'lEl': {'x': lel[0], 'y': lel[1]},
-            'rEl': {'x': rel[0], 'y': rel[1]},
-            'lHa': {'x': lha[0], 'y': lha[1]},
-            'rHa': {'x': rha[0], 'y': rha[1]},
-            'lKn': {'x': 245, 'y': 760},
-            'rKn': {'x': 295, 'y': 760},
-            'lFo': {'x': 235, 'y': 860},
-            'rFo': {'x': 305, 'y': 860},
-        },
+        'stroke': '#F97316', 'width': 6, 'head': 'solid', 'scale': scale,
+        'stretch': stretch, 'glow': glow, 'glowC': '#F97316',
+        'j': j,
         'prop': None,
     }
 
+CELEBRATE_3_4 = _rig({
+    'head':      {'x': 282.0, 'y': 236.0},
+    'neck':      {'x': 278.0, 'y': 294.0},
+    'spineCtrl': {'x': 284.0, 'y': 456.0},
+    'hip':       {'x': 272.0, 'y': 618.0},
+    'lSh':       {'x': 250.0, 'y': 310.0}, 'rSh': {'x': 304.0, 'y': 306.0},
+    'lEl':       {'x': 212.0, 'y': 266.0}, 'rEl': {'x': 346.0, 'y': 252.0},
+    'lHa':       {'x': 194.0, 'y': 214.0}, 'rHa': {'x': 374.0, 'y': 196.0},
+    'lKn':       {'x': 244.0, 'y': 744.0}, 'rKn': {'x': 308.0, 'y': 740.0},
+    'lFo':       {'x': 232.0, 'y': 860.0}, 'rFo': {'x': 316.0, 'y': 860.0},
+}, stretch=1.02, scale=1.03, glow=6)
 
-# hy, lean, arms, facepalm, point, stretch, scale
+DEFLATE_SLUMP = _rig({
+    'head':      {'x': 296.0, 'y': 268.0},
+    'neck':      {'x': 286.0, 'y': 322.0},
+    'spineCtrl': {'x': 262.0, 'y': 472.0},
+    'hip':       {'x': 268.0, 'y': 624.0},
+    'lSh':       {'x': 262.0, 'y': 336.0}, 'rSh': {'x': 306.0, 'y': 340.0},
+    'lEl':       {'x': 246.0, 'y': 456.0}, 'rEl': {'x': 318.0, 'y': 462.0},
+    'lHa':       {'x': 252.0, 'y': 572.0}, 'rHa': {'x': 322.0, 'y': 578.0},
+    'lKn':       {'x': 240.0, 'y': 748.0}, 'rKn': {'x': 302.0, 'y': 746.0},
+    'lFo':       {'x': 232.0, 'y': 860.0}, 'rFo': {'x': 316.0, 'y': 860.0},
+}, stretch=0.98, scale=1.0, glow=5)
+
+BOT_DEADPAN = _rig({
+    'head':      {'x': 274.0, 'y': 242.0},
+    'neck':      {'x': 276.0, 'y': 298.0},
+    'spineCtrl': {'x': 273.0, 'y': 460.0},
+    'hip':       {'x': 270.0, 'y': 620.0},
+    'lSh':       {'x': 252.0, 'y': 314.0}, 'rSh': {'x': 298.0, 'y': 314.0},
+    'lEl':       {'x': 242.0, 'y': 438.0}, 'rEl': {'x': 308.0, 'y': 438.0},
+    'lHa':       {'x': 238.0, 'y': 556.0}, 'rHa': {'x': 310.0, 'y': 556.0},
+    'lKn':       {'x': 242.0, 'y': 744.0}, 'rKn': {'x': 304.0, 'y': 744.0},
+    'lFo':       {'x': 232.0, 'y': 860.0}, 'rFo': {'x': 316.0, 'y': 860.0},
+}, stretch=1.0, scale=1.0, glow=6)
+
+FACEPALM_SHAME = _rig({
+    'head':      {'x': 294.0, 'y': 260.0},
+    'neck':      {'x': 284.0, 'y': 314.0},
+    'spineCtrl': {'x': 264.0, 'y': 468.0},
+    'hip':       {'x': 268.0, 'y': 622.0},
+    'lSh':       {'x': 258.0, 'y': 328.0}, 'rSh': {'x': 304.0, 'y': 326.0},
+    'lEl':       {'x': 218.0, 'y': 446.0}, 'rEl': {'x': 356.0, 'y': 310.0},
+    'lHa':       {'x': 256.0, 'y': 566.0}, 'rHa': {'x': 306.0, 'y': 258.0},
+    'lKn':       {'x': 240.0, 'y': 746.0}, 'rKn': {'x': 304.0, 'y': 746.0},
+    'lFo':       {'x': 232.0, 'y': 860.0}, 'rFo': {'x': 316.0, 'y': 860.0},
+}, stretch=0.99, scale=1.0, glow=6)
+
+POINT_CTA = _rig({
+    'head':      {'x': 288.0, 'y': 240.0},
+    'neck':      {'x': 282.0, 'y': 296.0},
+    'spineCtrl': {'x': 278.0, 'y': 458.0},
+    'hip':       {'x': 272.0, 'y': 620.0},
+    'lSh':       {'x': 252.0, 'y': 310.0}, 'rSh': {'x': 306.0, 'y': 312.0},
+    'lEl':       {'x': 214.0, 'y': 432.0}, 'rEl': {'x': 378.0, 'y': 324.0},
+    'lHa':       {'x': 254.0, 'y': 558.0}, 'rHa': {'x': 448.0, 'y': 334.0},
+    'lKn':       {'x': 242.0, 'y': 744.0}, 'rKn': {'x': 308.0, 'y': 742.0},
+    'lFo':       {'x': 232.0, 'y': 860.0}, 'rFo': {'x': 316.0, 'y': 860.0},
+}, stretch=1.0, scale=1.02, glow=6)
+
+# Frame mapping (1-based, 24-frame timeline, 12s @24fps held x12)
+# 1-3: celebrate (hook) | 4-6: deflate (who were they / 0 views)
+# 7-9: celebrate (mom)  | 10-14: bot deadpan | 15-18: facepalm (me)
+# 19-23: point CTA      | 24: same as frame 1 for seamless loop
 POSE_SPEC = {
-    1: (250, 0.00, 'up', False, False, 1.00, 1.03),
-    2: (232, 0.00, 'up', False, False, 1.05, 1.06),
-    3: (250, 0.00, 'wave', False, False, 1.00, 1.03),
-    4: (268, -0.10, 'neutral', False, False, 0.98, 1.00),
-    5: (288, -0.20, 'neutral', False, False, 0.94, 0.98),
-    6: (308, -0.30, 'neutral', False, False, 0.90, 0.96),
-    7: (245, 0.10, 'up', False, False, 1.02, 1.02),
-    8: (232, 0.14, 'wave', False, False, 1.04, 1.04),
-    9: (266, 0.05, 'neutral', False, False, 1.00, 1.00),
-    10: (296, -0.18, 'neutral', False, False, 0.94, 0.97),
-    11: (276, 0.20, 'neutral', False, False, 0.98, 1.00),
-    12: (283, 0.26, 'neutral', False, False, 0.96, 0.99),
-    13: (272, 0.22, 'neutral', False, False, 0.98, 1.00),
-    14: (281, 0.25, 'neutral', False, False, 0.96, 0.99),
-    15: (300, 0.00, 'facepalm', True, False, 0.96, 1.00),
-    16: (292, 0.10, 'facepalm', True, False, 0.94, 0.99),
-    17: (305, -0.10, 'facepalm', True, False, 0.96, 1.01),
-    18: (295, 0.00, 'facepalm', True, False, 0.94, 1.00),
-    19: (282, 0.00, 'shrug', False, False, 1.00, 1.00),
-    20: (276, 0.00, 'shrug', False, False, 1.02, 1.01),
-    21: (270, 0.00, 'shrug', False, False, 1.02, 1.02),
-    22: (264, 0.00, 'neutral', False, False, 1.04, 1.03),
-    23: (258, 0.00, 'point', False, True, 1.05, 1.05),
-    24: (250, 0.00, 'up', False, False, 1.00, 1.03),
+    1: CELEBRATE_3_4,
+    2: CELEBRATE_3_4,
+    3: CELEBRATE_3_4,
+    4: DEFLATE_SLUMP,
+    5: DEFLATE_SLUMP,
+    6: DEFLATE_SLUMP,
+    7: CELEBRATE_3_4,
+    8: CELEBRATE_3_4,
+    9: CELEBRATE_3_4,
+    10: BOT_DEADPAN,
+    11: BOT_DEADPAN,
+    12: BOT_DEADPAN,
+    13: BOT_DEADPAN,
+    14: BOT_DEADPAN,
+    15: FACEPALM_SHAME,
+    16: FACEPALM_SHAME,
+    17: FACEPALM_SHAME,
+    18: FACEPALM_SHAME,
+    19: POINT_CTA,
+    20: POINT_CTA,
+    21: POINT_CTA,
+    22: POINT_CTA,
+    23: POINT_CTA,
+    24: CELEBRATE_3_4,
 }
 
 
 def pose_for(i):
-    hy, lean, arms, face, point, stretch, scale = POSE_SPEC[i]
-    return make_pose(hy, lean, arms, face, point, stretch, scale)
+    import copy
+    return copy.deepcopy(POSE_SPEC[i])
 
 
 POSE_LIBRARY = [
-    {'n': 'hopeful_bounce', 'd': make_pose(232, 0, 'up', stretch=1.05, scale=1.06)},
-    {'n': 'refresh_slump', 'd': make_pose(308, -0.3, stretch=0.90, scale=0.96)},
-    {'n': 'mom_perk', 'd': make_pose(232, 0.14, 'wave', stretch=1.04, scale=1.04)},
-    {'n': 'bot_tense', 'd': make_pose(283, 0.26, stretch=0.96, scale=0.99)},
-    {'n': 'shrug', 'd': make_pose(276, 0, 'shrug', stretch=1.02, scale=1.01)},
-    {'n': 'facepalm_spin', 'd': make_pose(300, 0, 'facepalm', True, stretch=0.96)},
-    {'n': 'point_camera', 'd': make_pose(258, 0, 'point', False, True, 1.05, 1.05)},
+    {'n': 'celebrate_3_4', 'd': pose_for(1)},
+    {'n': 'deflate_slump', 'd': pose_for(4)},
+    {'n': 'bot_deadpan', 'd': pose_for(10)},
+    {'n': 'facepalm_shame', 'd': pose_for(15)},
+    {'n': 'point_cta', 'd': pose_for(19)},
 ]
 
 
