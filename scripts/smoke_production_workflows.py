@@ -384,6 +384,143 @@ if blank_btns:
     ok('undo restores frames after blank-frame fix', n_undo == n_before, [n_before, n_undo])
 
 
+# Waveform cue drag + cue bar editing.
+page.evaluate("""() => {
+  const d = document.querySelector('details.card[data-card="audio"]');
+  const pane = d && d.closest ? d.closest('.phase-pane') : null;
+  if (pane && pane.id) {
+    const tab = document.querySelector('.phase-tabs button[data-phase="' + pane.id + '"]');
+    if (tab) tab.click();
+  }
+  if (d) d.open = true;
+  const wv = document.getElementById('wave');
+  if (wv) { try { wv.scrollIntoView({block: 'center'}); } catch (e) {} }
+}""")
+page.wait_for_timeout(200)
+page.evaluate("""() => {
+  frames.forEach(f => { delete f.beat; delete f.label; delete f.labelColor; });
+  frames[0].beat = 'anticipation';
+  frames[1].beat = 'contact'; frames[1].label = 'Old';
+  SC[si].fx = [{n: 'Old', f: 0, d: 'data:audio/wav;base64,AAAA', dur: 0.08}];
+  FX = SC[si].fx;
+  cur.f = 0; sync(); drawWave();
+}""")
+page.wait_for_timeout(80)
+opts = page.evaluate("() => [...document.querySelectorAll('#fwCueSel option')].map(o => o.value)")
+ok('cue bar lists beat and FX cues', 'beat:0' in opts and 'beat:1' in opts and 'fx:0' in opts, opts)
+
+def cue_box():
+    return page.evaluate("""() => {
+      const w = document.getElementById('wave');
+      const r = w.getBoundingClientRect();
+      const fps = 12;
+      const total = frames.reduce((a, f) => a + f.h, 0) / fps;
+      const sy = r.height / Math.max(1, w.height);
+      const xAtFrame = (i) => { let t = 0; for (let k = 0; k < i; k++) t += frames[k].h / fps; return r.left + (t / total) * r.width; };
+      const xAtSec = (t) => r.left + (Math.min(1, t / total)) * r.width;
+      return { left: r.left, top: r.top, width: r.width, height: r.height, sy: sy, total: total,
+        x0: xAtFrame(0), x1: xAtFrame(1), x2: xAtFrame(2), x3: xAtFrame(3), x4: xAtFrame(4),
+        fxMid: xAtSec(0.04), fxRight: xAtSec((2/12) + 0.08) - 2, fxEnd: xAtFrame(4) - 2 };
+    }""")
+
+# Drag FX clip (0.08s from frame 0) to frame 2.
+b0 = cue_box()
+y_fx = b0['top'] + 36 * b0['sy']
+page.mouse.move(b0['fxMid'], y_fx)
+page.mouse.down()
+page.mouse.move(b0['x2'] + 6, y_fx, steps=6)
+page.mouse.up()
+page.wait_for_timeout(80)
+fx_moved = page.evaluate("() => ({ f: FX[0].f, dur: FX[0].dur })")
+ok('dragging FX clip on waveform moves it with frame snapping', fx_moved['f'] == 2, fx_moved)
+page.click('#undo')
+page.wait_for_timeout(60)
+ok('undo restores FX clip frame after waveform drag', page.evaluate("() => FX[0].f") == 0)
+page.click('#redo')
+page.wait_for_timeout(60)
+ok('redo re-applies FX clip frame after waveform drag', page.evaluate("() => FX[0].f") == 2)
+
+# Drag beat marker from frame 0 to frame 3 (swaps with empty beat there).
+b1 = cue_box()
+y_beat = b1['top'] + 6 * b1['sy']
+page.mouse.move(b1['x0'] + 10, y_beat)
+page.mouse.down()
+page.mouse.move(b1['x3'] + 8, y_beat, steps=6)
+page.mouse.up()
+page.wait_for_timeout(80)
+beats_after = page.evaluate("() => frames.map(f => f.beat || '')")
+ok('dragging beat cue on waveform snaps to target frame', beats_after == ['', 'contact', '', 'anticipation'], beats_after)
+page.click('#undo')
+page.wait_for_timeout(60)
+ok('undo restores beat positions after waveform drag', page.evaluate("() => frames.map(f => f.beat || '')") == ['anticipation', 'contact', '', ''])
+page.click('#redo')
+page.wait_for_timeout(60)
+
+# Trim FX clip right edge (start frame 2, drag right edge to end of frame 3).
+b2 = cue_box()
+page.mouse.move(b2['fxRight'], y_fx)
+page.mouse.down()
+page.mouse.move(b2['fxEnd'], y_fx, steps=6)
+page.mouse.up()
+page.wait_for_timeout(80)
+fx_trim = page.evaluate("() => ({ f: FX[0].f, dur: FX[0].dur })")
+ok('dragging FX clip right edge trims duration snapped to frame boundary',
+   fx_trim['f'] == 2 and abs(fx_trim['dur'] - (2/12)) < 0.02, fx_trim)
+page.click('#undo')
+page.wait_for_timeout(60)
+fx_trim_u = page.evaluate("() => FX[0].dur")
+ok('undo restores FX clip duration after trim', abs(fx_trim_u - 0.08) < 0.005, fx_trim_u)
+
+# Cue bar edits FX name/frame/dur.
+page.select_option('#fwCueSel', 'fx:0')
+page.fill('#fwCueName', 'Whoosh')
+page.fill('#fwCueFrame', '1')
+page.fill('#fwCueDur', '0.5')
+page.click('#fwCueApply')
+page.wait_for_timeout(80)
+fx_edit = page.evaluate("() => ({ n: FX[0].n, f: FX[0].f, dur: FX[0].dur })")
+ok('cue bar edits FX clip name, frame and duration', fx_edit['n'] == 'Whoosh' and fx_edit['f'] == 0 and abs(fx_edit['dur'] - 0.5) < 1e-6, fx_edit)
+page.click('#undo')
+page.wait_for_timeout(60)
+fx_edit_u = page.evaluate("() => ({ n: FX[0].n, f: FX[0].f, dur: FX[0].dur })")
+ok('undo restores FX clip after cue bar edit', fx_edit_u['n'] == 'Old' and fx_edit_u['f'] == 2 and abs(fx_edit_u['dur'] - 0.08) < 0.005, fx_edit_u)
+
+# Cue bar renames/moves beat cue.
+page.select_option('#fwCueSel', 'beat:1')
+page.fill('#fwCueName', 'Slap')
+page.fill('#fwCueFrame', '4')
+page.click('#fwCueApply')
+page.wait_for_timeout(80)
+beat_edit = page.evaluate("() => frames.map(f => ({ beat: f.beat || '', label: f.label || '' }))")
+ok('cue bar edits beat cue label and moves beat to target frame',
+   beat_edit[1]['beat'] == 'anticipation' and beat_edit[1]['label'] == '' and
+   beat_edit[3]['beat'] == 'contact' and beat_edit[3]['label'] == 'Slap', beat_edit)
+page.click('#undo')
+page.wait_for_timeout(60)
+beat_edit_u = page.evaluate("() => frames.map(f => ({ beat: f.beat || '', label: f.label || '' }))")
+ok('undo restores beat cue after cue bar edit',
+   beat_edit_u[1]['beat'] == 'contact' and beat_edit_u[1]['label'] == 'Old' and
+   beat_edit_u[3]['beat'] == 'anticipation' and beat_edit_u[3]['label'] == '', beat_edit_u)
+
+# Cue bar delete beat/FX + undo.
+page.select_option('#fwCueSel', 'beat:1')
+page.click('#fwCueDel')
+page.wait_for_timeout(60)
+ok('cue bar deletes beat cue', page.evaluate("() => !frames[1].beat"))
+page.click('#undo')
+page.wait_for_timeout(60)
+ok('undo restores deleted beat cue', page.evaluate("() => frames[1].beat") == 'contact' and page.evaluate("() => frames[1].label") == 'Old')
+page.select_option('#fwCueSel', 'fx:0')
+page.click('#fwCueDel')
+page.wait_for_timeout(60)
+ok('cue bar deletes FX clip', page.evaluate("() => (SC[si].fx || []).length") == 0)
+page.click('#undo')
+page.wait_for_timeout(60)
+fx_rest = page.evaluate("() => ({ len: (SC[si].fx || []).length, d: SC[si].fx[0] && SC[si].fx[0].d, n: SC[si].fx[0] && SC[si].fx[0].n })")
+ok('undo restores deleted FX clip with payload', fx_rest['len'] == 1 and bool(fx_rest['d']) and fx_rest['n'] == 'Old', fx_rest)
+page.evaluate("() => drawWave()")
+page.wait_for_timeout(60)
+
 # Beat/label cues round-trip pack -> unpack.
 page.evaluate("() => { cur.f = 2; frames[2].beat='impact'; frames[2].label='Impact'; frames[2].labelColor='#f87171'; save(); }")
 rt = page.evaluate("""async () => {

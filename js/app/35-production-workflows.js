@@ -693,6 +693,304 @@
   /* ---------------------------------------------------------------------
      Waveform cue decoration (beats and clip names beside tracks).
   --------------------------------------------------------------------- */
+  /* ---------------------------------------------------------------------
+     Waveform cue editing: drag beat/FX cues with frame snapping + cue bar.
+  --------------------------------------------------------------------- */
+  var cueDragBase = null;
+  function cueMetrics() {
+    var w = document.getElementById('wave');
+    if (!w) return null;
+    var s = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+    if (!s) return null;
+    var fr = Array.isArray(s.frames) ? s.frames : ((typeof frames !== 'undefined' && frames) ? frames : []);
+    var fps = (+s.fps) || (typeof fpsValue === 'function' ? fpsValue() : 12) || 12;
+    var Wc = w.width || w.clientWidth || 600, Hc = w.height || w.clientHeight || 44;
+    var r = w.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    var totalDur = fr.reduce(function (a, f) { return a + Math.max(1, +((f && f.h) || 1)); }, 0) / fps;
+    if (!(totalDur > 0)) totalDur = 1;
+    function xForSec(t) { return (t / Math.max(0.001, totalDur)) * Wc; }
+    function secAtX(x) { return (x / Wc) * totalDur; }
+    function timeOfFrame(fi) {
+      var t = 0;
+      for (var i = 0; i < fi && i < fr.length; i++) t += Math.max(1, +((fr[i] && fr[i].h) || 1)) / fps;
+      return t;
+    }
+    return { w: w, s: s, fr: fr, fps: fps, Wc: Wc, Hc: Hc, r: r, totalDur: totalDur, xForSec: xForSec, secAtX: secAtX, timeOfFrame: timeOfFrame };
+  }
+  function cueEventPos(m, e) {
+    var sx = m.Wc / Math.max(1, m.r.width), sy = m.Hc / Math.max(1, m.r.height);
+    return { x: Math.max(0, Math.min(m.Wc, (e.clientX - m.r.left) * sx)), y: Math.max(0, Math.min(m.Hc, (e.clientY - m.r.top) * sy)) };
+  }
+  function cueFrameAtX(m, x) {
+    var t = m.secAtX(x), acc = 0, fr = m.fr, fps = m.fps;
+    for (var i = 0; i < fr.length; i++) {
+      acc += Math.max(1, +((fr[i] && fr[i].h) || 1)) / fps;
+      if (t <= acc + 1e-9) return i;
+    }
+    return Math.max(0, fr.length - 1);
+  }
+  function cueBoundaryAtX(m, x) {
+    var best = 0, bd = 1e9;
+    for (var i = 0; i <= m.fr.length; i++) {
+      var bx = m.xForSec(m.timeOfFrame(i));
+      var d = Math.abs(x - bx);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  function cueDurationFrames(m, start, end) {
+    var dur = 0;
+    for (var i = start; i < end && i < m.fr.length; i++) dur += Math.max(1, +((m.fr[i] && m.fr[i].h) || 1)) / m.fps;
+    if (dur <= 0 && m.fr[start]) dur = Math.max(1, +((m.fr[start] && m.fr[start].h) || 1)) / m.fps;
+    return Math.max(1 / m.fps, dur);
+  }
+  function cueOptions() {
+    var m = cueMetrics();
+    if (!m) return [];
+    var opts = [];
+    m.fr.forEach(function (f, i) {
+      if (f && f.beat) {
+        var bi = beatInfo(f.beat);
+        var bn = bi ? (bi.label || bi.name || bi.short) : f.beat;
+        opts.push({ value: 'beat:' + i, label: 'Beat f' + (i + 1) + ' ? ' + bn + (f.label ? (' (' + f.label + ')') : '') });
+      }
+    });
+    var fxArr = m.s.fx || [];
+    fxArr.forEach(function (c, i) {
+      if (!c) return;
+      opts.push({ value: 'fx:' + i, label: 'FX f' + ((+c.f || 0) + 1) + ' ? ' + (c.n || c.name || 'FX') + ' ? ' + (+c.dur || 0.4).toFixed(2) + 's' });
+    });
+    return opts;
+  }
+  function fillCueInputs(force) {
+    var sel = document.getElementById('fwCueSel');
+    if (!sel) return;
+    var bar = document.getElementById('fwCueBar');
+    var ae = document.activeElement;
+    if (bar && !force && ae && bar.contains(ae) && ae.tagName === 'INPUT') return;
+    var nameEl = document.getElementById('fwCueName'), frEl = document.getElementById('fwCueFrame'), durEl = document.getElementById('fwCueDur');
+    var m = cueMetrics();
+    var val = sel.value;
+    if (!val || !m) {
+      if (nameEl) nameEl.value = '';
+      if (frEl) frEl.value = '';
+      if (durEl) { durEl.value = ''; durEl.disabled = true; }
+      return;
+    }
+    var parts = val.split(':'), kind = parts[0], idx = +parts[1];
+    if (kind === 'beat') {
+      var f = m.fr[idx];
+      if (!f || !f.beat) { sel.value = ''; return; }
+      if (nameEl) nameEl.value = f.label || '';
+      if (frEl) frEl.value = String(idx + 1);
+      if (durEl) { durEl.value = ''; durEl.disabled = true; }
+    } else if (kind === 'fx') {
+      var c = (m.s.fx || [])[idx];
+      if (!c) { sel.value = ''; return; }
+      if (nameEl) nameEl.value = c.n || c.name || '';
+      if (frEl) frEl.value = String((+c.f || 0) + 1);
+      if (durEl) { durEl.disabled = false; durEl.value = (+c.dur || 0.4).toFixed(2); }
+    }
+  }
+  function refreshCueBar(force) {
+    var sel = document.getElementById('fwCueSel');
+    if (!sel) return;
+    var opts = cueOptions();
+    var sig = opts.map(function (o) { return o.value + '|' + o.label; }).join(';;');
+    var want = window.__fwCueSelValue || sel.value || '';
+    if (force || sel.dataset.sig !== sig) {
+      sel.innerHTML = '<option value="">? select cue ?</option>' + opts.map(function (o) {
+        return '<option value="' + o.value + '">' + String(o.label).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</option>';
+      }).join('');
+      sel.dataset.sig = sig;
+      if (opts.some(function (o) { return o.value === want; })) sel.value = want;
+      else if (opts.some(function (o) { return o.value === window.__fwCueSelValue; })) sel.value = window.__fwCueSelValue;
+      else { sel.value = ''; window.__fwCueSelValue = ''; }
+    }
+    fillCueInputs(force);
+  }
+  function selectCue(value) {
+    window.__fwCueSelValue = value || '';
+    var sel = document.getElementById('fwCueSel');
+    if (sel) {
+      refreshCueBar(true);
+      if (Array.prototype.some.call(sel.options, function (o) { return o.value === value; })) sel.value = value;
+      fillCueInputs(true);
+    }
+  }
+  window.__fwWaveCuePick = function (e) {
+    var m = cueMetrics();
+    if (!m) return null;
+    var p = cueEventPos(m, e);
+    var fxArr = m.s.fx || [];
+    if (p.y >= 24 && p.y <= 46) {
+      for (var ci = fxArr.length - 1; ci >= 0; ci--) {
+        var c = fxArr[ci];
+        if (!c || !c.d) continue;
+        var start = Math.max(0, Math.min(m.fr.length - 1, +c.f || 0));
+        var ts = m.timeOfFrame(start);
+        var x0 = m.xForSec(ts), x1 = m.xForSec(ts + Math.max(0.02, +c.dur || 0.4));
+        if (x1 - x0 < 4) x1 = x0 + 4;
+        if (p.x >= x0 - 5 && p.x <= x1 + 6) {
+          var mode = (p.x >= x1 - 6 && (x1 - x0) > 10) ? 'resize' : 'move';
+          return { kind: 'fx', index: ci, mode: mode };
+        }
+      }
+    }
+    if (p.y <= 16) {
+      var best = -1, bd = 1e9;
+      for (var fi = 0; fi < m.fr.length; fi++) {
+        var f = m.fr[fi];
+        if (!f || !f.beat) continue;
+        var bx = m.xForSec(m.timeOfFrame(fi));
+        var d = Math.abs(p.x - bx);
+        if (p.x >= bx - 5 && p.x <= bx + 46 && d < bd) { bd = d; best = fi; }
+      }
+      if (best >= 0) {
+        var baseBeats = m.fr.map(function (f) { return (f && f.beat) || ''; });
+        return { kind: 'beat', src: best, baseBeats: baseBeats };
+      }
+    }
+    return null;
+  };
+  window.__fwWaveCueSelect = function (cue) {
+    if (!cue) return;
+    if (cue.kind === 'beat') selectCue('beat:' + cue.src);
+    else if (cue.kind === 'fx') selectCue('fx:' + cue.index);
+  };
+  window.__fwWaveCueBegin = function () {
+    cueDragBase = (typeof window.__wsBefore === 'function') ? window.__wsBefore() : null;
+  };
+  window.__fwWaveCueDrag = function (e, cue) {
+    var m = cueMetrics();
+    if (!m || !cue) return false;
+    var p = cueEventPos(m, e);
+    if (cue.kind === 'beat') {
+      if (!Array.isArray(cue.baseBeats)) return false;
+      var tgt = Math.max(0, Math.min(m.fr.length - 1, cueFrameAtX(m, p.x)));
+      for (var i = 0; i < m.fr.length; i++) {
+        if (!m.fr[i]) continue;
+        var b = cue.baseBeats[i] || '';
+        if (b) m.fr[i].beat = b; else delete m.fr[i].beat;
+      }
+      var src = Math.max(0, Math.min(m.fr.length - 1, cue.src | 0));
+      var sb = cue.baseBeats[src] || '', tb = cue.baseBeats[tgt] || '';
+      if (tgt !== src) {
+        if (tb) m.fr[src].beat = tb; else delete m.fr[src].beat;
+        if (sb) m.fr[tgt].beat = sb; else delete m.fr[tgt].beat;
+      }
+      cue.lastTarget = tgt;
+      return true;
+    }
+    if (cue.kind === 'fx') {
+      var fxArr = m.s.fx || [];
+      var c = fxArr[cue.index];
+      if (!c) return false;
+      if (cue.mode === 'resize') {
+        var start = Math.max(0, Math.min(m.fr.length - 1, +c.f || 0));
+        var end = cueBoundaryAtX(m, p.x);
+        if (end <= start) end = start + 1;
+        if (end > m.fr.length) end = m.fr.length;
+        c.dur = +cueDurationFrames(m, start, end).toFixed(4);
+      } else {
+        c.f = Math.max(0, Math.min(m.fr.length - 1, cueFrameAtX(m, p.x)));
+      }
+      return true;
+    }
+    return false;
+  };
+  window.__fwWaveCueEnd = function (cue) {
+    var label = 'Move cue';
+    if (cue) label = cue.kind === 'beat' ? 'Move beat cue' : (cue.mode === 'resize' ? 'Trim FX clip' : 'Move FX clip');
+    var changed = false;
+    if (typeof window.__wsCommit === 'function') changed = window.__wsCommit(cueDragBase, label);
+    cueDragBase = null;
+    if (cue && cue.kind === 'beat' && cue.lastTarget != null) window.__fwCueSelValue = 'beat:' + cue.lastTarget;
+    if (changed) {
+      try { if (typeof sync === 'function') sync(); } catch (e) {}
+      try { if (typeof save === 'function') save(); } catch (e) {}
+    }
+    refreshCueBar(true);
+    if (typeof drawWave === 'function') drawWave();
+    return changed;
+  };
+  function applyCueBar() {
+    if (typeof procBlocked === 'function' && procBlocked()) return;
+    var sel = document.getElementById('fwCueSel');
+    if (!sel || !sel.value) return say('Select a cue first');
+    var m = cueMetrics();
+    if (!m) return;
+    var parts = sel.value.split(':'), kind = parts[0], idx = +parts[1];
+    var nameEl = document.getElementById('fwCueName'), frEl = document.getElementById('fwCueFrame'), durEl = document.getElementById('fwCueDur');
+    var name = ((nameEl && nameEl.value) || '').trim();
+    var frIn = +((frEl && frEl.value) || 0);
+    var durIn = +((durEl && durEl.value) || 0);
+    var len = m.fr.length;
+    if (kind === 'beat') {
+      if (!m.fr[idx] || !m.fr[idx].beat) return say('Beat cue no longer exists');
+      var tgt = Math.max(0, Math.min(len - 1, (frIn || idx + 1) - 1));
+      wsRun('Edit beat cue', function () {
+        if (tgt !== idx) {
+          var sb = m.fr[idx].beat, tb = m.fr[tgt].beat || '';
+          var sl = m.fr[idx].label || '', tl = m.fr[tgt].label || '';
+          if (tb) m.fr[idx].beat = tb; else delete m.fr[idx].beat;
+          if (sb) m.fr[tgt].beat = sb;
+          if (tl) m.fr[idx].label = tl; else delete m.fr[idx].label;
+          if (name) m.fr[tgt].label = name; else if (sl) m.fr[tgt].label = sl; else delete m.fr[tgt].label;
+        } else {
+          if (name) m.fr[tgt].label = name; else delete m.fr[tgt].label;
+        }
+      });
+      cur.f = tgt;
+      window.__fwCueSelValue = 'beat:' + tgt;
+      if (typeof sync === 'function') sync();
+      if (typeof save === 'function') save();
+      say('Beat cue updated at frame ' + (tgt + 1));
+    } else if (kind === 'fx') {
+      var fxArr = m.s.fx || [];
+      var c = fxArr[idx];
+      if (!c) return say('FX clip no longer exists');
+      var newF = Math.max(0, Math.min(len - 1, (frIn || 1) - 1));
+      var newDur = Math.max(1 / m.fps, Number.isFinite(durIn) && durIn > 0 ? durIn : 0.4);
+      wsRun('Edit FX clip', function () {
+        c.n = name || 'FX';
+        c.f = newF;
+        c.dur = +newDur.toFixed(4);
+      });
+      if (typeof sync === 'function') sync();
+      if (typeof save === 'function') save();
+      say('FX clip updated');
+    }
+    refreshCueBar(true);
+    if (typeof drawWave === 'function') drawWave();
+  }
+  function deleteCueBar() {
+    if (typeof procBlocked === 'function' && procBlocked()) return;
+    var sel = document.getElementById('fwCueSel');
+    if (!sel || !sel.value) return say('Select a cue first');
+    var m = cueMetrics();
+    if (!m) return;
+    var parts = sel.value.split(':'), kind = parts[0], idx = +parts[1];
+    if (kind === 'beat') {
+      if (!m.fr[idx] || !m.fr[idx].beat) return say('Beat cue no longer exists');
+      wsRun('Delete beat cue', function () { delete m.fr[idx].beat; });
+      say('Deleted beat cue at frame ' + (idx + 1));
+    } else if (kind === 'fx') {
+      var fxArr = m.s.fx || [];
+      if (!fxArr[idx]) return say('FX clip no longer exists');
+      wsRun('Delete FX clip', function () { fxArr.splice(idx, 1); });
+      say('Deleted FX clip');
+    }
+    window.__fwCueSelValue = '';
+    sel.value = '';
+    sel.dataset.sig = '';
+    if (typeof sync === 'function') sync();
+    if (typeof save === 'function') save();
+    refreshCueBar(true);
+    if (typeof drawWave === 'function') drawWave();
+  }
+  window.__fwRefreshCueBar = refreshCueBar;
   function decorateWave(g, Wc, Hc, s, fps, totalDur, xForSec) {
     if (!g || !s || !Array.isArray(s.frames)) return;
     var framesArr = s.frames;
@@ -742,6 +1040,7 @@
       });
     }
     g.restore();
+    try { refreshCueBar(); } catch (e) {}
   }
   window.__fwDecorateWave = decorateWave;
 
@@ -1237,6 +1536,21 @@
       var el = $(id);
       if (el && el.dataset.fwBound !== '1') { el.dataset.fwBound = '1'; el.addEventListener('change', drawActionOverlay); }
     });
+    var cueSel = $('fwCueSel');
+    if (cueSel && cueSel.dataset.fwBound !== '1') {
+      cueSel.dataset.fwBound = '1';
+      cueSel.addEventListener('change', function () {
+        window.__fwCueSelValue = cueSel.value;
+        fillCueInputs(true);
+        var v = cueSel.value;
+        if (v.indexOf('beat:') === 0) {
+          var bi = +v.slice(5);
+          if (isFinite(bi) && frames[bi]) { cur.f = Math.max(0, Math.min(frames.length - 1, bi)); if (typeof sync === 'function') sync(); }
+        }
+      });
+    }
+    bindClick('fwCueApply', applyCueBar);
+    bindClick('fwCueDel', deleteCueBar);
     var pfHost = $('fwPreflightOut');
     if (pfHost && pfHost.dataset.fwBound !== '1') {
       pfHost.dataset.fwBound = '1';
