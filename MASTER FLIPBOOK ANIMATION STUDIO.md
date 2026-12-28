@@ -1162,10 +1162,14 @@ How to place text:
 - **Camera:** camAt interpolates/carries `rx/ry/persp` keyframe fields when present.
 - **Limits (pass 2):** no true 3D camera-plane tilt rendering in camDraw (camera rx/ry/persp are interpolated/stored only), no keyed camera-layer UI, no z-depth sorting, 3D active layers are projected as bitmaps.
 
-### 17.5 Saved FX presets (queue 32 pass 1)
+### 17.5 Saved FX presets (queue 32 pass 1 + pass 2)
 - **Save FX preset / Saved FX / Del FX preset:** save active layer FX+blend+tint+filter stack+2.5D+depth as named project preset, apply to active layer, or delete.
-- **Persistence:** presets round-trip in project JSON.
-- **Limits (pass 1):** no preset import/export file, no partial merge modes, no thumbnails.
+- **Apply modes (pass 2):** `Apply: All` (full look, replaces stack), `FX only` (color/FX/tint fields; updates matching stack types when a stack is active), `Blend only`, `3D + depth`, and `Merge stack` (appends preset filters, updates same-type filters in place, preserves existing stack order/ids).
+- **Thumbnails (pass 2):** each saved preset renders a generated sample thumbnail through the same filter-stack pipeline; clicking a thumbnail applies the preset.
+- **Import/export (pass 2):** Export downloads `flipbook-fx-presets.json` (`{version:1,type:'flipbook-fx-presets',presets:[...]}` sanitized/normalized); Import reads JSON (array or `{presets:...}`), merges same-name presets, skips invalid/nameless entries, clamps numeric fields, drops unknown stack filters.
+- **Shared library (pass 2):** `To shared` / `Del shared` keep a browser-local preset library (`localStorage fb.fxPresetsLib`, up to 60) reused across projects; the `Shared FX?` dropdown applies a shared preset with the selected apply mode.
+- **Persistence:** project presets round-trip in project JSON (`fxPresets`); shared library persists locally in the browser.
+- **Limits (pass 2):** shared library is local to the browser (move presets with Export/Import), thumbnails are generated sample previews (not per-layer captures), and presets do not include layer timeline animation/symbols.
 
 ### 17.6 VFX physics polish (queue 33 pass 1)
 - **Glow passes:** Glow stack filter supports Passes (1-3) for simple multi-pass bloom.

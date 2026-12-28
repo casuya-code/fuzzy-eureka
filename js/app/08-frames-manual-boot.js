@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-29.183';
+const USER_MANUAL_VERSION='2026-12-29.184';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -357,7 +357,7 @@ const USER_MANUAL_SECTIONS=[
     ['Text input + Font + Size + Outline + Dynamic + Spacing + Path + Text tool','Set content/style, choose Text tool, click canvas to place text. Outline adds a black stroke for readability. Dynamic resolves {frame}/{frameNo}/{total}/{fps}/{scene}/{time}/{timecode}; Spacing adds letter spacing; Path arcs/waves the text. Load font registers/embeds a font file for glyph outlines and SVG text.'],
     ['Layer FX (Blur / Chroma / Sat / Hue / Bright / Contrast / Tint / Invert)','Per-layer visual effects for active layer: blur, chromatic offset, saturation (0-200%), hue rotate (-180 to 180), brightness (0-200%), contrast (0-200%), tint color+amount (0-100%), and Invert toggle. Reset FX restores defaults; Copy/Paste FX transfers FX/depth settings between layers; FX preset applies quick looks (Grayscale/Sepia/Warm/Cool/Faded/High contrast). Saved/loaded with the project.'],
     ['Filter stack (per layer, queue 29 pass 1 + filter animation pass 2 + queue 30 color pass 1)','Layer panel Filter stack adds ordered per-layer filters (top to bottom): Blur, Chroma, Color adjust, Glow, Drop shadow, Bevel, Gradient glow, Tint, Advanced color. Use Add filter, then reorder with arrows, toggle on/off, edit params, or remove/clear. When the stack is active it is the source of truth and renders in order (so effect order matters, e.g. shadow before/after blur differs); legacy flat FX controls still work and stay synced. Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded in project JSON and copied/pasted with layer FX. Numeric filter params animate: click the diamond next to a numeric param to add/remove an `fx.<stackItemId>.<param>` timeline key at the current frame; with Auto-key on (or on an already-keyed frame) editing a param updates/creates that frame key. Keys interpolate/ease with timeline spans and per-property eases; preview, thumbnails and export share the sampled stack via compose. Legacy flat-FX layers animate through derived stack ids (fx_blur, fx_chroma, fx_adjust, fx_glow, fx_shadow, fx_tint). Limits: colors and booleans (tint/glow color, invert) are not keyframed, no SVG filter export parity, and motion blur remains a separate legacy control.'],
-    ['Saved FX presets (queue 32 pass 1)','Save FX preset stores the active layer FX/blend/tint/stack/3D/depth as a named preset in the project. Pick a saved preset to apply it to the active layer; Del FX preset removes it. Presets round-trip in project JSON. Limits: no preset import/export file, no effect-only partial merge modes, and no preset thumbnails.'],
+    ['Saved FX presets (queue 32 pass 2)','Save FX preset stores the active layer FX/blend/tint/stack/3D/depth as a named preset in the project. Pick a saved preset (or click its thumbnail) to apply it to the active layer; Del removes it. Apply mode chooses All (full look), FX only (color/FX+tint fields; updates matching stack items), Blend only, 3D + depth, or Merge stack (appends preset filters and updates same-type filters without clearing existing ones). Saved presets show generated effect thumbnails rendered through the same filter stack. Export downloads flipbook-fx-presets.json (sanitized/normalized); Import loads a presets JSON file (merges same-name presets, skips invalid entries, clamps values). To shared / Del shared keep a browser-local shared preset library reused across projects, and the Shared FX dropdown applies one with the selected apply mode. Presets and project data round-trip in project JSON; shared library is stored in browser localStorage. Limits: shared library is local to this browser (use Export/Import to move presets), thumbnails are generated sample previews (not per-layer captures), and apply modes cover FX/blend/3D/depth/stack fields (symbol/timeline animation is not part of presets).'],
     ['VFX physics polish (queue 33 pass 1)','Glow filter supports Passes (1-3) for a simple multi-pass bloom look. UI Shatter uses deterministic gravity/bounce/floor physics for its 8 generated frames. Limits: no spring camera follow, no limb-only blur option, no full physics simulation/editor, and no per-pass bloom threshold controls.'],
     ['Waveform region/loop (queue 34 pass 1)','Drag on the waveform to select a From/To frame range (click still scrubs; Alt sets In, Shift sets Out, edge/handle drags still work). Loop range enables Loop for the selected range. Limits: no loop-region playback UI beyond existing Loop+range, no draggable region body/move, and no new marker editing system.'],
     ['Waveform scrub audition (queue 35 pass 1)','Waveform scrubbing auditions continuously while dragging (seeks as you move, pauses on release) instead of short fixed bursts. Limits: dialogue-path scrub audition only; no full DAW dual-mode transport.'],
@@ -884,6 +884,9 @@ let __copiedLayerFX=null;
 lfxCopy && (lfxCopy.onclick=()=>{ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return; __copiedLayerFX={blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,tintC:(m.tintC||'#ff6600'),tintAmt:(+m.tintAmt||0),fxStack:(Array.isArray(m.fxStack)?JSON.parse(JSON.stringify(m.fxStack)):undefined)}; if(typeof flash==='function') flash('Layer FX/depth copied'); });
 lfxPaste && (lfxPaste.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m||!__copiedLayerFX) return flash('Copy layer FX first'); Object.assign(m,__copiedLayerFX); const set=(id,val)=>{const el=document.getElementById(id); if(el) el.value=String(val);}; set('layBlur',m.blur); set('layChroma',m.chroma); set('laySat',m.sat); set('layHue',m.hue); set('layBri',m.bri); set('layCon',m.con); set('layTintC',m.tintC||'#ff6600'); set('layTintAmt',m.tintAmt||0); set('layDepth', Math.round((m.depth==null?1:m.depth)*100)); const setV=(id,val,suf='')=>{const el=document.getElementById(id); if(el) el.textContent=String(val)+suf;}; setV('layBlurV',m.blur); setV('layChromaV',m.chroma); setV('layHueV',m.hue); setV('laySatV',m.sat,'%'); setV('layBriV',m.bri,'%'); setV('layConV',m.con,'%'); setV('layTintAmtV', (m.tintAmt||0),'%'); setV('layDepthV', Math.round((m.depth==null?1:m.depth)*100),'%'); const linv=document.getElementById('layInv'); if(linv) linv.checked=!!m.inv; if(__copiedLayerFX.fxStack){ m.fxStack=JSON.parse(JSON.stringify(__copiedLayerFX.fxStack)); if(window.__fxStackAfterEdit) window.__fxStackAfterEdit(m,true); } else { if(window.__fxStackSyncLegacy){ window.__fxStackSyncLegacy(m,'blur'); window.__fxStackSyncLegacy(m,'chroma'); window.__fxStackSyncLegacy(m,'adjust'); window.__fxStackSyncLegacy(m,'tint'); } } if(window.__renderFilterStackUI) window.__renderFilterStackUI(); if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save(); if(typeof flash==='function') flash('Layer FX/depth pasted'); });
 window.FX_PRESETS = Array.isArray(window.FX_PRESETS) ? window.FX_PRESETS : [];
+const FX_PRESET_LIB_KEY='fb.fxPresetsLib';
+const FX_PRESET_APPLY_MODES=['all','fx','blend','3d','stack'];
+const FX_PRESET_BLEND_MODES=['source-over','multiply','screen','add','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity'];
 function fxPresetSnapshot(m){
   if(!m) return null;
   if(Array.isArray(m.fxStack) && window.__fxStackSyncFlat) window.__fxStackSyncFlat(m);
@@ -897,43 +900,196 @@ function fxPresetSnapshot(m){
     fxStack:Array.isArray(m.fxStack)?JSON.parse(JSON.stringify(m.fxStack)):null
   };
 }
-function fxPresetApplyToLayer(m,p){
+function fxPresetSanitizeData(raw){
+  const d=(raw&&typeof raw==='object')?raw:{};
+  const out={};
+  const num=(k,min,max)=>{ if(d[k]===undefined||d[k]===null||typeof d[k]==='boolean') return; const v=+d[k]; if(Number.isFinite(v)) out[k]=Math.max(min,Math.min(max,v)); };
+  const bool=(k)=>{ if(d[k]!==undefined) out[k]=!!d[k]; };
+  const col=(k,def)=>{ if(d[k]!==undefined) out[k]=fxColor(d[k],def); };
+  if(d.blend!==undefined){ const b=String(d.blend); if(FX_PRESET_BLEND_MODES.indexOf(b)>=0) out.blend=b; }
+  num('blur',0,40); num('chroma',0,30); num('sat',0,200); num('hue',-180,180); num('bri',0,200); num('con',0,200); bool('inv');
+  num('glow',0,80); bool('glowOn'); col('glowC','#7df9ff');
+  num('shadow',0,1); num('sx',-200,200); num('sy',-200,200); num('vblur',0,50); num('vangle',-360,360);
+  col('tintC','#ff6600'); num('tintAmt',0,100);
+  num('rotX',-180,180); num('rotY',-180,180); num('rotZ3d',-180,180); num('zPos',-2000,2000); num('persp3d',120,4000);
+  num('depth',0,2);
+  if(d.fxStack===null) out.fxStack=null;
+  else if(Array.isArray(d.fxStack)) out.fxStack=fxStackNormalizeList(d.fxStack);
+  return out;
+}
+function fxPresetSanitize(p,idx){
+  if(!p||typeof p!=='object') return null;
+  const rawName=(p.name==null?'':String(p.name)).trim();
+  if(!rawName) return null;
+  const name=rawName.slice(0,60);
+  return {name:name, data:fxPresetSanitizeData(p.data&&typeof p.data==='object'?p.data:p)};
+}
+function fxPresetMergeStack(base,incoming){
+  const cur=fxStackNormalizeList(base||[]);
+  const inc=fxStackNormalizeList(incoming||[]);
+  inc.forEach((it,ii)=>{
+    const j=cur.findIndex(x=>x.type===it.type);
+    if(j>=0){
+      const keepId=cur[j].id;
+      cur[j]=fxNormalizeItem(Object.assign({},cur[j],it,{id:keepId}),j);
+    } else {
+      let id=it.id||('fx_'+it.type+'_'+Date.now().toString(36)+'_'+ii);
+      if(cur.some(x=>x.id===id)) id=id+'_'+Date.now().toString(36)+'_'+ii;
+      cur.push(fxNormalizeItem(Object.assign({},it,{id:id}),cur.length));
+    }
+  });
+  return cur;
+}
+function fxPresetApplyToLayer(m,p,mode){
   if(!m||!p) return;
-  const keys=['blend','blur','chroma','sat','hue','bri','con','inv','glow','glowOn','glowC','shadow','sx','sy','vblur','vangle','tintC','tintAmt','rotX','rotY','rotZ3d','zPos','persp3d','depth'];
-  keys.forEach(k=>{ if(p[k]!==undefined) m[k]=JSON.parse(JSON.stringify(p[k])); });
-  if(Array.isArray(p.fxStack)) m.fxStack=JSON.parse(JSON.stringify(p.fxStack));
-  else if(p.fxStack===null) delete m.fxStack;
-  if(Array.isArray(m.fxStack) && window.__fxStackAfterEdit) { window.__fxStackAfterEdit(m,true); return; }
-  if(window.__fxStackSyncLegacy){ ['blur','chroma','adjust','glow','shadow','tint'].forEach(t=>window.__fxStackSyncLegacy(m,t)); }
-  if(window.__fxStackSyncControls) window.__fxStackSyncControls(m);
-  if(window.__sync3dUI) window.__sync3dUI(m);
+  mode=FX_PRESET_APPLY_MODES.indexOf(mode)>=0?mode:'all';
+  const ALL=['blend','blur','chroma','sat','hue','bri','con','inv','glow','glowOn','glowC','shadow','sx','sy','vblur','vangle','tintC','tintAmt','rotX','rotY','rotZ3d','zPos','persp3d','depth'];
+  const FXK=['blur','chroma','sat','hue','bri','con','inv','glow','glowOn','glowC','shadow','sx','sy','vblur','vangle','tintC','tintAmt'];
+  const K3D=['rotX','rotY','rotZ3d','zPos','persp3d','depth'];
+  const copyKeys=(keys)=>{ keys.forEach(k=>{ if(p[k]!==undefined) m[k]=JSON.parse(JSON.stringify(p[k])); }); };
+  const syncControls=()=>{
+    if(window.__fxStackSyncControls) window.__fxStackSyncControls(m);
+    if(window.__sync3dUI) window.__sync3dUI(m);
+    if(window.__renderFilterStackUI) window.__renderFilterStackUI();
+  };
+  if(mode==='all'){
+    copyKeys(ALL);
+    if(Array.isArray(p.fxStack)) m.fxStack=JSON.parse(JSON.stringify(p.fxStack));
+    else if(p.fxStack===null) delete m.fxStack;
+    if(Array.isArray(m.fxStack) && window.__fxStackAfterEdit){ window.__fxStackAfterEdit(m,true); }
+    else {
+      if(window.__fxStackSyncLegacy){ ['blur','chroma','adjust','glow','shadow','tint'].forEach(t=>window.__fxStackSyncLegacy(m,t)); }
+      syncControls();
+    }
+    return;
+  }
+  if(mode==='fx'){
+    copyKeys(FXK);
+    if(Array.isArray(m.fxStack) && window.__fxStackSyncLegacy){
+      ['blur','chroma','adjust','glow','shadow','tint'].forEach(t=>window.__fxStackSyncLegacy(m,t));
+      if(window.__fxStackAfterEdit) window.__fxStackAfterEdit(m,true);
+    } else syncControls();
+    return;
+  }
+  if(mode==='blend'){
+    if(p.blend!==undefined) m.blend=p.blend;
+    syncControls();
+    return;
+  }
+  if(mode==='3d'){
+    copyKeys(K3D);
+    syncControls();
+    return;
+  }
+  if(mode==='stack'){
+    let incoming=null;
+    if(Array.isArray(p.fxStack)) incoming=fxStackNormalizeList(p.fxStack);
+    else if(window.__layerFxStackGet) incoming=window.__layerFxStackGet(Object.assign({},p,{fxStack:null}));
+    if(incoming && incoming.length){
+      const base=window.__fxStackEnsure?window.__fxStackEnsure(m):fxStackNormalizeList(m.fxStack||[]);
+      m.fxStack=fxPresetMergeStack(base,incoming);
+      if(window.__fxStackAfterEdit) window.__fxStackAfterEdit(m,true);
+      else { if(window.__fxStackSyncFlat) window.__fxStackSyncFlat(m); syncControls(); }
+    } else syncControls();
+  }
 }
-function renderFxSavedPresets(){
-  const sel=document.getElementById('lfxSaved'); if(!sel) return;
-  const cur=sel.value;
-  sel.innerHTML='<option value="">Saved FX?</option>' + (window.FX_PRESETS||[]).map((p,i)=>`<option value="${i}">${String(p.name||('Preset '+(i+1))).replace(/</g,'&lt;')}</option>`).join('');
-  if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur;
+function fxPresetApplyModeValue(){
+  const el=document.getElementById('lfxApplyMode');
+  const v=el&&el.value?String(el.value):'all';
+  return FX_PRESET_APPLY_MODES.indexOf(v)>=0?v:'all';
 }
-window.__renderFxSavedPresets=renderFxSavedPresets;
-window.__getFxPresets=()=>Array.isArray(window.FX_PRESETS)?window.FX_PRESETS:[];
-window.__setFxPresets=(arr)=>{ window.FX_PRESETS=Array.isArray(arr)?arr.filter(x=>x&&typeof x==='object'&&typeof x.name==='string').map(x=>({name:String(x.name||'Preset').slice(0,60), data:(x.data&&typeof x.data==='object')?x.data:{}})):[]; renderFxSavedPresets(); };
-const lfxSaved=document.getElementById('lfxSaved');
-if(lfxSaved) lfxSaved.onchange=()=>{
-  if(window.__procBlock&&window.__procBlock())return;
-  const idx=+lfxSaved.value; const p=(window.FX_PRESETS||[])[idx];
-  const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null;
-  if(!p||!m) return;
-  fxPresetApplyToLayer(m,p.data||{});
+function fxPresetSyncLayerUI(m){
+  if(!m) return;
   const set=(id,val)=>{const el=document.getElementById(id); if(el) el.value=String(val);};
   const setV=(id,val,suf='')=>{const el=document.getElementById(id); if(el) el.textContent=String(val)+suf;};
   set('layBlur',m.blur||0); set('layChroma',m.chroma||0); set('laySat',m.sat==null?100:m.sat); set('layHue',m.hue||0); set('layBri',m.bri==null?100:m.bri); set('layCon',m.con==null?100:m.con); set('layTintC',m.tintC||'#ff6600'); set('layTintAmt',m.tintAmt||0); set('layDepth',Math.round((m.depth==null?1:m.depth)*100));
   setV('layBlurV',Math.round(m.blur||0)); setV('layChromaV',Math.round(m.chroma||0)); setV('layHueV',Math.round(m.hue||0)); setV('laySatV',(m.sat==null?100:m.sat),'%'); setV('layBriV',(m.bri==null?100:m.bri),'%'); setV('layConV',(m.con==null?100:m.con),'%'); setV('layTintAmtV',(m.tintAmt||0),'%'); setV('layDepthV',Math.round((m.depth==null?1:m.depth)*100),'%');
   const linv=document.getElementById('layInv'); if(linv) linv.checked=!!m.inv;
   const lb=document.getElementById('lblend'); if(lb) lb.value=m.blend||'source-over';
+  if(window.__fxStackSyncControls) window.__fxStackSyncControls(m);
   if(window.__sync3dUI) window.__sync3dUI(m);
   if(window.__renderFilterStackUI) window.__renderFilterStackUI();
+  if(window.__syncGlowUI) window.__syncGlowUI();
+}
+function renderFxSavedPresets(){
+  const sel=document.getElementById('lfxSaved'); if(!sel) return;
+  const cur=sel.value;
+  sel.innerHTML='<option value="">Saved FX?</option>' + (window.FX_PRESETS||[]).map((p,i)=>`<option value="${i}">${String(p.name||('Preset '+(i+1))).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</option>`).join('');
+  if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur;
+  renderFxPresetThumbs();
+}
+window.__renderFxSavedPresets=renderFxSavedPresets;
+window.__getFxPresets=()=>Array.isArray(window.FX_PRESETS)?window.FX_PRESETS:[];
+window.__setFxPresets=(arr)=>{ window.FX_PRESETS=Array.isArray(arr)?arr.map((p,i)=>fxPresetSanitize(p,i)).filter(Boolean).slice(0,80):[]; renderFxSavedPresets(); };
+function fxPresetMakeSample(w,h){
+  const cv=document.createElement('canvas'); cv.width=w||68; cv.height=h||40;
+  const x=cv.getContext('2d'), ww=cv.width, hh=cv.height;
+  x.fillStyle='#22303c'; x.fillRect(0,0,ww,hh);
+  x.fillStyle='#2f4354'; x.fillRect(0,0,ww,Math.round(hh*0.45));
+  x.fillStyle='#f5a524'; x.beginPath(); x.arc(ww*0.30,hh*0.54,hh*0.24,0,Math.PI*2); x.fill();
+  x.fillStyle='#3e9fe8'; x.fillRect(Math.round(ww*0.47),Math.round(hh*0.30),Math.round(ww*0.36),Math.round(hh*0.50));
+  x.fillStyle='#e5484d'; x.beginPath(); x.moveTo(ww*0.55,hh*0.85); x.lineTo(ww*0.66,hh*0.48); x.lineTo(ww*0.77,hh*0.85); x.closePath(); x.fill();
+  x.fillStyle='#ffffff'; x.fillRect(Math.round(ww*0.53),Math.round(hh*0.36),Math.round(ww*0.08),Math.round(hh*0.10));
+  return cv;
+}
+function fxPresetThumbCanvas(p,w,h){
+  const cw=w||64, ch=h||38;
+  const out=document.createElement('canvas'); out.width=cw; out.height=ch;
+  const o=out.getContext('2d');
+  o.fillStyle='rgba(255,255,255,0.06)'; o.fillRect(0,0,cw,ch);
+  try{
+    const data=(p&&p.data&&typeof p.data==='object')?p.data:{};
+    const sc=3;
+    const src=fxPresetMakeSample(cw*sc,ch*sc);
+    let list=null;
+    if(Array.isArray(data.fxStack)) list=fxStackNormalizeList(data.fxStack);
+    else if(window.__layerFxStackGet) list=window.__layerFxStackGet(Object.assign({},data,{fxStack:null}));
+    let rendered=src;
+    if(list && list.length && typeof window.__fxStackApplyToCanvas==='function') rendered=window.__fxStackApplyToCanvas(data,src,list);
+    o.drawImage(rendered,0,0,cw,ch);
+  }catch(_){ }
+  return out;
+}
+function renderFxPresetThumbs(){
+  const host=document.getElementById('lfxPresetThumbs'); if(!host) return;
+  const arr=window.FX_PRESETS||[];
+  const sel=document.getElementById('lfxSaved');
+  const selIdx=(sel&&sel.value!=='')?+sel.value:-1;
+  host.innerHTML='';
+  arr.forEach((p,i)=>{
+    const btn=document.createElement('button'); btn.type='button';
+    btn.className='fxPresetThumb'+(i===selIdx?' on':'');
+    btn.dataset.idx=String(i); btn.title=String(p.name||('Preset '+(i+1)));
+    btn.style.cssText='display:flex;flex-direction:column;align-items:center;gap:2px;padding:2px;border:1px solid '+(i===selIdx?'#3e9fe8':'rgba(128,128,128,.35)')+';border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto';
+    const cv=fxPresetThumbCanvas(p,64,38); cv.style.cssText='display:block;border-radius:2px;width:64px;height:38px';
+    const lab=document.createElement('span'); lab.textContent=String(p.name||('Preset '+(i+1))).slice(0,10);
+    lab.style.cssText='font-size:10px;max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mu)';
+    btn.appendChild(cv); btn.appendChild(lab);
+    btn.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; applySavedFxPreset(i); };
+    host.appendChild(btn);
+  });
+  host.style.display=arr.length?'flex':'none';
+}
+window.__renderFxPresetThumbs=renderFxPresetThumbs;
+function applySavedFxPreset(idx,silent){
+  const p=(window.FX_PRESETS||[])[idx];
+  const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null;
+  if(!p||!m) return false;
+  const mode=fxPresetApplyModeValue();
+  fxPresetApplyToLayer(m,p.data||{},mode);
+  fxPresetSyncLayerUI(m);
+  const sel=document.getElementById('lfxSaved'); if(sel && sel.value!==String(idx)) sel.value=String(idx);
+  renderFxPresetThumbs();
   if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save();
-  if(typeof flash==='function') flash('Applied FX preset: '+p.name);
+  if(!silent && typeof flash==='function') flash('Applied FX preset'+(mode!=='all'?' ('+mode+')':'')+': '+p.name);
+  return true;
+}
+window.__applySavedFxPreset=applySavedFxPreset;
+const lfxSaved=document.getElementById('lfxSaved');
+if(lfxSaved) lfxSaved.onchange=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  if(lfxSaved.value===''){ renderFxPresetThumbs(); return; }
+  applySavedFxPreset(+lfxSaved.value);
 };
 const lfxSavePreset=document.getElementById('lfxSavePreset');
 if(lfxSavePreset) lfxSavePreset.onclick=()=>{
@@ -946,6 +1102,7 @@ if(lfxSavePreset) lfxSavePreset.onclick=()=>{
   const ex=arr.find(p=>p.name===name); if(ex) ex.data=snap; else arr.push({name:name.slice(0,60), data:snap});
   renderFxSavedPresets();
   const sel=document.getElementById('lfxSaved'); if(sel){ const i=arr.findIndex(p=>p.name===name); if(i>=0) sel.value=String(i); }
+  renderFxPresetThumbs();
   if(typeof save==='function') save();
   if(typeof flash==='function') flash('Saved FX preset: '+name);
 };
@@ -953,10 +1110,119 @@ const lfxDeletePreset=document.getElementById('lfxDeletePreset');
 if(lfxDeletePreset) lfxDeletePreset.onclick=()=>{
   if(window.__procBlock&&window.__procBlock())return;
   const sel=document.getElementById('lfxSaved'); const idx=+(sel&&sel.value); const arr=window.FX_PRESETS||[];
-  if(!arr[idx]) return flash('Pick a saved FX preset to delete');
-  const name=arr[idx].name; arr.splice(idx,1); renderFxSavedPresets(); if(typeof save==='function') save(); flash('Deleted FX preset: '+name);
+  if(!arr[idx] || sel.value==='') return flash('Pick a saved FX preset to delete');
+  const name=arr[idx].name; arr.splice(idx,1); if(sel) sel.value=''; renderFxSavedPresets(); if(typeof save==='function') save(); flash('Deleted FX preset: '+name);
+};
+function fxPresetExportData(){
+  return {version:1,type:'flipbook-fx-presets',exportedAt:new Date().toISOString(),presets:(window.FX_PRESETS||[]).map((p,i)=>fxPresetSanitize(p,i)).filter(Boolean)};
+}
+window.__fxPresetExportData=fxPresetExportData;
+function fxPresetImportRaw(raw){
+  let incoming=[];
+  if(Array.isArray(raw)) incoming=raw;
+  else if(raw&&typeof raw==='object'){
+    if(Array.isArray(raw.presets)) incoming=raw.presets;
+    else if(raw.name!==undefined && raw.data!==undefined) incoming=[raw];
+    else if(raw.name!==undefined) incoming=[{name:raw.name,data:raw}];
+  }
+  const arr=(window.FX_PRESETS||[]).slice();
+  let count=0;
+  incoming.forEach((p,i)=>{
+    const clean=fxPresetSanitize(p,i);
+    if(!clean) return;
+    const ex=arr.findIndex(x=>x&&x.name===clean.name);
+    if(ex>=0) arr[ex]=clean; else arr.push(clean);
+    count++;
+  });
+  window.FX_PRESETS=arr.slice(0,80);
+  renderFxSavedPresets();
+  return count;
+}
+window.__importFxPresets=fxPresetImportRaw;
+const lfxExportPreset=document.getElementById('lfxExportPreset');
+if(lfxExportPreset) lfxExportPreset.onclick=()=>{
+  const data=fxPresetExportData();
+  if(!data.presets.length) return flash('No saved FX presets to export');
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='flipbook-fx-presets.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  if(typeof flash==='function') flash('FX presets exported ('+data.presets.length+')');
+};
+const lfxImportPreset=document.getElementById('lfxImportPreset');
+const lfxPresetFile=document.getElementById('lfxPresetFile');
+if(lfxImportPreset) lfxImportPreset.onclick=()=>{ if(lfxPresetFile) lfxPresetFile.click(); };
+if(lfxPresetFile) lfxPresetFile.addEventListener('change', async e=>{
+  const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const raw=JSON.parse(await f.text());
+    const n=fxPresetImportRaw(raw);
+    if(n){ if(typeof save==='function') save(); if(typeof flash==='function') flash('FX presets imported: '+n); }
+    else if(typeof flash==='function') flash('No valid FX presets in file');
+  }catch(err){ console.error(err); if(typeof flash==='function') flash('FX preset import failed'); }
+});
+function fxLibGet(){
+  try{ const a=JSON.parse(localStorage.getItem(FX_PRESET_LIB_KEY)||'[]'); return Array.isArray(a)?a.map((p,i)=>fxPresetSanitize(p,i)).filter(Boolean).slice(0,60):[]; }catch(_){ return []; }
+}
+function fxLibSet(arr){
+  const clean=Array.isArray(arr)?arr.map((p,i)=>fxPresetSanitize(p,i)).filter(Boolean).slice(0,60):[];
+  try{ localStorage.setItem(FX_PRESET_LIB_KEY,JSON.stringify(clean)); }catch(_){ }
+  renderFxLibPresets();
+  return clean;
+}
+window.__getFxPresetLib=()=>fxLibGet();
+window.__setFxPresetLib=(arr)=>fxLibSet(arr);
+function renderFxLibPresets(){
+  const sel=document.getElementById('lfxLibPreset'); if(!sel) return;
+  const cur=sel.value; const lib=fxLibGet();
+  sel.innerHTML='<option value="">Shared FX?</option>'+lib.map((p,i)=>`<option value="${i}">${String(p.name).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</option>`).join('');
+  if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur;
+}
+window.__renderFxLibPresets=renderFxLibPresets;
+const lfxLibPreset=document.getElementById('lfxLibPreset');
+if(lfxLibPreset) lfxLibPreset.onchange=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  if(lfxLibPreset.value==='') return;
+  const p=fxLibGet()[+lfxLibPreset.value];
+  const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null;
+  if(!p||!m) return;
+  const mode=fxPresetApplyModeValue();
+  fxPresetApplyToLayer(m,p.data||{},mode);
+  fxPresetSyncLayerUI(m);
+  if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save();
+  if(typeof flash==='function') flash('Applied shared FX preset'+(mode!=='all'?' ('+mode+')':'')+': '+p.name);
+};
+const lfxLibAdd=document.getElementById('lfxLibAdd');
+if(lfxLibAdd) lfxLibAdd.onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null;
+  const sel=document.getElementById('lfxSaved');
+  const idx=(sel&&sel.value!=='')?+sel.value:-1;
+  const arr=(window.FX_PRESETS||[]).slice();
+  let source=arr[idx]?fxPresetSanitize(arr[idx],idx):null;
+  if(!source){
+    if(!m) return flash('Select a saved preset or layer');
+    const snap=fxPresetSnapshot(m); if(!snap) return;
+    source=fxPresetSanitize({name:(m.n||'Layer')+' FX',data:snap},0);
+  }
+  if(!source) return;
+  const name=prompt('Shared library preset name:',source.name);
+  if(!name) return;
+  const clean=fxPresetSanitize({name:name.slice(0,60),data:source.data},0); if(!clean) return;
+  const lib=fxLibGet(); const ex=lib.findIndex(p=>p.name===clean.name); if(ex>=0) lib[ex]=clean; else lib.push(clean);
+  fxLibSet(lib);
+  if(typeof flash==='function') flash('Added to shared FX library: '+clean.name);
+};
+const lfxLibDel=document.getElementById('lfxLibDel');
+if(lfxLibDel) lfxLibDel.onclick=()=>{
+  if(window.__procBlock&&window.__procBlock())return;
+  const sel=document.getElementById('lfxLibPreset');
+  if(!sel || sel.value==='') return flash('Pick a shared FX preset');
+  const lib=fxLibGet(); const idx=+sel.value; const p=lib[idx];
+  if(!p) return flash('Pick a shared FX preset');
+  const name=p.name; lib.splice(idx,1); fxLibSet(lib); if(sel) sel.value='';
+  if(typeof flash==='function') flash('Removed from shared FX library: '+name);
 };
 renderFxSavedPresets();
+renderFxLibPresets();
 const lfxPreset=document.getElementById('lfxPreset');
 if(lfxPreset) lfxPreset.onchange=()=>{
   if(window.__procBlock&&window.__procBlock())return;
