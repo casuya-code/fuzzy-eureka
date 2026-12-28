@@ -521,6 +521,86 @@ ok('undo restores deleted FX clip with payload', fx_rest['len'] == 1 and bool(fx
 page.evaluate("() => drawWave()")
 page.wait_for_timeout(60)
 
+# Reference overlay transform + persistence.
+page.evaluate("""() => {
+  const d = document.querySelector('details.card[data-card="reference"]');
+  const pane = d && d.closest ? d.closest('.phase-pane') : null;
+  if (pane && pane.id) { const tab = document.querySelector('.phase-tabs button[data-phase="' + pane.id + '"]'); if (tab) tab.click(); }
+  if (d) d.open = true;
+  if (d) { try { d.scrollIntoView({block: 'center'}); } catch (e) {} }
+  const c = mk(); const g = c.getContext('2d');
+  g.fillStyle = '#ff2020'; g.fillRect(0, 0, c.width, c.height);
+  REF = c; window.__fwSetRefT(null); sync(); render();
+}""")
+page.wait_for_timeout(120)
+ref_default = page.evaluate("""() => {
+  const g = document.getElementById('cv').getContext('2d');
+  const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
+  return { W, H, t: window.__fwGetRefT(), ui: { x: document.getElementById('fwRefX').value, scale: document.getElementById('fwRefScale').value, show: document.getElementById('fwRefShow').checked }, center: px(W / 2, H / 2) };
+}""")
+ok('reference overlay defaults render centered and controls sync',
+   ref_default['t']['x'] == 0 and ref_default['t']['scale'] == 1 and ref_default['ui']['x'] == '0' and ref_default['ui']['scale'] == '100' and ref_default['ui']['show'] and ref_default['center'][0] > 220 and ref_default['center'][1] < 210,
+   ref_default)
+
+page.evaluate("""() => {
+  const set = (id, v, prop) => { const el = document.getElementById(id); if (prop === 'checked') el.checked = v; else el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+  set('fwRefX', '90', 'value'); set('fwRefY', '-45', 'value'); set('fwRefScale', '60', 'value'); set('fwRefRot', '20', 'value'); set('fwRefFlip', true, 'checked');
+  render();
+}""")
+page.wait_for_timeout(80)
+ref_move = page.evaluate("""() => {
+  const g = document.getElementById('cv').getContext('2d');
+  const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data);
+  return { W, H, t: window.__fwGetRefT(), corner: px(4, 4), center: px(W / 2 + 90, H / 2 - 45), sceneT: SC[si].refT };
+}""")
+ok('reference transform controls update state, scene and canvas composition',
+   ref_move['t']['x'] == 90 and ref_move['t']['y'] == -45 and abs(ref_move['t']['scale'] - 0.6) < 1e-6 and ref_move['t']['rot'] == 20 and ref_move['t']['flip'] and
+   ref_move['t']['show'] and ref_move['sceneT'] and ref_move['sceneT']['x'] == 90 and
+   ref_move['corner'][0] > 245 and ref_move['corner'][1] > 245 and ref_move['center'][0] > 200 and ref_move['center'][1] < 200,
+   ref_move)
+page.click('#undo')
+page.wait_for_timeout(60)
+ok('undo restores reference flip state', page.evaluate("() => ({ flip: window.__fwGetRefT().flip, ui: document.getElementById('fwRefFlip').checked })") == {'flip': False, 'ui': False})
+page.click('#redo')
+page.wait_for_timeout(60)
+ok('redo re-applies reference flip state', page.evaluate("() => window.__fwGetRefT().flip") == True)
+
+page.evaluate("""() => {
+  const el = document.getElementById('fwRefShow'); el.checked = false; el.dispatchEvent(new Event('change', { bubbles: true }));
+  render();
+}""")
+page.wait_for_timeout(60)
+ref_hidden = page.evaluate("""() => { const g = document.getElementById('cv').getContext('2d'); return { show: window.__fwGetRefT().show, center: Array.from(g.getImageData(W / 2, H / 2, 1, 1).data) }; }""")
+ok('hide reference overlay removes it from canvas without changing state fields',
+   ref_hidden['show'] is False and ref_hidden['center'][0] > 245 and ref_hidden['center'][1] > 245, ref_hidden)
+page.click('#undo')
+page.wait_for_timeout(60)
+ok('undo restores reference visibility', page.evaluate("() => window.__fwGetRefT().show") == True)
+
+page.click('#fwRefReset')
+page.wait_for_timeout(60)
+ref_reset = page.evaluate("() => ({ t: window.__fwGetRefT(), ui: { x: document.getElementById('fwRefX').value, scale: document.getElementById('fwRefScale').value, flip: document.getElementById('fwRefFlip').checked } })")
+ok('reference reset restores default transform and UI',
+   ref_reset['t']['x'] == 0 and ref_reset['t']['y'] == 0 and abs(ref_reset['t']['scale'] - 1) < 1e-6 and ref_reset['t']['rot'] == 0 and not ref_reset['t']['flip'] and ref_reset['t']['show'] and
+   ref_reset['ui']['x'] == '0' and ref_reset['ui']['scale'] == '100' and not ref_reset['ui']['flip'], ref_reset)
+page.click('#undo')
+page.wait_for_timeout(60)
+ok('undo restores reference transform after reset', page.evaluate("() => ({ x: window.__fwGetRefT().x, flip: window.__fwGetRefT().flip })") == {'x': 90, 'flip': True})
+
+ref_rt = page.evaluate("""async () => {
+  save();
+  const p = pack();
+  await unpack(JSON.parse(JSON.stringify(p)));
+  await new Promise(r => setTimeout(r, 80));
+  render();
+  const g = document.getElementById('cv').getContext('2d');
+  return { W, H, t: window.__fwGetRefT(), sceneT: SC[si].refT, hasRef: !!REF, center: Array.from(g.getImageData(W / 2 + 90, H / 2 - 45, 1, 1).data) };
+}""")
+ok('reference overlay transform persists through pack/unpack',
+   ref_rt['hasRef'] and ref_rt['t']['x'] == 90 and ref_rt['t']['y'] == -45 and abs(ref_rt['t']['scale'] - 0.6) < 1e-6 and ref_rt['t']['rot'] == 20 and ref_rt['t']['flip'] and
+   ref_rt['sceneT'] and ref_rt['sceneT']['x'] == 90 and ref_rt['center'][0] > 200 and ref_rt['center'][1] < 200,
+   ref_rt)
+
 # Beat/label cues round-trip pack -> unpack.
 page.evaluate("() => { cur.f = 2; frames[2].beat='impact'; frames[2].label='Impact'; frames[2].labelColor='#f87171'; save(); }")
 rt = page.evaluate("""async () => {

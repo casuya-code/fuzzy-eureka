@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-28.176';
+const USER_MANUAL_VERSION='2026-12-28.177';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -292,6 +292,7 @@ const USER_MANUAL_SECTIONS=[
     ['Paper','Sets background/paper color (also used by non-alpha exports).'],
     ['Reference image Import/Remove','Loads an image as tracing reference (not a drawing layer). Remove clears it.'],
     ['Reference Opacity','Controls visibility of reference image overlay.'],
+    ['Reference overlay transform','After importing a reference image, use Off X, Off Y, Scale %, Rot° (rotation), Flip H and Show in the Reference card to position the editor-only tracing overlay. Offsets are in stage pixels from the stage center; Scale is 10-400% and rotation is -180 to 180 degrees. Changes update the stage immediately, are saved per scene (including project pack/unpack), and are undoable with Ctrl/Cmd+Z / Redo. Reset restores a centered 100%, unrotated, unflipped, visible overlay. The reference overlay is editor-only and is never included in exports.'],
     ['Captions Text / Length / Animation / Anim frames / Add / Remove','Adds caption text starting at current frame for N frames with None, Fade in, Fade out, Fade in + out, Slide up, or Scale pop over the chosen number of frames; removes caption at current frame.']
   ]},
   {t:'Library / symbols (foundation)',items:[

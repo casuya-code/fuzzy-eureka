@@ -53,6 +53,69 @@
       return o;
     });
   }
+  var refT = { x: 0, y: 0, scale: 1, rot: 0, flip: false, show: true };
+  function normRefT(t) {
+    t = (t && typeof t === 'object') ? t : {};
+    var num = function (v, d, lo, hi) { v = +v; if (!isFinite(v)) v = d; return Math.max(lo, Math.min(hi, v)); };
+    return {
+      x: num(t.x, 0, -4000, 4000),
+      y: num(t.y, 0, -4000, 4000),
+      scale: num(t.scale == null ? 1 : t.scale, 1, 0.1, 4),
+      rot: num(t.rot, 0, -180, 180),
+      flip: !!t.flip,
+      show: t.show !== false
+    };
+  }
+  function syncRefUI() {
+    var set = function (id, v) { var el = document.getElementById(id); if (el == null) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; };
+    set('fwRefX', refT.x); set('fwRefY', refT.y);
+    set('fwRefScale', Math.round(refT.scale * 100)); set('fwRefRot', refT.rot);
+    set('fwRefFlip', refT.flip); set('fwRefShow', refT.show);
+  }
+  function readRefUI() {
+    var v = function (id, d) { var el = document.getElementById(id); var n = el ? +el.value : NaN; return Number.isFinite(n) ? n : d; };
+    refT = normRefT({
+      x: v('fwRefX', refT.x), y: v('fwRefY', refT.y),
+      scale: v('fwRefScale', refT.scale * 100) / 100,
+      rot: v('fwRefRot', refT.rot),
+      flip: !!($('fwRefFlip') && $('fwRefFlip').checked),
+      show: !($('fwRefShow')) || $('fwRefShow').checked
+    });
+  }
+  window.__fwGetRefT = function () { return normRefT(refT); };
+  window.__fwSetRefT = function (t) {
+    refT = normRefT(t);
+    syncRefUI();
+  };
+  window.__fwCommitRefT = function (sc) {
+    if (!sc) return;
+    sc.refT = normRefT(refT);
+  };
+  window.__fwRefTransform = function () {
+    var t = normRefT(refT);
+    t.hide = !t.show;
+    return t;
+  };
+  function commitRefInputs(label) {
+    var b = wsBefore();
+    readRefUI();
+    var changed = wsCommit(b, label || 'Adjust reference overlay');
+    var sc = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+    if (sc) sc.refT = normRefT(refT);
+    if (typeof save === 'function') save();
+    if (typeof render === 'function') render();
+    return changed;
+  }
+  function resetRefOverlay() {
+    var b = wsBefore();
+    refT = normRefT(null);
+    syncRefUI();
+    wsCommit(b, 'Reset reference overlay');
+    var sc = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+    if (sc) sc.refT = normRefT(refT);
+    if (typeof save === 'function') save();
+    if (typeof render === 'function') render();
+  }
   function wsBefore() {
     if (typeof frames === 'undefined' || typeof LM === 'undefined' || !frames || !LM) return null;
     var s = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
@@ -68,6 +131,7 @@
       layerTimeline: cloneJSON((s && s.layerTimeline) || {}),
       bg: (typeof bg !== 'undefined' ? bg : (s && s.bg)),
       fps: s && s.fps ? s.fps : 12,
+      refT: normRefT(refT),
       sel: (typeof window.__frameSelIndices === 'function') ? window.__frameSelIndices() : []
     };
   }
@@ -108,6 +172,7 @@
     if (sc && snap.fps && $('fps')) $('fps').value = snap.fps;
     cur.f = Math.max(0, Math.min(frames.length - 1, +snap.f || 0));
     cur.l = Math.max(0, Math.min(LM.length - 1, +snap.l || 0));
+    if (snap.refT) { refT = normRefT(snap.refT); syncRefUI(); if (sc) sc.refT = normRefT(refT); }
     if (typeof window.__frameSelSetList === 'function') window.__frameSelSetList(snap.sel || []);
     else {
       if (typeof window.__frameSelClear === 'function') window.__frameSelClear();
@@ -1551,6 +1616,15 @@
     }
     bindClick('fwCueApply', applyCueBar);
     bindClick('fwCueDel', deleteCueBar);
+    ['fwRefX', 'fwRefY', 'fwRefScale', 'fwRefRot', 'fwRefFlip', 'fwRefShow'].forEach(function (id) {
+      var el = $(id);
+      if (el && el.dataset.fwBound !== '1') {
+        el.dataset.fwBound = '1';
+        el.addEventListener('change', function () { commitRefInputs('Adjust reference overlay'); });
+      }
+    });
+    bindClick('fwRefReset', resetRefOverlay);
+    syncRefUI();
     var pfHost = $('fwPreflightOut');
     if (pfHost && pfHost.dataset.fwBound !== '1') {
       pfHost.dataset.fwBound = '1';

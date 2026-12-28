@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-28.176` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-28.177` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -808,12 +808,21 @@ How to use:
 - **Import:** loads an image as tracing reference (not a drawing layer).
 - **Remove:** clears it.
 - **Opacity:** controls visibility of reference image overlay.
+- **Off X / Off Y:** shifts the overlay in stage pixels from the stage center.
+- **Scale %:** scales the overlay from 10% to 400%.
+- **Rot°:** rotates the overlay from -180 to 180 degrees.
+- **Flip H:** mirrors the overlay horizontally.
+- **Show:** temporarily hides or shows the overlay without clearing the imported image.
+- **Reset:** restores centered, 100% scale, no rotation, no flip and visible.
+- **Persistence and undo:** the transform is saved per scene in project save/pack and restored on unpack; each control change and Reset is undoable/redoable.
+- **Editor-only:** the reference overlay is never included in preview playback or exports.
 - **How to use:**
   1. Click **Import** in Reference image section.
   2. Choose an image.
   3. Adjust opacity so you can trace/compare.
-  4. Draw on your real layers.
-  5. Click **Remove** when done.
+  4. Use Off X, Off Y, Scale %, Rot°, Flip H and Show to line the reference up with your drawing; use Reset to start over.
+  5. Draw on your real layers.
+  6. Click **Remove** when done.
 
 ---
 

@@ -1112,7 +1112,7 @@ function drawCamBoxOverlay(ctx, cam, opts={}){
 window.__drawCamBoxOverlay=drawCamBoxOverlay;
 function render(noOnion){window._renderFrame=cur.f; cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.restore();
 cx.fillStyle=bg;cx.fillRect(0,0,W,H);
-if(REF&&!playing&&!busy&&!noOnion){cx.globalAlpha=$('rop').value/100;cx.drawImage(REF,0,0);cx.globalAlpha=1}
+if(REF&&!playing&&!busy&&!noOnion){const _rt=(typeof window.__fwRefTransform==='function')?window.__fwRefTransform():null;if(_rt&&_rt.hide){}else if(_rt){cx.save();cx.globalAlpha=($('rop').value/100);cx.translate(W/2+(+_rt.x||0),H/2+(+_rt.y||0));cx.rotate((+_rt.rot||0)*Math.PI/180);cx.scale((_rt.flip?-1:1)*(+_rt.scale||1),(+_rt.scale||1));cx.drawImage(REF,-W/2,-H/2,W,H);cx.restore()}else{cx.globalAlpha=$('rop').value/100;cx.drawImage(REF,0,0);cx.globalAlpha=1}}
   // queue 39 pass 1: pivot indicator for transform tools
   try{ if((tool==='rot'||tool==='scl'||tool==='move') && !busy && !playing){ const _lm=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(_lm && !_lm.s && !(_lm.type==='camera')){ const px=(_lm.px==null?0.5:+_lm.px)*W, py=(_lm.py==null?0.5:+_lm.py)*H; cx.save(); cx.strokeStyle='#ffd166'; cx.lineWidth=1; cx.beginPath(); cx.moveTo(px-8,py); cx.lineTo(px+8,py); cx.moveTo(px,py-8); cx.lineTo(px,py+8); cx.stroke(); cx.beginPath(); cx.arc(px,py,5,0,Math.PI*2); cx.strokeStyle='#16202b'; cx.lineWidth=2; cx.stroke(); cx.strokeStyle='#ffd166'; cx.lineWidth=1; cx.stroke(); cx.restore(); } } }catch(_){ }
 const nPrev=+$('on').value;
