@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Procedural Asset Exporter</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+    <style>
+        body { background: #333; color: white; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        #canvas-container { border: 2px solid #555; background: #000; }
+    </style>
+</head>
+<body>
+    <h1>Effect Generator</h1>
+    <div id="canvas-container"></div>
+    <br>
+    <button onclick="startExport()">Export 60 Frames of Fire</button>
+
+    <script src="js/procedural/core.js"></script>
+    <script src="js/procedural/effects/fire.js"></script>
+    <script>
+        const engine = new ProceduralEngine(500, 500);
+        engine.init('canvas-container', FireEffect);
+
+        function startExport() {
+            engine.exportSequence('fire_effect', 60);
+        }
+    </script>
+</body>
+</html>

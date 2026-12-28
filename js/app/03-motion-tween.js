@@ -82,7 +82,161 @@ const cloneC=c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[
 function toggleHold(i){if(window.__procBlock&&window.__procBlock())return;if(playing)stop();const m=LM[i];if(m.s){frames.forEach(f=>{delete f.c[i]._t;const x=f.c[i].getContext('2d');x.clearRect(0,0,W,H);x.drawImage(m.sc,0,0)});m.s=false;m.sc=null}else{bake(cur.f,i);m.sc=cloneC(frames[cur.f].c[i]);m.s=true}hist=[];redo=[];sync()}
 {const b=$('lcp');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite range?';setTimeout(()=>{b.dataset.a='';b.textContent='Copy to range'},3000);return}b.dataset.a='';b.textContent='Copy to range';if(window.__procBlock&&window.__procBlock())return;if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig); for(let i=LO();i<=HI();i++){if(i==cur.f)continue; setRigPose(i,cur.l,rigCopy(p)); } hist=[];sync(); return}
 const s=lay();for(let i=LO();i<=HI();i++){if(i==cur.f)continue;const q=frames[i].c[cur.l],x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(s,0,0);if(s._t)q._t=[...s._t];else delete q._t}hist=[];sync()}}
-function cutLasso(P){if(busy)return; if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return} if(!LM[cur.l]||LM[cur.l].s||isRig(cur.l)){flash('Lasso cut works on a normal raster layer');return} lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
+function _ptInPoly(pt, poly){
+  let inside=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const xi=poly[i].x, yi=poly[i].y, xj=poly[j].x, yj=poly[j].y;
+    const den=(yj-yi)||1e-9;
+    const intersect=((yi>pt.y)!==(yj>pt.y)) && (pt.x < (xj-xi)*(pt.y-yi)/den+xi);
+    if(intersect) inside=!inside;
+  }
+  return inside;
+}
+function _rigCutExpand(selected, pose){
+  const sel=new Set(selected);
+  const downMap={
+    lSh:['lEl','lHa'], lEl:['lHa'],
+    rSh:['rEl','rHa'], rEl:['rHa'],
+    hip:['lKn','rKn','lFo','rFo','spineCtrl'], // hip only expands legs if hip selected explicitly
+    lKn:['lFo'], rKn:['rFo'],
+    neck:['head'], head:[],
+    spineCtrl:['neck','head','lSh','rSh','lEl','rEl','lHa','rHa'] // if spine selected, take upper body? no - too much
+  };
+  // Safer: only expand limb chains downward, not core explosively
+  const limbDown={
+    lSh:['lEl','lHa'], lEl:['lHa'],
+    rSh:['rEl','rHa'], rEl:['rHa'],
+    lKn:['lFo'], rKn:['rFo'],
+    neck:['head'],
+    // quadruped
+    flSh:['flEl','flHo'], flEl:['flHo'],
+    frSh:['frEl','frHo'], frEl:['frHo'],
+    blSh:['blEl','blHo'], blEl:['blHo'],
+    brSh:['brEl','brHo'], brEl:['brHo'],
+    tail1:['tail2']
+  };
+  // custom bone children
+  if(pose && pose.bones && typeof pose.bones==='object'){
+    for(const name in pose.bones){
+      const parent=pose.bones[name]&&pose.bones[name].parent;
+      if(parent){
+        if(!limbDown[parent]) limbDown[parent]=[];
+        if(!limbDown[parent].includes(name)) limbDown[parent].push(name);
+      }
+    }
+  }
+  const q=[...sel];
+  while(q.length){
+    const cur=q.shift();
+    const kids=limbDown[cur]||[];
+    for(const k of kids){ if(!sel.has(k)){ sel.add(k); q.push(k); } }
+  }
+  return [...sel];
+}
+function cutLasso(P){if(busy)return; if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return} if(!LM[cur.l]||LM[cur.l].s){flash('Layer is locked or hold');return}
+if(isRig(cur.l)){
+  lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
+  const L=cur.l;
+  const pose = getEditPose();
+  if(!pose || !pose.j){flash('No rig pose found to cut');return}
+  let insideJoints = [];
+  for(const k in pose.j){
+    const j = pose.j[k];
+    if(j && Number.isFinite(j.x) && Number.isFinite(j.y) && _ptInPoly(j, lastLassoPts)) insideJoints.push(k);
+  }
+  // fallback to bbox if polygon test misses due to self-intersections
+  if(insideJoints.length===0){
+    const minX = Math.min(...lastLassoPts.map(p=>p.x)), maxX = Math.max(...lastLassoPts.map(p=>p.x));
+    const minY = Math.min(...lastLassoPts.map(p=>p.y)), maxY = Math.max(...lastLassoPts.map(p=>p.y));
+    for(const k in pose.j){
+      const j = pose.j[k];
+      if(j && j.x>=minX && j.x<=maxX && j.y>=minY && j.y<=maxY) insideJoints.push(k);
+    }
+  }
+  if(insideJoints.length===0){flash('No rig joints inside lasso selection');return}
+  insideJoints = _rigCutExpand(insideJoints, pose);
+  // Prevent accidental full-body cuts: if limb joints were selected, keep core torso in original.
+  const coreJoints = new Set(['hip','spineCtrl','neck','head']);
+  const nonCore = insideJoints.filter(k=>!coreJoints.has(k));
+  if(nonCore.length>0){
+    insideJoints = nonCore;
+  }
+  // If only head was selected, that's fine as a cut (head detaches). 
+  if(insideJoints.length===0){flash('No detachable rig joints selected');return}
+
+  const cutSet = new Set(insideJoints);
+  const makeCutPose = (src)=>{
+    const out = rigCopy(src);
+    out.j = out.j || {};
+    // keep only selected joints in the cut layer
+    const kept={};
+    for(const k of Object.keys(out.j)){ if(cutSet.has(k)) kept[k]=out.j[k]; }
+    out.j = kept;
+    // keep bones only if selected (custom rigs)
+    if(out.bones && typeof out.bones==='object'){
+      const nb={};
+      for(const k of Object.keys(out.bones)){ if(cutSet.has(k)) nb[k]=out.bones[k]; }
+      out.bones = nb;
+    }
+    // detach selected from original parent chain by clearing pole refs that point nowhere
+    if(out.pole && typeof out.pole==='object'){
+      for(const k of Object.keys(out.pole)){ if(!cutSet.has(k)) delete out.pole[k]; }
+    }
+    if(out.poleTargets && typeof out.poleTargets==='object'){
+      for(const k of Object.keys(out.poleTargets)){ if(!cutSet.has(k)) delete out.poleTargets[k]; }
+    }
+    return out;
+  };
+  const makeRemainingPose = (src)=>{
+    const out = rigCopy(src);
+    out.j = out.j || {};
+    for(const k of insideJoints){ delete out.j[k]; }
+    if(out.bones && typeof out.bones==='object'){
+      for(const k of insideJoints){ delete out.bones[k]; }
+      // also remove bones whose parent was removed? keep but they'll be detached
+      for(const bk of Object.keys(out.bones)){
+        const p=out.bones[bk]&&out.bones[bk].parent;
+        if(p && !out.j[p] && !out.bones[p]){ /* leave as orphan */ }
+      }
+    }
+    if(out.pole && typeof out.pole==='object'){
+      for(const k of insideJoints){ delete out.pole[k]; }
+    }
+    if(out.poleTargets && typeof out.poleTargets==='object'){
+      for(const k of insideJoints){ delete out.poleTargets[k]; }
+    }
+    return out;
+  };
+
+  const basePose = rigPoseFor(cur.f,L) || LM[L].rig || pose;
+  const cutRigDefault = makeCutPose(LM[L].rig || basePose);
+  const remRigDefault = makeRemainingPose(LM[L].rig || basePose);
+  const severed = insideJoints.join(', ');
+
+  const newLayerIdx = L+1;
+  if(window.__timelineLayerRemap) window.__timelineLayerRemap(newLayerIdx,1);
+  LM.splice(newLayerIdx, 0, {n:'Cut Rig '+(LM.filter(m=>m&&String(m.n||'').startsWith('Cut Rig ')).length+1), type:'rig', rig:rigCopy(cutRigDefault), v:1, o:1, blend:'source-over', blur:0, chroma:0, glow:0, glowC:LM[L].glowC||'#7df9ff'});
+
+  frames.forEach((f)=>{
+    if(!f.rig) f.rig={};
+    // shift indices for insertion
+    const nr={};
+    for(const k in f.rig){const ki=+k; nr[ki>=newLayerIdx?ki+1:ki]=f.rig[k];}
+    f.rig = nr;
+    // split original pose at L into remaining(L) and cut(newLayerIdx)
+    const srcPose = f.rig[L] || LM[L].rig || basePose;
+    f.rig[newLayerIdx] = makeCutPose(srcPose);
+    f.rig[L] = makeRemainingPose(srcPose);
+  });
+
+  // Update original layer default after frame split
+  LM[L].rig = rigCopy(remRigDefault);
+
+  cur.l = newLayerIdx;
+  hist=[]; redo=[]; sync();
+  flash('Rig cut: moved '+insideJoints.length+' joint(s) to a new layer ('+severed+').');
+  return;
+}
 const L=cur.l;
 const path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
 P.forEach((q,i)=>{i?path.lineTo(q.x,q.y):path.moveTo(q.x,q.y);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});

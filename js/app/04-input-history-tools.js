@@ -269,8 +269,8 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
       // allow falling through if not on vector layer; but inform
     }
   }
-  // Rig layer interaction
-  if(isRig(cur.l)){
+  // Rig layer interaction (allow lasso to cut rig parts)
+  if(isRig(cur.l) && tool!=='lasso'){
     const pose=getEditPose(); const hit=rigHit(pose,p);
     // Bone tool (queue 22): add/move custom joints on rig layers
     if(tool==='bone'){

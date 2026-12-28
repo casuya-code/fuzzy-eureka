@@ -4,7 +4,7 @@ window._avaDirectorCoach=directorCoach;
 let directorTool='',directorPose='',directorMotion='';
 const mk=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c};
 let LM=[{n:'Color',v:1,o:1,blend:'source-over',blur:0,chroma:0},{n:'Lines',v:1,o:1,blend:'source-over',blur:0,chroma:0}],frames=[],cur={f:0,l:1},tool='brush',color='#16202b',size=6,smooth=.4,playing=false,bg='#ffffff',hist=[],redo=[],timer=0;
-const defRig=(sc=1)=>{const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18*sc;return{stroke:'#16202b',width:6,head:'solid',scale:sc,pole:{lEl:1,rEl:1,lKn:1,rKn:1},j:{head:{x:cx,y:cy-s*1.55},neck:{x:cx,y:cy-s*1.05},spineCtrl:{x:cx,y:cy-s*0.55},hip:{x:cx,y:cy-s*0.1},lSh:{x:cx-s*0.35,y:cy-s*0.95},rSh:{x:cx+s*0.35,y:cy-s*0.95},lEl:{x:cx-s*0.75,y:cy-s*0.45},rEl:{x:cx+s*0.75,y:cy-s*0.45},lHa:{x:cx-s*0.95,y:cy+s*0.05},rHa:{x:cx+s*0.95,y:cy+s*0.05},lKn:{x:cx-s*0.25,y:cy+s*0.65},rKn:{x:cx+s*0.25,y:cy+s*0.65},lFo:{x:cx-s*0.35,y:cy+s*1.35},rFo:{x:cx+s*0.35,y:cy+s*1.35}},prop:null}};
+const defRig=(sc=1)=>{const cx=W/2,cy=H/2,s=Math.min(W,H)*0.15*sc;return{stroke:'#16202b',width:6,head:'solid',scale:sc,pole:{lEl:1,rEl:1,lKn:1,rKn:1},j:{head:{x:cx,y:cy-s*1.55},neck:{x:cx,y:cy-s*1.05},spineCtrl:{x:cx,y:cy-s*0.55},hip:{x:cx,y:cy-s*0.1},lSh:{x:cx-s*0.35,y:cy-s*0.95},rSh:{x:cx+s*0.35,y:cy-s*0.95},lEl:{x:cx-s*0.75,y:cy-s*0.45},rEl:{x:cx+s*0.75,y:cy-s*0.45},lHa:{x:cx-s*0.95,y:cy+s*0.05},rHa:{x:cx+s*0.95,y:cy+s*0.05},lKn:{x:cx-s*0.25,y:cy+s*0.65},rKn:{x:cx+s*0.25,y:cy+s*0.65},lFo:{x:cx-s*0.35,y:cy+s*1.35},rFo:{x:cx+s*0.35,y:cy+s*1.35}},prop:null}};
 const cpole=(p,j)=>{const d={lEl:1,rEl:1,lKn:1,rKn:1}; if(p&&typeof p==='object'){ for(const k of ['lEl','rEl','lKn','rKn']){ const v=p[k]; d[k]=(v===-1||v==='-1'||v===false)?-1:1; } return d; } if(j){ const map={lEl:['lSh','lEl','lHa'],rEl:['rSh','rEl','rHa'],lKn:['hip','lKn','lFo'],rKn:['hip','rKn','rFo']}; for(const k of ['lEl','rEl','lKn','rKn']){ const [A,B,C]=map[k], a=j[A], b=j[B], c=j[C]; if(!a||!b||!c) continue; const dx=c.x-a.x, dy=c.y-a.y; const cross=dx*(b.y-a.y)-dy*(b.x-a.x); if(Math.abs(cross)>0.001) d[k]=cross>0?1:-1; } } return d;};
 const rigCopy=r=>{const o={stroke:r.stroke,width:r.width,head:r.head,scale:r.scale||1,stretch:r.stretch??1,pole:cpole(r.pole,r.j),j:Object.fromEntries(Object.entries(r.j).map(([k,v])=>[k,{x:v.x,y:v.y}])),prop:r.prop?{...r.prop}:null}; if(r.j&&r.j.spineCtrl&&!o.j.spineCtrl){o.j.spineCtrl={x:r.j.spineCtrl.x,y:r.j.spineCtrl.y}} return o};
 const rigLerp=(a,b,t)=>{const o=rigCopy(a);for(const k in o.j){const bj=b.j[k]||a.j[k];o.j[k].x=a.j[k].x+(bj.x-a.j[k].x)*t;o.j[k].y=a.j[k].y+(bj.y-a.j[k].y)*t}o.stroke=b.stroke||a.stroke;o.width=b.width||a.width;o.head=b.head||a.head;o.scale=(a.scale||1)+((b.scale||1)-(a.scale||1))*t;o.stretch=(a.stretch??1)+((b.stretch??1)-(a.stretch??1))*t;o.pole=cpole((t<0.5?a.pole:b.pole)||a.pole||b.pole);return o};
@@ -392,7 +392,47 @@ const cloneC=c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[
 function toggleHold(i){if(playing)stop();const m=LM[i];if(m.s){frames.forEach(f=>{delete f.c[i]._t;const x=f.c[i].getContext('2d');x.clearRect(0,0,W,H);x.drawImage(m.sc,0,0)});m.s=false;m.sc=null}else{bake(cur.f,i);m.sc=cloneC(frames[cur.f].c[i]);m.s=true}hist=[];redo=[];sync()}
 {const b=$('lcp');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Overwrite range?';setTimeout(()=>{b.dataset.a='';b.textContent='Copy to range'},3000);return}b.dataset.a='';b.textContent='Copy to range';if(pre()||LM[cur.l].s)return;if(isRig(cur.l)){const p=rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig); for(let i=LO();i<=HI();i++){if(i==cur.f)continue; setRigPose(i,cur.l,rigCopy(p)); } hist=[];sync(); return}
 const s=lay();for(let i=LO();i<=HI();i++){if(i==cur.f)continue;const q=frames[i].c[cur.l],x=q.getContext('2d');x.clearRect(0,0,W,H);x.drawImage(s,0,0);if(s._t)q._t=[...s._t];else delete q._t}hist=[];sync()}}
-function cutLasso(P){if(busy||LM[cur.l].s)return; lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
+function cutLasso(P){if(busy)return; if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return} if(!LM[cur.l]||LM[cur.l].s){flash('Layer is locked or hold');return}
+if(isRig(cur.l)){
+  lastLassoPts = P.map(p=>({x:p.x,y:p.y}));
+  const L=cur.l;
+  const pose = getEditPose();
+  if(!pose || !pose.j){flash('No rig pose found to cut');return}
+  const insideJoints = [];
+  const minX = Math.min(...P.map(p=>p.x)), maxX = Math.max(...P.map(p=>p.x));
+  const minY = Math.min(...P.map(p=>p.y)), maxY = Math.max(...P.map(p=>p.y));
+  for(const k in pose.j){
+    const j = pose.j[k];
+    if(j.x>=minX && j.x<=maxX && j.y>=minY && j.y<=maxY){
+      insideJoints.push(k);
+    }
+  }
+  if(insideJoints.length===0){flash('No rig joints inside lasso selection');return}
+  
+  const newRig = rigCopy(pose);
+  insideJoints.forEach(k=>{
+    if(newRig.j[k]) {
+      newRig.j[k].parent = null;
+    }
+  });
+
+  const severed = insideJoints.join(', ');
+  const newLayerIdx = L+1;
+  LM.splice(newLayerIdx, 0, {n:'Cut Rig ('+severed+')', type:'rig', rig:rigCopy(newRig), v:1, o:1, blend:'source-over', blur:0, chroma:0});
+  
+  frames.forEach((f,i)=>{
+    if(!f.rig) f.rig={};
+    const nr={};
+    for(const k in f.rig){const ki=+k; nr[ki>=newLayerIdx?ki+1:ki]=f.rig[k];}
+    f.rig = nr;
+    f.rig[newLayerIdx] = rigCopy(f.rig[L]||newRig);
+  });
+  
+  cur.l = newLayerIdx;
+  hist=[]; redo=[]; sync();
+  flash('Rig successfully cut! Isolated joints ('+severed+') into a new independent rig layer.');
+  return;
+}
 const L=cur.l,src=lay(),path=new Path2D();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach((q,i)=>{i?path.lineTo(q.x,q.y):path.moveTo(q.x,q.y);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});path.closePath();
 const nc=mk(),x=nc.getContext('2d');x.save();x.clip(path);x.drawImage(src,0,0);x.restore();const sx=src.getContext('2d');sx.save();sx.globalCompositeOperation='destination-out';sx.fill(path);sx.restore();
 LM.splice(L+1,0,{n:'Cut '+LM.length,v:1,o:1,blend:'source-over',blur:0,chroma:0});frames.forEach((f,i)=>f.c.splice(L+1,0,i==cur.f?nc:mk()));cur.l=L+1;pivot={x:(x0+x1)/2,y:(y0+y1)/2};hist=[];redo=[];setTool('move');sync(); flash('Lasso cut created. You can also use Set Shape A for shape tween.');}

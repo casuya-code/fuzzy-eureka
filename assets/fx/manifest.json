@@ -1,0 +1,12 @@
+{
+  "effects": {
+    "shockwave": { "frameCount": 30, "loop": false, "blendMode": "screen" },
+    "impact_combo": { "frameCount": 30, "loop": false, "blendMode": "screen" },
+    "speed_lines": { "frameCount": 1, "loop": true, "blendMode": "source-over" },
+    "sparks": { "frameCount": 30, "loop": false, "blendMode": "lighter" },
+    "lightning": { "frameCount": 30, "loop": false, "blendMode": "lighter" },
+    "smoke": { "frameCount": 60, "loop": true, "blendMode": "source-over" },
+    "portal": { "frameCount": 60, "loop": true, "blendMode": "screen" },
+    "rain": { "frameCount": 30, "loop": true, "blendMode": "source-over" }
+  }
+}
