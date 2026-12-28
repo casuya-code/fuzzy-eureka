@@ -933,7 +933,21 @@
         if(en>st+1e-4){const src=off.createBufferSource();src.buffer=buf;const gn=off.createGain();let cv=(c.v==null?1:+c.v);if(!Number.isFinite(cv))cv=1;if(cv>1.5)cv=cv/100;gn.gain.value=Math.max(0,cv)*fvol;src.connect(gn);gn.connect(off.destination);try{src.start(st,Math.max(0,st-when),en-st);src.stop(en)}catch(_){}}
       }
     }
-    try{ if(scene._sceneScript && scene._sceneScript.audioCues && scene._sceneScript.audioCues.length && typeof _viralScheduleCues==='function'){ _viralScheduleCues(off, scene._sceneScript, -ts, ts, ts+dur, off.destination); } }catch(_){ }
+    try{
+      if(scene._sceneScript && scene._sceneScript.audioCues && scene._sceneScript.audioCues.length && typeof _viralScheduleCues==='function'){
+        if(AM){
+          const cp=AM.plan({key:'f',amix,muted:!!scene.fm,vol:fvol,delay:0,sourceDur:sceneDur,sceneDur,afIn:+scene.afIn||0,afOut:+scene.afOut||0});
+          const pts=cp.audible?AM.breakpoints(cp,ts,ts+dur,1):[];
+          if(pts.length){
+            const cg=off.createGain(); let first=true;
+            for(const pt of pts){ const tt=Math.max(0,pt[0]-ts); const gv=Math.max(0,+pt[1]||0); if(first){ cg.gain.setValueAtTime(gv,tt); first=false; } else cg.gain.linearRampToValueAtTime(gv,tt); }
+            let outNode=cg; if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,(+scene.fp||0)/100)); cg.connect(pn); outNode=pn; }
+            outNode.connect(off.destination);
+            _viralScheduleCues(off, scene._sceneScript, -ts, ts, ts+dur, cg);
+          }
+        } else if(fOn){ _viralScheduleCues(off, scene._sceneScript, -ts, ts, ts+dur, off.destination); }
+      }
+    }catch(_){ }
     const rendered=await off.startRendering();
     return audioBufferToWav(rendered);
   }

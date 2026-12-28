@@ -103,13 +103,13 @@ def build_fixture():
 DIALOG = sine_wav_data_uri(0.3, 0.5, 440)
 FXSRC = sine_wav_data_uri(0.3, 0.6, 220)
 
-RENDER_JS = """async ({ dialog, fx, a, b, fxVol, talkVol }) => {
+RENDER_JS = """async ({ dialog, fx, a, b, fxVol, talkVol, fxMuted }) => {
   const sc = {
     fps: 10,
     frames: Array.from({length: 10}, () => ({h: 1})),
     auD: dialog, au: '', au2: '', au2D: '', au3: '', au3D: '',
     d1: 0, d2: 0, d3: 0, dv: talkVol, mv: 40, fv: fxVol,
-    dm: false, mm: false, fm: false, dp: 0, mpan: 0, fp: 0,
+    dm: false, mm: false, fm: !!fxMuted, dp: 0, mpan: 0, fp: 0,
     afIn: 0, afOut: 0, amix: null,
     fx: [{n: 'Tone', f: 5, d: fx, dur: 0.2, v: 0.5, fadeIn: 0.05, fadeOut: 0.05}],
     _sceneScript: {audioCues: [{time: 0.8, type: 'chime', freq_hz: 1200}]}
@@ -156,7 +156,9 @@ def main():
            max_abs(full, 0.705, 0.79) < 0.002, max_abs(full, 0.705, 0.79))
         # Scene cue chime at 0.8s.
         ok('scene cue is silent before its exact time', max_abs(full, 0.72, 0.799) < 0.002, max_abs(full, 0.72, 0.799))
-        ok('scene cue starts at its scheduled time', max_abs(full, 0.803, 0.86) > 0.1, max_abs(full, 0.803, 0.86))
+        full_cue = max_abs(full, 0.803, 0.82)
+        ok('scene cue starts at its scheduled time', full_cue > 0.1, full_cue)
+        ok('scene cue follows FX track volume', abs(full_cue - 0.22 * 0.8 * PAN) < 0.02, full_cue)
 
     range_b64 = page.evaluate(RENDER_JS, {'dialog': DIALOG, 'fx': FXSRC, 'a': 3, 'b': 9, 'fxVol': 80, 'talkVol': 100})
     ok('sub-range WAV export returns PCM', bool(range_b64), bool(range_b64))
@@ -177,9 +179,18 @@ def main():
     quiet_b64 = page.evaluate(RENDER_JS, {'dialog': DIALOG, 'fx': FXSRC, 'a': 0, 'b': 9, 'fxVol': 40, 'talkVol': 50})
     if quiet_b64:
         quiet = decode_wav(quiet_b64)
+        quiet_cue = max_abs(quiet, 0.803, 0.82)
         ok('scene track volumes scale dialogue and FX output',
            abs(max_abs(quiet, 0.02, 0.28) - 0.25 * PAN) < 0.02 and abs(max_abs(quiet, 0.56, 0.64) - 0.12 * PAN) < 0.02,
            {'dialogue': max_abs(quiet, 0.02, 0.28), 'fx': max_abs(quiet, 0.56, 0.64)})
+        ok('scene cue gain scales with FX track volume', abs(quiet_cue - 0.22 * 0.4 * PAN) < 0.02, quiet_cue)
+
+    muted_b64 = page.evaluate(RENDER_JS, {'dialog': DIALOG, 'fx': FXSRC, 'a': 0, 'b': 9, 'fxVol': 80, 'talkVol': 100, 'fxMuted': True})
+    if muted_b64:
+        muted = decode_wav(muted_b64)
+        ok('muted FX track silences FX clips and scene cues but not dialogue',
+           abs(max_abs(muted, 0.02, 0.28) - 0.5 * PAN) < 0.02 and max_abs(muted, 0.5, 0.9) < 0.002,
+           {'dialogue': max_abs(muted, 0.02, 0.28), 'fx': max_abs(muted, 0.5, 0.9)})
 
     print('ERRORS:', errors)
     ok('no page errors', not errors, errors)
