@@ -120,10 +120,3 @@ npm run check
 
 This runs JavaScript syntax checks and verifies `index.html` and `Flipbook Studio.html` stay synchronized.
 
-## Git best practices
-
-- Keep commits focused and messages clear.
-- Do not commit secrets (`.env` is ignored; use `.env.example`).
-- Keep generated/local artifacts out of git (see `.gitignore`: `pose-previews/`, test outputs, local caches).
-- Update docs/manual when UI behavior changes (`README.md`, `MASTER FLIPBOOK ANIMATION STUDIO.md`, in-app manual, AI knowledge files).
-- Run `npm run check` before pushing.
