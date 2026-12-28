@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-28.173` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-28.174` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -2121,7 +2121,8 @@ This is a good way to learn how a complete project is structured.
 - **Workspace undo/redo:** hold changes, beats/labels/comments/colors, frame insert/duplicate/delete/move/reorder, range insert/paste/remove/tag, hit-freeze and smear frame inserts push a workspace snapshot onto the normal Undo/Redo stack.
 - **Symbols:** Scale X / Scale Y fields with Keep proportions, Break link (this instance) which bakes the symbol animation into independent raster frames on the layer, and Replace everywhere which repoints all matching instances across scenes and nested symbol sources. New fields persist in project JSON.
 - **Vector cleanup:** Vector Path > Stroke cleanup applies non-destructive thickness %, smoothing % and optional recolor to selected strokes (or all active frame/layer strokes); Reset to original restores stored original geometry/style. Originals are saved with vector data.
-- **Action helpers and compare:** FX > Action Beats, Compare & Preflight provides Squash, Stretch, Smear and Reset (editable transform keys on non-rig layers; rig layers use rig squash/stretch), plus side-by-side compare against previous/next beat key or the imported reference image.
+- **Exposure timing and key transfer:** the Exposure strip adds a Span easing selector (Linear / Ease in / Ease out / Ease in/out) with Apply ease and Clear span for a contiguous selected range on the active layer, plus Copy key, Paste key over selected frames, and Move key right for the active layer's transform key.
+- **Action helpers, compare and stage overlays:** FX > Action Beats, Compare & Preflight provides Squash, Stretch, Smear and Reset (editable transform keys on non-rig layers; rig layers use rig squash/stretch), side-by-side compare against previous/next beat key or the imported reference image, and editor-only on-canvas overlays: Key ghost (tinted previous/next active-layer key pose) and Motion arc (sampled path with key dots).
 - **Preflight:** reports scene stats, missing symbol links, blank frames, guides/hidden layers, baked effects/masks, rig/vector counts, audio presence, beat cues and per-format preservation/limitation notes (Project JSON, PNG/spritesheet, WebM/MP4, GIF/APNG, SVG, Lottie, standalone HTML) plus import limits.
 
 ---

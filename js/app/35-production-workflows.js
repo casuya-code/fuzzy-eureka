@@ -859,6 +859,214 @@
   }
 
   /* ---------------------------------------------------------------------
+     Span easing + key pose transfer (exposure sheet timing controls).
+  --------------------------------------------------------------------- */
+  var keyPoseClip = null;
+  function contiguousSelection() {
+    var list = selectedOrCurrent().slice().sort(function (a, b) { return a - b; });
+    for (var i = 1; i < list.length; i++) if (list[i] !== list[i - 1] + 1) return null;
+    return list;
+  }
+  function activeTimelineScene() { return (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null; }
+  function applySpanEase() {
+    if (procBlocked()) return;
+    var list = contiguousSelection();
+    if (!list || list.length < 2) return say('Select a contiguous frame range first');
+    var a = list[0], b = list[list.length - 1];
+    var sc = activeTimelineScene(), TL = window.AvaTimeline;
+    if (!sc || !TL) return say('Timeline engine unavailable');
+    var tr = TL.getLayerTrack(sc, cur.l);
+    var keys = tr && Array.isArray(tr.keyframes) ? tr.keyframes.map(function (k) { return +k.f; }) : [];
+    if (!keys.some(function (f) { return f >= a && f <= b; })) return say('Active layer has no transform keys in this range');
+    var ease = ($('fwSpanEase') && $('fwSpanEase').value) || 'easeinout';
+    wsRun('Apply span ease: ' + ease, function () {
+      if (!TL.layerKeyAt(sc, cur.l, a)) window.__setLayerMatrixKey(a, cur.l, window.__currentLayerMatrix(cur.l, a), ease);
+      if (!TL.layerKeyAt(sc, cur.l, b)) window.__setLayerMatrixKey(b, cur.l, window.__currentLayerMatrix(cur.l, b), ease);
+      if (TL.setLayerEase) TL.setLayerEase(sc, cur.l, a, ease);
+      TL.setLayerSpan(sc, cur.l, a, b, 'motion', ease);
+    });
+    if (typeof sync === 'function') sync();
+    say('Span ease ' + ease + ' applied to layer on frames ' + (a + 1) + '-' + (b + 1));
+  }
+  function clearSpanEase() {
+    if (procBlocked()) return;
+    var list = contiguousSelection();
+    if (!list || list.length < 2) return say('Select a contiguous frame range first');
+    var a = list[0], b = list[list.length - 1];
+    var sc = activeTimelineScene(), TL = window.AvaTimeline;
+    if (!sc || !TL) return;
+    var tr = TL.getLayerTrack(sc, cur.l);
+    if (!tr || !Array.isArray(tr.spans) || !tr.spans.length) return say('No explicit spans in this range');
+    wsRun('Clear span ease', function () {
+      tr.spans = tr.spans.filter(function (sp) { return !sp || (+sp.to <= a || +sp.from >= b); });
+      if (!tr.spans.length) delete tr.spans;
+    });
+    if (typeof sync === 'function') sync();
+    say('Cleared explicit span on frames ' + (a + 1) + '-' + (b + 1) + ' (adjacent keys interpolate again)');
+  }
+  function copyPoseKey() {
+    if (procBlocked()) return;
+    var sc = activeTimelineScene(), TL = window.AvaTimeline;
+    if (!sc || !TL) return;
+    var tr = TL.getLayerTrack(sc, cur.l);
+    var key = TL.layerKeyAt(sc, cur.l, cur.f);
+    var props = key ? cloneJSON(key.props) : TL.fullPropsFromMatrix(window.__currentLayerMatrix(cur.l, cur.f) || [1, 0, 0, 1, 0, 0]);
+    keyPoseClip = { layer: cur.l, props: props, ease: key && key.ease != null ? cloneJSON(key.ease) : 'easeinout' };
+    try { localStorage.setItem('fw.keyPoseClip', JSON.stringify(keyPoseClip)); } catch (e) {}
+    say('Copied pose key from ' + ((LM[cur.l] && LM[cur.l].n) || ('layer ' + (cur.l + 1))) + ' frame ' + (cur.f + 1));
+  }
+  function pastePoseKey() {
+    if (procBlocked()) return;
+    if (!keyPoseClip) { try { keyPoseClip = JSON.parse(localStorage.getItem('fw.keyPoseClip') || 'null'); } catch (e) { keyPoseClip = null; } }
+    if (!keyPoseClip || !keyPoseClip.props) return say('Copy a pose key first');
+    if (typeof window.__setLayerMatrixKey !== 'function' || !window.AvaTimeline) return say('Timeline engine unavailable');
+    var list = selectedOrCurrent();
+    var mat = window.AvaTimeline.propsToMatrix(keyPoseClip.props);
+    wsRun('Paste pose key on ' + list.length + ' frame(s)', function () {
+      list.forEach(function (fi) { window.__setLayerMatrixKey(fi, cur.l, mat, keyPoseClip.ease || 'easeinout'); });
+    });
+    if (typeof sync === 'function') sync();
+    say('Pasted pose key to ' + list.length + ' selected frame(s) on active layer');
+  }
+  function moveKeyNext() {
+    if (procBlocked()) return;
+    if (cur.f >= frames.length - 1) return say('No next frame to move the key to');
+    var sc = activeTimelineScene(), TL = window.AvaTimeline;
+    if (!sc || !TL) return;
+    var key = TL.layerKeyAt(sc, cur.l, cur.f);
+    if (!key) return say('No transform key on active layer at this frame');
+    var from = cur.f, to = cur.f + 1, next = cloneJSON(key.props), ease = key.ease != null ? cloneJSON(key.ease) : undefined;
+    wsRun('Move pose key to next frame', function () {
+      TL.removeLayerKey(sc, cur.l, from);
+      window.__setLayerMatrixKey(to, cur.l, TL.propsToMatrix(next), ease);
+    });
+    cur.f = to;
+    if (typeof sync === 'function') sync();
+    say('Moved pose key from frame ' + (from + 1) + ' to ' + (to + 1));
+  }
+  window.__fwApplySpanEase = applySpanEase;
+  window.__fwCopyPoseKey = copyPoseKey;
+  window.__fwPastePoseKey = pastePoseKey;
+  window.__fwMoveKeyNext = moveKeyNext;
+
+  /* ---------------------------------------------------------------------
+     On-stage action overlay: neighbor key ghost + motion arc for active layer.
+  --------------------------------------------------------------------- */
+  function ensureStageOverlay() {
+    var wrap = document.getElementById('wrap');
+    if (!wrap) return null;
+    var oc = document.getElementById('fwStageOverlay');
+    if (!oc) {
+      oc = document.createElement('canvas');
+      oc.id = 'fwStageOverlay';
+      oc.setAttribute('aria-hidden', 'true');
+      wrap.appendChild(oc);
+    }
+    if (oc.width !== W || oc.height !== H) { oc.width = W; oc.height = H; }
+    return oc;
+  }
+  function activeKeyNeighbor(dir) {
+    var sc = activeTimelineScene(), TL = window.AvaTimeline;
+    var tr = sc && TL ? TL.getLayerTrack(sc, cur.l) : null;
+    var keys = tr && Array.isArray(tr.keyframes) ? tr.keyframes.map(function (k) { return +k.f; }) : [];
+    for (var step = 1; step < frames.length; step++) {
+      var ix = cur.f + dir * step;
+      if (ix < 0 || ix >= frames.length) break;
+      if (keys.indexOf(ix) >= 0) return ix;
+    }
+    // Fallback to the frame-level beat/key neighbor used by side-by-side compare.
+    for (var s2 = 1; s2 < frames.length; s2++) {
+      var ix2 = ((cur.f + dir * s2) % frames.length + frames.length) % frames.length;
+      if (ix2 === cur.f) break;
+      var f = frames[ix2];
+      if (f && (f.beat || f.poseKey || f.label)) return ix2;
+    }
+    var simple = cur.f + dir;
+    return (simple >= 0 && simple < frames.length) ? simple : -1;
+  }
+  function drawActionOverlay() {
+    if (typeof frames === 'undefined' || !frames || !frames.length) return;
+    var oc = ensureStageOverlay();
+    if (!oc) return;
+    var ghost = $('fwOverlayGhost'), arc = $('fwOverlayArc');
+    var showGhost = !!(ghost && ghost.checked), showArc = !!(arc && arc.checked);
+    var g = oc.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    oc.style.display = (showGhost || showArc) ? 'block' : 'none';
+    if (!showGhost && !showArc) return;
+    var sc = activeTimelineScene(), TL = window.AvaTimeline;
+    if (showGhost) {
+      var dir = ($('fwOverlayGhostDir') && +$('fwOverlayGhostDir').value) || -1;
+      var ix = activeKeyNeighbor(dir);
+      if (ix >= 0 && ix !== cur.f) {
+        var tmp = mk(), tx = tmp.getContext('2d');
+        try { compose(frames[ix], tx, { tFloat: ix, layerOnly: cur.l }); } catch (e) {}
+        // Tint the ghost so it reads as an overlay, not as part of the current drawing.
+        try {
+          tx.save();
+          tx.globalCompositeOperation = 'source-atop';
+          tx.fillStyle = dir < 0 ? 'rgba(70,170,255,0.55)' : 'rgba(255,160,50,0.55)';
+          tx.fillRect(0, 0, W, H);
+          tx.restore();
+        } catch (e) {}
+        g.save();
+        g.globalAlpha = 0.62;
+        g.drawImage(tmp, 0, 0);
+        g.restore();
+        g.save();
+        g.font = '11px monospace';
+        var txt = (dir < 0 ? 'PREV KEY f' : 'NEXT KEY f') + (ix + 1);
+        var tw = g.measureText(txt).width + 10;
+        g.fillStyle = 'rgba(9,13,18,.78)';
+        g.fillRect(8, 8, tw, 18);
+        g.fillStyle = dir < 0 ? '#7dc8ff' : '#ffb45c';
+        g.fillText(txt, 13, 21);
+        g.restore();
+      }
+    }
+    if (showArc && sc && TL) {
+      var tr = TL.getLayerTrack(sc, cur.l);
+      var keys = tr && Array.isArray(tr.keyframes) ? tr.keyframes.map(function (k) { return +k.f; }) : [];
+      if (keys.length >= 2) {
+        var pts = [];
+        var f0 = Math.max(0, Math.min.apply(null, keys)), f1 = Math.min(frames.length - 1, Math.max.apply(null, keys));
+        for (var fi = f0; fi <= f1; fi++) {
+          var mat = (typeof window.__currentLayerMatrix === 'function') ? window.__currentLayerMatrix(cur.l, fi) : TL.layerMatrixAt(sc, cur.l, fi, [1, 0, 0, 1, 0, 0]);
+          mat = mat || [1, 0, 0, 1, 0, 0];
+          pts.push({ f: fi, x: mat[0] * (W / 2) + mat[2] * (H / 2) + mat[4], y: mat[1] * (W / 2) + mat[3] * (H / 2) + mat[5] });
+        }
+        if (pts.length >= 2) {
+          g.save();
+          g.lineWidth = 2;
+          g.setLineDash([6, 4]);
+          g.strokeStyle = 'rgba(125,249,255,.9)';
+          g.beginPath();
+          pts.forEach(function (p, i) { if (i === 0) g.moveTo(p.x, p.y); else g.lineTo(p.x, p.y); });
+          g.stroke();
+          g.setLineDash([]);
+          pts.forEach(function (p) {
+            var isKey = keys.indexOf(p.f) >= 0, isCur = p.f === cur.f;
+            g.beginPath();
+            g.arc(p.x, p.y, isCur ? 5.5 : (isKey ? 4 : 2), 0, Math.PI * 2);
+            g.fillStyle = isCur ? '#ff5c8a' : (isKey ? '#ffd166' : 'rgba(125,249,255,.85)');
+            g.fill();
+            if (isKey && !isCur) { g.strokeStyle = 'rgba(9,13,18,.8)'; g.lineWidth = 1; g.stroke(); }
+          });
+          g.font = '11px monospace';
+          var at = 'ARC ' + ((LM[cur.l] && LM[cur.l].n) || ('L' + (cur.l + 1))) + '  keys ' + keys.join(',');
+          var aw = g.measureText(at).width + 10;
+          g.fillStyle = 'rgba(9,13,18,.78)';
+          g.fillRect(8, 30, aw, 17);
+          g.fillStyle = '#7df9ff';
+          g.fillText(at, 13, 42);
+          g.restore();
+        }
+      }
+    }
+  }
+  window.__fwDrawActionOverlay = drawActionOverlay;
+
+  /* ---------------------------------------------------------------------
      UI binding + hooks.
   --------------------------------------------------------------------- */
   function bindUI() {
@@ -911,8 +1119,17 @@
     bindClick('fwCleanReset', resetStrokeCleanup);
     bindClick('symBreak', symBreakCurrent);
     bindClick('symReplaceAll', symReplaceEverywhere);
+    bindClick('fwSpanApply', applySpanEase);
+    bindClick('fwSpanClear', clearSpanEase);
+    bindClick('fwKeyCopy', copyPoseKey);
+    bindClick('fwKeyPaste', pastePoseKey);
+    bindClick('fwKeyMoveNext', moveKeyNext);
     bindClick('fwPreflightBtn', showPreflight);
     bindClick('fwPreflightRefresh', refreshPreflightInline);
+    ['fwOverlayGhost', 'fwOverlayArc', 'fwOverlayGhostDir'].forEach(function (id) {
+      var el = $(id);
+      if (el && el.dataset.fwBound !== '1') { el.dataset.fwBound = '1'; el.addEventListener('change', drawActionOverlay); }
+    });
     var cpOn = $('fwCompareOn');
     if (cpOn && cpOn.dataset.fwBound !== '1') {
       cpOn.dataset.fwBound = '1';
@@ -937,6 +1154,7 @@
       try { updateExposureInfo(); } catch (e) {}
       try { syncSymbolExtras(); } catch (e) {}
       try { if ($('fwCompareOn') && $('fwCompareOn').checked) drawCompare(); } catch (e) {}
+      try { drawActionOverlay(); } catch (e) {}
       return r;
     };
   }
@@ -946,6 +1164,7 @@
       var r = _origRender.apply(this, arguments);
       try { if (cv && !cvOwner) cvOwner = cv; } catch (e) {}
       try { if ($('fwCompareOn') && $('fwCompareOn').checked) drawCompare(); } catch (e) {}
+      try { drawActionOverlay(); } catch (e) {}
       return r;
     };
   }

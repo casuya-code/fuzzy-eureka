@@ -248,6 +248,72 @@ page.click('#undo')
 after = page.evaluate("() => frames.length")
 ok('smear inserts follow-through frame with undo', mid == before + 1 and after == before, [before, mid, after])
 
+# Span easing and pose key transfer.
+page.evaluate("""() => {
+  cur.l = 0; cur.f = 0;
+  SC[si].layerTimeline = {'0': {keyframes: [
+    {f: 0, props: {x: 0, y: 0, rot: 0, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, opacity: 1}, ease: 'linear'},
+    {f: 3, props: {x: 60, y: -20, rot: 0, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, opacity: 1}, ease: 'linear'}
+  ]}};
+  window.__setFrameRangeSel(0, 3); sync();
+}""")
+page.select_option('#fwSpanEase', 'easein')
+page.click('#fwSpanApply')
+span = page.evaluate("""() => {
+  const tr = (SC[si].layerTimeline || {})['0'] || {};
+  const sp = (tr.spans || []).find(s => +s.from === 0 && +s.to === 3) || null;
+  const sm = window.AvaTimeline.sampleLayer(SC[si].layerTimeline, 0, 1.5);
+  return { ease: sp && sp.ease, kind: sp && sp.kind, x: sm && sm.props && sm.props.x, raw: sm && sm.raw, eased: sm && sm.eased };
+}""")
+ok('span ease applies to active layer range and accelerates sampling',
+   span['ease'] == 'easein' and span['kind'] == 'motion' and span['raw'] == 0.5 and abs(span['eased'] - 0.25) < 1e-6 and span['x'] < 20, span)
+page.click('#undo')
+span_u = page.evaluate("() => (((SC[si].layerTimeline||{})['0']||{}).spans||[]).length")
+ok('undo removes applied span ease', span_u == 0, span_u)
+page.click('#redo')
+ok('redo restores applied span ease', page.evaluate("() => (((SC[si].layerTimeline||{})['0']||{}).spans||[]).length") == 1)
+page.click('#fwSpanClear')
+ok('clear span removes explicit eased span', page.evaluate("() => (((SC[si].layerTimeline||{})['0']||{}).spans||[]).length") == 0)
+
+page.evaluate("() => { cur.l = 0; cur.f = 0; sync(); }")
+page.click('#fwKeyCopy')
+page.evaluate("() => { window.__setFrameRangeSel(1, 2); }")
+page.click('#fwKeyPaste')
+paste_k = page.evaluate("() => { const tr=(SC[si].layerTimeline||{})['0']||{}; return (tr.keyframes||[]).map(k=>+k.f).sort((a,b)=>a-b); }")
+ok('copy pose key pastes onto selected frames', paste_k == [0, 1, 2, 3], paste_k)
+page.evaluate("() => { cur.l = 0; cur.f = 1; sync(); }")
+page.click('#fwKeyMoveNext')
+move_k = page.evaluate("() => { const tr=(SC[si].layerTimeline||{})['0']||{}; return { keys:(tr.keyframes||[]).map(k=>+k.f).sort((a,b)=>a-b), cur:cur.f }; }")
+ok('move key shifts key to the next frame', 1 not in move_k['keys'] and 2 in move_k['keys'] and move_k['cur'] == 2, move_k)
+page.click('#undo')
+ok('undo restores moved key position', page.evaluate("() => { const tr=(SC[si].layerTimeline||{})['0']||{}; return (tr.keyframes||[]).map(k=>+k.f).includes(1); }"))
+
+# On-canvas key ghost + motion arc overlay.
+page.evaluate("""() => {
+  const c = frames[3].c[0].getContext('2d');
+  c.fillStyle = '#ff3366'; c.fillRect(40, 40, 80, 80);
+  cur.l = 0; cur.f = 0; sync();
+  const gh = document.getElementById('fwOverlayGhost'); gh.checked = true; gh.dispatchEvent(new Event('change'));
+  const ar = document.getElementById('fwOverlayArc'); ar.checked = true; ar.dispatchEvent(new Event('change'));
+}""")
+page.wait_for_timeout(80)
+ov = page.evaluate("""() => {
+  const oc = document.getElementById('fwStageOverlay');
+  if (!oc) return null;
+  const d = oc.getContext('2d').getImageData(0, 0, oc.width, oc.height).data;
+  let blue = 0, cyan = 0, painted = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i+3] > 0) painted++;
+    if (d[i+2] > 180 && d[i] < 160) blue++;
+    if (d[i+1] > 180 && d[i+2] > 180 && d[i] < 180) cyan++;
+  }
+  return { display: getComputedStyle(oc).display, painted, blue, cyan };
+}""")
+ok('neighbor key ghost and motion arc draw on stage overlay',
+   ov is not None and ov['display'] == 'block' and ov['painted'] > 200 and ov['blue'] > 30 and ov['cyan'] > 10, ov)
+page.evaluate("() => { const gh=document.getElementById('fwOverlayGhost'); gh.checked=false; gh.dispatchEvent(new Event('change')); const ar=document.getElementById('fwOverlayArc'); ar.checked=false; ar.dispatchEvent(new Event('change')); }")
+ok('overlay hides and clears when toggles are off', page.evaluate("() => { const oc=document.getElementById('fwStageOverlay'); return getComputedStyle(oc).display === 'none'; }"))
+
 # Compare + waveform + preflight.
 page.evaluate("() => { const on=document.getElementById('fwCompareOn'); on.checked=true; on.dispatchEvent(new Event('change')); const md=document.getElementById('fwCompareMode'); md.value='next'; md.dispatchEvent(new Event('change')); }")
 page.wait_for_timeout(80)
