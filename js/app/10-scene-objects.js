@@ -1,6 +1,6 @@
 /* Nested cycles, parent sockets, masking, shatter and compositing upgrades. */
-function symLMData(list){return (list||[]).map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():'',strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLM?window.__upgradeLM(m):{})}))}
-async function symLMLoad(list){return Promise.all((list||[]).map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(window.__upgradeLMData?window.__upgradeLMData(m):{})})))}
+function symLMData(list){return (list||[]).map(m=>({n:m.n,v:m.v,o:m.o,s:!!m.s,type:m.type||'raster',blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?m.sc.toDataURL():'',strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(m.symId?{symId:m.symId,symX:+m.symX||0,symY:+m.symY||0,symZ:+m.symZ||1,symA:+m.symA||0,symRate:+m.symRate||1,symOff:+m.symOff||0,symOp:(m.symOp==null?1:+m.symOp),symSY:(m.symSY==null?undefined:+m.symSY),symProp:(m.symProp!==false),symLoop:m.symLoop||'loop',symBlend:m.symBlend||m.blend||'source-over',symBtnState:m.symBtnState||'up'}:{}),...(window.__upgradeLM?window.__upgradeLM(m):{})}))}
+async function symLMLoad(list){return Promise.all((list||[]).map(async m=>({n:m.n,v:m.v!==false,o:m.o==null?1:m.o,s:!!m.s,type:m.type||(m.rig?'rig':'raster'),blend:m.blend||'source-over',blur:+m.blur||0,chroma:+m.chroma||0,sat:(m.sat==null?100:+m.sat),hue:(+m.hue||0),bri:(m.bri==null?100:+m.bri),con:(m.con==null?100:+m.con),depth:(m.depth==null?1:+m.depth),inv:!!m.inv,glow:m.glow||0,glowOn:m.glowOn,glowC:m.glowC||'#7df9ff',rig:m.rig||null,sc:m.sc?await img(m.sc):null,strokes:Array.isArray(m.strokes)?JSON.parse(JSON.stringify(m.strokes)):undefined,...(m.symId?{symId:m.symId,symX:+m.symX||0,symY:+m.symY||0,symZ:+m.symZ||1,symA:+m.symA||0,symRate:+m.symRate||1,symOff:+m.symOff||0,symOp:(m.symOp==null?1:+m.symOp),symSY:(m.symSY==null?undefined:+m.symSY),symProp:(m.symProp!==false),symLoop:m.symLoop||'loop',symBlend:m.symBlend||m.blend||'source-over',symBtnState:m.symBtnState||'up'}:{}),...(window.__upgradeLMData?window.__upgradeLMData(m):{})})))}
 function symsData(){return UP.syms.map(s=>{const {frames:f,srcFrames,sf,_canvas,srcLM,...rest}=symNorm({...s});return {...rest,frames:(f||[]).map(c=>c.toDataURL?c.toDataURL():c),srcFrames:(srcFrames||[]).map(fr=>({h:fr.h,c:(fr.c||[]).map(c=>c.toDataURL()),t:(fr.c||[]).map(c=>c._t||null),rig:fr.rig||{},v:fr.v||{}})),srcLM:srcLM?symLMData(srcLM):undefined}})}
 function symNorm(s){
   if(!s||typeof s!=='object') return s;
@@ -64,7 +64,8 @@ function symApply(){
     const m=LM[cur.l];
     const selSym=symCurrent();
     if(selSym && selSym.id) m.symId=selSym.id;
-    m.symX=symFieldNum('symX',W/2); m.symY=symFieldNum('symY',H/2); m.symZ=Math.max(.05,symFieldNum('symZ',100)/100); m.symA=symFieldNum('symAng',0);
+    const lockP=!($('symProp')&&!$('symProp').checked); const zx=Math.max(.05,symFieldNum('symZ',100)/100); const zy=lockP?zx:Math.max(.05,symFieldNum('symSY',zx*100)/100);
+    m.symX=symFieldNum('symX',W/2); m.symY=symFieldNum('symY',H/2); m.symZ=zx; m.symSY=zy; m.symProp=lockP; m.symA=symFieldNum('symAng',0);
     m.symRate=Math.max(.05,symFieldNum('symRate',1)); m.symOff=symFieldNum('symOff',0); m.symOp=Math.max(0,Math.min(1,symFieldNum('symOpacity',100)/100));
     const sl=$('symLoop'); if(sl) m.symLoop=sl.value||'loop';
     const sb=$('symBlend'); if(sb) m.blend=sb.value||m.blend||'source-over';
@@ -72,7 +73,8 @@ function symApply(){
     save(); render(); flash('Symbol instance updated'); return;
   }
   const s=symCurrent();if(!s)return flash('Add a cycle first');
-  s.x=symFieldNum('symX',W/2);s.y=symFieldNum('symY',H/2);s.z=Math.max(.05,symFieldNum('symZ',100)/100);s.a=symFieldNum('symAng',0);
+  const lockL=!($('symProp')&&!$('symProp').checked); const szx=Math.max(.05,symFieldNum('symZ',100)/100); const szy=lockL?szx:Math.max(.05,symFieldNum('symSY',szx*100)/100);
+  s.x=symFieldNum('symX',W/2);s.y=symFieldNum('symY',H/2);s.z=szx;s.sy=szy;s.prop=lockL;s.a=symFieldNum('symAng',0);
   s.rate=Math.max(.05,symFieldNum('symRate',1));s.off=symFieldNum('symOff',0);s.op=Math.max(0,Math.min(1,symFieldNum('symOpacity',100)/100));
   save();flash('Cycle transform updated');
 }
@@ -200,12 +202,12 @@ function syncUI(){
   const s = curSymLayer ? (symFind(curSymLayer.symId) || symCurrent()) : symCurrent();
   if(sel && s){ const idx=UP.syms.indexOf(s); if(idx>=0 && String(sel.value)!==String(idx)) sel.value=String(idx); }
   if(curSymLayer){
-    set('symX',Math.round(curSymLayer.symX==null?W/2:curSymLayer.symX));set('symY',Math.round(curSymLayer.symY==null?H/2:curSymLayer.symY));set('symZ',Math.round((curSymLayer.symZ==null?1:curSymLayer.symZ)*100));set('symAng',Math.round(curSymLayer.symA||0));set('symRate',curSymLayer.symRate==null?1:curSymLayer.symRate);set('symOff',curSymLayer.symOff==null?0:curSymLayer.symOff);set('symOpacity',Math.round((curSymLayer.symOp==null?1:curSymLayer.symOp)*100));
+    set('symX',Math.round(curSymLayer.symX==null?W/2:curSymLayer.symX));set('symY',Math.round(curSymLayer.symY==null?H/2:curSymLayer.symY));set('symZ',Math.round((curSymLayer.symZ==null?1:curSymLayer.symZ)*100));set('symSY',Math.round((curSymLayer.symSY==null?(curSymLayer.symZ==null?1:curSymLayer.symZ):curSymLayer.symSY)*100));set('symProp',curSymLayer.symProp!==false);set('symAng',Math.round(curSymLayer.symA||0));set('symRate',curSymLayer.symRate==null?1:curSymLayer.symRate);set('symOff',curSymLayer.symOff==null?0:curSymLayer.symOff);set('symOpacity',Math.round((curSymLayer.symOp==null?1:curSymLayer.symOp)*100));
     set('symLoop', curSymLayer.symLoop||'loop');
     set('symBlend', curSymLayer.blend||'source-over');
     set('symBtnState', curSymLayer.symBtnState||'up');
   } else if(s){
-    set('symX',Math.round(s.x==null?W/2:s.x));set('symY',Math.round(s.y==null?H/2:s.y));set('symZ',Math.round((s.z==null?1:s.z)*100));set('symAng',Math.round(s.a||0));set('symRate',s.rate==null?1:s.rate);set('symOff',s.off==null?0:s.off);set('symOpacity',Math.round((s.op==null?1:s.op)*100));
+    set('symX',Math.round(s.x==null?W/2:s.x));set('symY',Math.round(s.y==null?H/2:s.y));set('symZ',Math.round((s.z==null?1:s.z)*100));set('symSY',Math.round((s.sy==null?(s.z==null?1:s.z):s.sy)*100));set('symProp',s.prop!==false);set('symAng',Math.round(s.a||0));set('symRate',s.rate==null?1:s.rate);set('symOff',s.off==null?0:s.off);set('symOpacity',Math.round((s.op==null?1:s.op)*100));
     set('symLoop', s.loop===false?'once':(s.loopMode||'loop'));
     set('symBlend','source-over');
     set('symBtnState', 'up');
@@ -435,7 +437,7 @@ $('symPlace') && ($('symPlace').onclick=()=>{
   if(!s.id) s.id='sym_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
   s.overlay = false; // instance layer will render it
   if(window.__timelineLayerRemap) window.__timelineLayerRemap(cur.l+1,1);
-  LM.splice(cur.l+1,0,{n:(s.n||'Symbol')+' instance',v:1,o:1,type:'symbol',symId:s.id,symX:s.x==null?W/2:s.x,symY:s.y==null?H/2:s.y,symZ:s.z==null?1:s.z,symA:s.a||0,symRate:s.rate==null?1:s.rate,symOff:s.off==null?0:s.off,symOp:s.op==null?1:s.op,symLoop:'loop',symBtnState:'up',blend:'source-over',blur:0,chroma:0,depth:1});
+  LM.splice(cur.l+1,0,{n:(s.n||'Symbol')+' instance',v:1,o:1,type:'symbol',symId:s.id,symX:s.x==null?W/2:s.x,symY:s.y==null?H/2:s.y,symZ:s.z==null?1:s.z,symSY:s.sy==null?(s.z==null?1:s.z):s.sy,symProp:true,symA:s.a||0,symRate:s.rate==null?1:s.rate,symOff:s.off==null?0:s.off,symOp:s.op==null?1:s.op,symLoop:'loop',symBtnState:'up',blend:'source-over',blur:0,chroma:0,depth:1});
   frames.forEach(f=>{f.c.splice(cur.l+1,0,mk()); if(f.rig){const nr={};for(const k in f.rig){const ki=+k;nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]}f.rig=nr}});
   cur.l++; hist=[]; sync(); flash('Symbol instance placed');
 });
@@ -458,7 +460,7 @@ $('symConvertLayer') && ($('symConvertLayer').onclick=()=>{
   sym.overlay=false;
   UP.syms.push(sym);
   // convert layer to symbol instance
-  m.type='symbol'; m.symId=sym.id; m.symX=W/2; m.symY=H/2; m.symZ=1; m.symA=0; m.symRate=1; m.symOff=0; m.symOp=1; m.symLoop='loop'; m.symBtnState='up';
+  m.type='symbol'; m.symId=sym.id; m.symX=W/2; m.symY=H/2; m.symZ=1; m.symSY=1; m.symProp=true; m.symA=0; m.symRate=1; m.symOff=0; m.symOp=1; m.symLoop='loop'; m.symBtnState='up';
   // clear raster content to avoid confusion (keep frames aligned)
   frames.forEach((f,fi)=>{ const cv=mk(); f.c[cur.l]=cv; });
   delete m.sc; m.s=false;
@@ -821,7 +823,7 @@ function drawSymbolLayer(target,m,i,fr,ox,oy,tFloat,_tMat){
   // symbol instance transform
   target.translate(+m.symX||W/2, +m.symY||H/2);
   target.rotate(((+m.symA||0)*Math.PI)/180);
-  const z=+m.symZ||1; target.scale(z,z);
+  const sx=Math.max(.01,+m.symZ||1), sy=Math.max(.01,(m.symSY==null?sx:+m.symSY)||sx); target.scale(sx,sy);
   target.globalAlpha *= (m.symOp==null?1:m.symOp);
   target.drawImage(frame, -W/2, -H/2, W, H);
   target.restore();

@@ -1,0 +1,284 @@
+"""Playwright smoke: production workflow extensions (35-production-workflows.js).
+
+Covers beat marking + exposure classes, range holds, workspace undo/redo for
+holds/beats/frame edits, symbol non-uniform scale/proportion/break-link/replace,
+non-destructive vector cleanup, quick action helpers, compare, waveform draw and
+preflight reporting.
+"""
+import json
+import os
+from playwright.sync_api import sync_playwright
+
+ROOT = r'C:\Users\Admin\Desktop\Animation'
+HTML = 'file:///' + os.path.join(ROOT, 'index.html').replace('\\', '/')
+errors = []
+checks = []
+
+
+def ok(name, cond, detail=''):
+    checks.append((name, bool(cond), detail))
+    print(('PASS ' if cond else 'FAIL ') + name + ((' :: ' + str(detail)) if detail and not cond else ''))
+
+
+def build_fixture():
+    return {
+        'v': 3, 'format': 'flipbook', 'tlv': 1, 'w': 320, 'h': 240, 'si': 0,
+        'poses': [], 'props': [], 'flashes': [],
+        'scenes': [{
+            'n': 'Main', 'bg': '#ffffff', 'fps': 12,
+            'LM': [
+                {'n': 'Ink', 'v': True, 'o': 1, 'type': 'raster', 'blend': 'source-over'},
+                {'n': 'SymA', 'v': True, 'o': 1, 'type': 'symbol', 'symId': 'symA', 'symX': 160, 'symY': 120, 'symZ': 1, 'symSY': 1, 'symProp': True, 'symA': 0, 'symRate': 1, 'symOff': 0, 'symOp': 1, 'symLoop': 'loop', 'symBlend': 'source-over', 'blend': 'source-over'},
+                {'n': 'SymB', 'v': True, 'o': 1, 'type': 'symbol', 'symId': 'symA', 'symX': 80, 'symY': 120, 'symZ': 1, 'symSY': 1, 'symProp': True, 'symA': 0, 'symRate': 1, 'symOff': 0, 'symOp': 1, 'symLoop': 'loop', 'symBlend': 'source-over', 'blend': 'source-over'}
+            ],
+            'frames': [
+                {'h': 1, 'c': ['', '', ''], 'rig': {}, 'v': {}, 'label': 'Start'},
+                {'h': 1, 'c': ['', '', ''], 'rig': {}, 'v': {}, 'label': 'Mid'},
+                {'h': 1, 'c': ['', '', ''], 'rig': {}, 'v': {}, 'label': 'Hit'},
+                {'h': 1, 'c': ['', '', ''], 'rig': {}, 'v': {}, 'label': 'End'}
+            ],
+            'layerTimeline': {}, 'cam': [], 'cameraTimeline': [], 'fx': [], 'flashes': [], 'caps': [],
+            'tk': {}, 'up': {'symbols': [
+                {'id': 'symA', 'n': 'Symbol A', 'type': 'graphic', 'frames': ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg=='],
+                 'srcFrames': [{'h': 1, 'c': ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg=='], 'rig': {}, 'v': {}}],
+                 'srcLM': [{'n': 'Art', 'v': 1, 'o': 1, 'type': 'raster', 'blend': 'source-over'}]},
+                {'id': 'symB', 'n': 'Symbol B', 'type': 'graphic', 'frames': ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg=='],
+                 'srcFrames': [{'h': 1, 'c': ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg=='], 'rig': {}, 'v': {}}],
+                 'srcLM': [{'n': 'Art', 'v': 1, 'o': 1, 'type': 'raster', 'blend': 'source-over'}]}
+            ]},
+            'mouth': [None, None, None, None], 'ref': None,
+            'au': '', 'auD': '', 'au2': '', 'au2D': '', 'au3': '', 'au3D': ''
+        }]
+    }
+
+
+
+def augment_fixture(fx):
+    png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg=='
+    fx['scenes'][0]['up']['symbols'].append({
+        'id': 'symN', 'n': 'Nested A', 'type': 'graphic', 'frames': [png],
+        'srcFrames': [{'h': 1, 'c': [png], 'rig': {}, 'v': {}}],
+        'srcLM': [{'n': 'Child', 'v': True, 'o': 1, 'type': 'symbol', 'symId': 'symA', 'symX': 100, 'symY': 100,
+                   'symZ': 1, 'symSY': 1, 'symProp': True, 'blend': 'source-over'}]
+    })
+    fx['scenes'].append({
+        'n': 'Second', 'bg': '#ffffff', 'fps': 12,
+        'LM': [{'n': 'Inst', 'v': True, 'o': 1, 'type': 'symbol', 'symId': 'symA', 'symX': 50, 'symY': 50,
+                'symZ': 1, 'symSY': 1, 'symProp': True, 'blend': 'source-over'}],
+        'frames': [{'h': 1, 'c': [''], 'rig': {}, 'v': {}}, {'h': 1, 'c': [''], 'rig': {}, 'v': {}}],
+        'layerTimeline': {}, 'cam': [], 'cameraTimeline': [], 'fx': [], 'flashes': [], 'caps': [], 'tk': {}, 'up': {},
+        'mouth': [None, None, None, None], 'ref': None,
+        'au': '', 'auD': '', 'au2': '', 'au2D': '', 'au3': '', 'au3D': ''
+    })
+    fx['scenes'][0]['fx'] = [{'n': 'Hit', 'f': 1, 'd': 'data:audio/wav;base64,AAAA', 'dur': 0.2}]
+    return fx
+
+p = sync_playwright().start()
+browser = p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True)
+page = browser.new_context(viewport={'width': 1400, 'height': 900}).new_page()
+page.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+page.goto(HTML, wait_until='load')
+page.wait_for_function('() => !!window.__flipbookBooted', timeout=15000)
+
+fx = augment_fixture(build_fixture())
+page.set_input_files('#pif', {'name': 'wf.flipbook.json', 'mimeType': 'application/json', 'buffer': json.dumps(fx).encode('utf-8')})
+page.wait_for_function("() => document.getElementById('info').textContent === 'Project opened'", timeout=15000)
+page.wait_for_function("() => document.querySelectorAll('#tl .fr').length === 4", timeout=5000)
+
+# Expand Tracks so frame cards are visible, then verify exposure bar and frame visibility.
+if not page.evaluate("() => document.getElementById('app').classList.contains('tl-expanded')"):
+    page.click('#tlExpandBtn')
+page.wait_for_timeout(120)
+ok('timeline frame cards visible after expanding Tracks', page.evaluate("() => { const d=document.querySelectorAll('#tl .fr')[1]; const r=d.getBoundingClientRect(); return r.width>0 && r.height>0; }"))
+ok('exposure bar rendered', page.evaluate("() => { const e=document.getElementById('fwExposureBar'); return !!e && e.offsetHeight>0; }"))
+
+
+def open_panel(phase, card):
+    page.click('.phase-tabs button[data-phase="%s"]' % phase)
+    page.evaluate("""(card) => { const d=document.querySelector('details.card[data-card="'+card+'"]'); if(d && !d.open) d.open = true; }""", card)
+    page.wait_for_timeout(40)
+
+# Beats on range frames 1..2 (0-based) and hold duration.
+page.evaluate("() => { window.__setFrameRangeSel(1,2); }")
+page.click('#fwBeatAnt')
+st = page.evaluate("() => ({ beats: frames.map(f=>f.beat||''), labels: frames.map(f=>f.label||''), cls: [...document.querySelectorAll('#tl .fr')].map(d=>d.className), badges: [...document.querySelectorAll('#tl .fr .fbeat')].map(b=>b.textContent), info: document.getElementById('fwExposureInfo').textContent })")
+ok('beat applied to selected range', st['beats'] == ['','anticipation','anticipation',''] and st['labels'][1] == 'Anticipation', st)
+ok('beat badge and class decorated', 'hasbeat' in st['cls'][1] and st['badges'][1] == 'ANT', st)
+ok('exposure info mentions beat', 'Anticipation' in st['info'], st['info'])
+
+page.fill('#fwHoldN', '3')
+page.click('#fwHoldApply')
+st = page.evaluate("() => ({ hs: frames.map(f=>f.h), cls: [...document.querySelectorAll('#tl .fr')].map(d=>d.className) })")
+ok('range hold applied', st['hs'] == [1,3,3,1], st)
+ok('held frame class applied', 'held' in st['cls'][1], st)
+
+page.click('#undo')
+st = page.evaluate("() => ({ hs: frames.map(f=>f.h), beats: frames.map(f=>f.beat||'') })")
+ok('undo restores holds while keeping beats', st['hs'] == [1,1,1,1] and st['beats'][1] == 'anticipation', st)
+page.click('#undo')
+st = page.evaluate("() => ({ beats: frames.map(f=>f.beat||''), labels: frames.map(f=>f.label||'') })")
+ok('undo restores beat metadata', st['beats'] == ['','','',''] and st['labels'][1] == 'Mid', st)
+page.click('#redo')
+
+# Structural frame insert undo/redo.
+page.evaluate("() => { cur.f = 1; sync(); }")
+page.click('#fa')
+ok('new frame inserted', page.evaluate("() => frames.length") == 5)
+page.click('#undo')
+ok('undo removes inserted frame', page.evaluate("() => frames.length") == 4)
+page.click('#redo')
+ok('redo restores inserted frame', page.evaluate("() => frames.length") == 5)
+page.click('#undo')
+page.click('#undo')
+
+# Extra timeline controls need the More strip visible.
+if page.evaluate("() => document.getElementById('barExtra').hidden"):
+    page.click('#barMoreBtn')
+    page.wait_for_timeout(80)
+
+# Duplicate range undo/redo.
+page.evaluate("() => { frames[0].label='A'; frames[1].label='B'; frames[2].label='C'; frames[3].label='D'; window.__setFrameRangeSel(0,1); sync(); }")
+page.click('#dupRange')
+dup_after = page.evaluate("() => ({ n: frames.length, labels: frames.map(f=>f.label) })")
+ok('duplicate range appends copies', dup_after['n'] == 6 and dup_after['labels'] == ['A','B','C','D','A','B'], dup_after)
+page.click('#undo')
+dup_undo = page.evaluate("() => ({ n: frames.length, labels: frames.map(f=>f.label) })")
+ok('undo restores duplicated range', dup_undo['n'] == 4 and dup_undo['labels'] == ['A','B','C','D'], dup_undo)
+page.click('#redo')
+dup_redo = page.evaluate("() => frames.length")
+ok('redo restores duplicated range', dup_redo == 6, dup_redo)
+page.click('#undo')
+
+# Reverse range undo/redo including layer timeline keys.
+page.evaluate("() => { SC[si].layerTimeline = {'0':{keyframes:[{f:0,props:{x:11,y:0,rot:0,scaleX:1,scaleY:1,skewX:0,skewY:0,opacity:1},ease:'linear'}]}}; window.__setFrameRangeSel(0,3); sync(); }")
+page.click('#revRange')
+rev_after = page.evaluate("() => { const lt=(SC[si].layerTimeline||{})[0]||{}; return { labels: frames.map(f=>f.label), kf: (lt.keyframes||[]).map(k=>k.f) }; }")
+ok('reverse range reverses frames and remaps keys', rev_after['labels'] == ['D','C','B','A'] and rev_after['kf'] == [3], rev_after)
+page.click('#undo')
+rev_undo = page.evaluate("() => { const lt=(SC[si].layerTimeline||{})[0]||{}; return { labels: frames.map(f=>f.label), kf: (lt.keyframes||[]).map(k=>k.f) }; }")
+ok('undo restores reversed range and keys', rev_undo['labels'] == ['A','B','C','D'] and rev_undo['kf'] == [0], rev_undo)
+page.click('#redo')
+rev_redo = page.evaluate("() => frames.map(f=>f.label)")
+ok('redo re-applies reversed range', rev_redo == ['D','C','B','A'], rev_redo)
+page.click('#undo')
+page.evaluate("() => { SC[si].layerTimeline = {}; sync(); }")
+
+# Camera key add/remove undo is handled by the timeline history stack.
+open_panel('phase-motion', 'camera')
+page.evaluate("() => { cur.f = 1; sync(); }")
+page.click('#cks')
+cam_add = page.evaluate("() => (SC[si].cameraTimeline||[]).map(k=>k.f)")
+ok('camera key added', cam_add == [1], cam_add)
+page.click('#undo')
+ok('undo removes camera key', page.evaluate("() => (SC[si].cameraTimeline||[]).length") == 0)
+page.click('#redo')
+ok('redo restores camera key', page.evaluate("() => (SC[si].cameraTimeline||[]).map(k=>k.f)") == [1])
+page.click('#undo')
+
+# FX clip removal undo and AudioBuffer preservation across workspace undo.
+page.evaluate("() => { cur.f = 1; const c = SC[si].fx[0]; c.b = { marker: 'live-audio-buffer' }; sync(); }")
+page.click('#fxr')
+ok('fx clip removed at current frame', page.evaluate("() => SC[si].fx.length") == 0)
+page.click('#undo')
+fx_undo = page.evaluate("() => { const c=SC[si].fx[0]; return { n:SC[si].fx.length, f:c&&c.f, b: c && c.b && c.b.marker }; }")
+ok('undo restores fx clip with its live audio buffer', fx_undo['n'] == 1 and fx_undo['f'] == 1 and fx_undo['b'] == 'live-audio-buffer', fx_undo)
+
+# Symbol non-uniform scale / proportion lock / apply.
+open_panel('phase-assets', 'symbols')
+page.evaluate("() => { cur.l = 1; sync(); }")
+page.wait_for_timeout(60)
+page.uncheck('#symProp')
+page.fill('#symZ', '150')
+page.fill('#symSY', '80')
+page.click('#symApply')
+sym = page.evaluate("() => { const m=LM[1]; return { z:m.symZ, sy:m.symSY, prop:m.symProp, blend:m.blend }; }")
+ok('symbol non-uniform scale saved', abs(sym['z'] - 1.5) < 1e-6 and abs(sym['sy'] - 0.8) < 1e-6 and sym['prop'] is False, sym)
+packed = page.evaluate("() => { const p = pack(); return { z:p.scenes[0].LM[1].symZ, sy:p.scenes[0].LM[1].symSY, prop:p.scenes[0].LM[1].symProp }; }")
+ok('symbol scale fields persist in pack', abs(packed['sy'] - 0.8) < 1e-6 and packed['prop'] is False, packed)
+
+# Replace everywhere from symA -> symB.
+page.evaluate("() => { const rt=document.getElementById('symReplaceTo'); rt.value='1'; }")
+page.click('#symReplaceAll')
+rep = page.evaluate("() => ({ main: LM.map(m=>m.symId||''), other: (SC[1].LM[0]||{}).symId, nested: ((UP.syms.find(s=>s.id==='symN')||{}).srcLM||[{}])[0].symId, nestedFrames: ((UP.syms.find(s=>s.id==='symN')||{}).frames||[]).length })")
+ok('replace everywhere repoints instances across scenes and nested sources', rep['main'][1] == 'symB' and rep['main'][2] == 'symB' and rep['other'] == 'symB' and rep['nested'] == 'symB', rep)
+page.click('#undo')
+rep_u = page.evaluate("() => ({ main: LM.map(m=>m.symId||''), other: (SC[1].LM[0]||{}).symId, nested: ((UP.syms.find(s=>s.id==='symN')||{}).srcLM||[{}])[0].symId, nestedFrames: ((UP.syms.find(s=>s.id==='symN')||{}).frames||[]).length })")
+ok('undo restores replaced symbol links across scenes and nested sources', rep_u['main'][1] == 'symA' and rep_u['main'][2] == 'symA' and rep_u['other'] == 'symA' and rep_u['nested'] == 'symA' and rep_u['nestedFrames'] > 0, rep_u)
+page.click('#redo')
+rep_r = page.evaluate("() => ({ main: LM.map(m=>m.symId||''), other: (SC[1].LM[0]||{}).symId, nested: ((UP.syms.find(s=>s.id==='symN')||{}).srcLM||[{}])[0].symId })")
+ok('redo re-applies replace everywhere', rep_r['main'][1] == 'symB' and rep_r['other'] == 'symB' and rep_r['nested'] == 'symB', rep_r)
+
+# Break link on layer 1 (now symB) bakes raster and clears symbol fields.
+page.evaluate("() => { cur.l = 1; cur.f = 0; sync(); }")
+page.click('#symBreak')
+brk = page.evaluate("() => { const m=LM[1]; return { type:m.type, symId:m.symId||null, symZ:m.symZ==null?null:m.symZ, hasCanvas: !!(frames[0].c[1] && frames[0].c[1].width) }; }")
+ok('break link converts instance to raster', brk['type'] == 'raster' and brk['symId'] is None and brk['hasCanvas'], brk)
+
+# Non-destructive vector cleanup on layer 0.
+open_panel('phase-assets', 'vectorPath')
+page.evaluate("""() => { cur.l = 0; cur.f = 0; frames[0].v[0] = [{p:[[20,20],[60,30],[100,70]], w:6, c:'#ff0000'}]; window.__PATH.sels=[0]; render(); }""")
+page.fill('#fwCleanWidth', '150')
+page.fill('#fwCleanSmooth', '50')
+page.uncheck('#fwCleanUseColor')
+page.click('#fwCleanApply')
+cl = page.evaluate("() => { const s=frames[0].v[0][0]; return { w:s.w, c:s.c, hasClean: !!s._clean, cleanw:s._clean&&s._clean.w, p:s.p }; }")
+ok('cleanup scales stroke non-destructively', abs(cl['w'] - 9) < 1e-6 and cl['hasClean'] and cl['cleanw'] == 6 and cl['c'] == '#ff0000', cl)
+packv = page.evaluate("() => { const p=pack(); const s=p.scenes[0].frames[0].v[0][0]; return { w:s.w, clean: !!s._clean, p0: s.p[0] }; }")
+ok('cleanup data persists in pack', abs(packv['w'] - 9) < 1e-6 and packv['clean'], packv)
+page.click('#fwCleanReset')
+cl2 = page.evaluate("() => { const s=frames[0].v[0][0]; return { w:s.w, c:s.c, hasClean: !!s._clean, p0: s.p[0] }; }")
+ok('cleanup reset restores original', abs(cl2['w'] - 6) < 1e-6 and cl2['c'] == '#ff0000' and not cl2['hasClean'] and cl2['p0'][0] == 20 and cl2['p0'][1] == 20, cl2)
+
+# Quick squash/stretch/reset action helpers on non-rig layer.
+open_panel('phase-fx', 'finishing')
+page.evaluate("() => { cur.l = 0; cur.f = 0; sync(); }")
+page.click('#fwQuickSquash')
+sq = page.evaluate("() => { const tr=(SC[si].layerTimeline||{})[0]||(SC[si].layerTimeline||{})['0']||{}; const k=(tr.keyframes||[]).find(k=>+k.f===0); return k ? k.props : null; }")
+ok('quick squash writes editable transform key', sq is not None and (abs(sq.get('scaleX', 1) - 1.15) < 1e-6 or abs(sq.get('scaleY', 1) - 0.85) < 1e-6), sq)
+page.click('#fwQuickReset')
+sq2 = page.evaluate("() => { const tr=(SC[si].layerTimeline||{})[0]||(SC[si].layerTimeline||{})['0']||{}; const k=(tr.keyframes||[]).find(k=>+k.f===0); return k ? k.props : null; }")
+ok('quick reset restores neutral scale', sq2 is not None and abs(sq2.get('scaleX', 1) - 1) < 1e-6 and abs(sq2.get('scaleY', 1) - 1) < 1e-6, sq2)
+
+# Smear adds a follow-through frame and undo removes it.
+before = page.evaluate("() => frames.length")
+page.evaluate("() => { cur.f = 0; sync(); }")
+page.click('#fwQuickSmear')
+mid = page.evaluate("() => frames.length")
+page.click('#undo')
+after = page.evaluate("() => frames.length")
+ok('smear inserts follow-through frame with undo', mid == before + 1 and after == before, [before, mid, after])
+
+# Compare + waveform + preflight.
+page.evaluate("() => { const on=document.getElementById('fwCompareOn'); on.checked=true; on.dispatchEvent(new Event('change')); const md=document.getElementById('fwCompareMode'); md.value='next'; md.dispatchEvent(new Event('change')); }")
+page.wait_for_timeout(80)
+cmp = page.evaluate("() => { const c=document.getElementById('fwCompareCv'); const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data; let n=0; for(let i=3;i<d.length;i+=4){ if(d[i]) n++; } return { visible: document.getElementById('fwCompareBody').offsetHeight>0, painted: n>100 }; }")
+ok('side-by-side compare renders', cmp['visible'] and cmp['painted'], cmp)
+page.evaluate("() => drawWave()")
+page.wait_for_timeout(60)
+ok('waveform draws without error', page.evaluate("() => { const c=document.getElementById('wave'); const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data; let n=0; for(let i=3;i<d.length;i+=4){ if(d[i]) n++; } return n>100; }"))
+rep2 = page.evaluate("() => { const r=window.__fwPreflight(); return { frames:r.frames, exports:r.exports.length, issues:r.issues.length, error:r.issues.filter(i=>i.level==='error').map(i=>i.text) }; }")
+ok('preflight report includes format table and no false errors', rep2['frames'] >= 4 and rep2['exports'] >= 7 and not rep2['error'], rep2)
+page.click('#fwPreflightBtn')
+page.wait_for_timeout(80)
+ok('preflight HTML has compatibility table', 'Format' in page.inner_text('#fwPreflightOut') or 'Format' in page.inner_text('body'))
+page.click('#fwPreflightRefresh')
+ok('inline preflight report populated', 'Project JSON' in page.inner_text('#fwPreflightOut'))
+
+# Beat/label cues round-trip pack -> unpack.
+page.evaluate("() => { cur.f = 2; frames[2].beat='impact'; frames[2].label='Impact'; frames[2].labelColor='#f87171'; save(); }")
+rt = page.evaluate("""async () => {
+  const p = pack();
+  await unpack(JSON.parse(JSON.stringify(p)));
+  await new Promise(r=>setTimeout(r,60));
+  return { beat: frames[2].beat, label: frames[2].label, color: frames[2].labelColor };
+}""")
+ok('beat metadata round-trips through pack/unpack', rt['beat'] == 'impact' and rt['label'] == 'Impact' and rt['color'] == '#f87171', rt)
+
+print('ERRORS:', errors)
+ok('no page errors', len(errors) == 0, errors)
+passed = sum(1 for _, c, _ in checks if c)
+print('SUMMARY %d/%d passed' % (passed, len(checks)))
+browser.close()
+p.stop()
+if passed != len(checks):
+    raise SystemExit(1)

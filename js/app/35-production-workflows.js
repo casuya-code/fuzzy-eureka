@@ -1,0 +1,968 @@
+/* Production workflow integration:
+   - Exposure-sheet beats, range holds and editable workspace undo/redo
+   - Symbol proportion lock, non-uniform instance scale, break-link, replace-everywhere
+   - Non-destructive vector stroke cleanup, side-by-side comparison, quick action beats
+   - Waveform cue decoration, export/import preflight and limitation reporting
+   Loaded after the timeline/symbol/vector modules so it can extend their public hooks. */
+(function () {
+  'use strict';
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  var $ = function (id) { return document.getElementById(id); };
+  var cloneJSON = function (v) { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; } };
+  var procBlocked = function () { return !!(window.__procBlock && window.__procBlock()); };
+  var say = function (msg) { if (typeof flash === 'function') flash(msg); else if (typeof window.flash === 'function') window.flash(msg); };
+
+  /* ---------------------------------------------------------------------
+     Beat / exposure vocabulary shared by timeline, waveform, compare & QA.
+  --------------------------------------------------------------------- */
+  var BEATS = {
+    anticipation: { label: 'Anticipation', short: 'ANT', color: '#ffd166' },
+    breakdown:    { label: 'Breakdown',    short: 'BRK', color: '#c4b5fd' },
+    contact:      { label: 'Contact',      short: 'CON', color: '#60a5fa' },
+    impact:       { label: 'Impact',       short: 'IMP', color: '#f87171' },
+    impactHold:   { label: 'Impact hold',  short: 'HLD', color: '#fb923c' },
+    recovery:     { label: 'Recovery',     short: 'REC', color: '#34d399' },
+    key:          { label: 'Key pose',     short: 'KEY', color: '#f472b6' },
+    clear:        { label: 'Clear beat',   short: '',    color: '#9aa0a6' }
+  };
+  window.__fwBeats = BEATS;
+  function beatInfo(k) { return BEATS[k] || null; }
+  function beatColor(f) { return (f && f.labelColor) || (f && beatInfo(f.beat) && beatInfo(f.beat).color) || '#ffd166'; }
+
+  /* ---------------------------------------------------------------------
+     Workspace snapshot undo for frame structure / exposure / metadata.
+     Canvas references are intentionally shared for speed; structural edits
+     create/replace canvases instead of painting the old ones in place.
+  --------------------------------------------------------------------- */
+  function snapFrame(fr) {
+    var out = { c: (fr.c || []).slice(), v: cloneJSON(fr.v || {}), rig: cloneJSON(fr.rig || {}) };
+    for (var k in fr) {
+      if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+      if (k === 'c' || k === 'v' || k === 'rig') continue;
+      out[k] = cloneJSON(fr[k]);
+    }
+    return out;
+  }
+  function snapClipList(arr) {
+    return (arr || []).map(function (c) {
+      var o = cloneJSON(c);
+      // AudioBuffer / decoded-media refs are non-JSON objects: keep the live reference
+      // so undoing a timeline edit never silently strips clip audio.
+      if (c && c.b && typeof c.b === 'object') o.b = c.b;
+      if (c && c._decoded && typeof c._decoded === 'object') o._decoded = c._decoded;
+      return o;
+    });
+  }
+  function wsBefore() {
+    if (typeof frames === 'undefined' || typeof LM === 'undefined' || !frames || !LM) return null;
+    var s = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+    return {
+      f: cur.f, l: cur.l,
+      frames: frames.map(snapFrame),
+      LM: cloneJSON(LM),
+      CAM: cloneJSON((typeof CAM !== 'undefined' ? CAM : []) || []),
+      FX: snapClipList(typeof FX !== 'undefined' ? FX : []),
+      FLASHES: snapClipList(typeof FLASHES !== 'undefined' ? FLASHES : []),
+      CAPS: snapClipList(typeof CAPS !== 'undefined' ? CAPS : []),
+      TK: cloneJSON((typeof TK !== 'undefined' ? TK : (s && s.tk) || {}) || {}),
+      layerTimeline: cloneJSON((s && s.layerTimeline) || {}),
+      bg: (typeof bg !== 'undefined' ? bg : (s && s.bg)),
+      fps: s && s.fps ? s.fps : 12,
+      sel: (typeof window.__frameSelIndices === 'function') ? window.__frameSelIndices() : []
+    };
+  }
+  function restoreWS(snap) {
+    if (!snap) return;
+    var nf = snap.frames.map(function (sf) {
+      var out = {};
+      for (var k in sf) {
+        if (!Object.prototype.hasOwnProperty.call(sf, k)) continue;
+        if (k === 'c') out.c = (sf.c || []).slice();
+        else if (k === 'v' || k === 'rig') out[k] = cloneJSON(sf[k]);
+        else out[k] = cloneJSON(sf[k]);
+      }
+      return out;
+    });
+    frames.length = 0;
+    for (var i = 0; i < nf.length; i++) frames.push(nf[i]);
+    LM.length = 0;
+    (snap.LM || []).forEach(function (m) { LM.push(cloneJSON(m)); });
+    CAM = cloneJSON(snap.CAM || []);
+    FX = snapClipList(snap.FX || []);
+    FLASHES = snapClipList(snap.FLASHES || []);
+    window._flashes = FLASHES;
+    CAPS = snapClipList(snap.CAPS || []);
+    TK = cloneJSON(snap.TK || {});
+    var sc = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+    if (sc) {
+      sc.LM = LM; sc.frames = frames;
+      sc.cam = CAM; sc.cameraTimeline = CAM;
+      sc.fx = FX; sc.flashes = FLASHES; sc.caps = CAPS;
+      sc.layerTimeline = cloneJSON(snap.layerTimeline || {});
+      sc.tk = cloneJSON(snap.TK || {});
+      if (snap.bg != null) sc.bg = snap.bg;
+      if (snap.fps) sc.fps = snap.fps;
+    }
+    if (snap.bg != null) bg = snap.bg;
+    if ($('bgc')) $('bgc').value = bg;
+    if (sc && snap.fps && $('fps')) $('fps').value = snap.fps;
+    cur.f = Math.max(0, Math.min(frames.length - 1, +snap.f || 0));
+    cur.l = Math.max(0, Math.min(LM.length - 1, +snap.l || 0));
+    if (typeof window.__frameSelSetList === 'function') window.__frameSelSetList(snap.sel || []);
+    else {
+      if (typeof window.__frameSelClear === 'function') window.__frameSelClear();
+      (snap.sel || []).forEach(function (ix) { if (window.__frameSel && window.__frameSel.add) window.__frameSel.add(+ix); });
+    }
+    window.__frameSelAnchor = cur.f;
+    if (typeof markAllThumbs === 'function') try { markAllThumbs(); } catch (e) {}
+  }
+  function wsCommit(before, label) {
+    if (!before) return false;
+    var after = wsBefore();
+    if (!after) return false;
+    // Canvas objects serialize as {}, so force history entries for structural frame
+    // operations (where canvases move between entries without metadata changing).
+    var force = /^(Move frame|New frame|Delete frame|Duplicate frame|Duplicate range|Reverse range|Hit-freeze|Insert |Paste |Remove |Reorder |Break symbol|Smear frame)/.test(String(label || ''));
+    if (!force && JSON.stringify(before) === JSON.stringify(after)) return false;
+    hist.push({ f: before.f, l: before.l, cmd: 'workspace', label: label || 'Timeline edit', before: before, after: after });
+    if (hist.length > 24) hist.shift();
+    redo = [];
+    return true;
+  }
+  function wsRun(label, fn) {
+    var before = wsBefore();
+    var res = fn ? fn() : undefined;
+    wsCommit(before, label);
+    return res;
+  }
+  window.__wsBefore = wsBefore;
+  window.__wsCommit = wsCommit;
+  window.__wsRun = wsRun;
+  window.__wsRestore = restoreWS;
+
+  function applySymReplace(h, side) {
+    var key = side === 'before' ? 'from' : 'to';
+    (h.sceneEdits || []).forEach(function (e) { if (e.lm) e.lm.symId = e[key]; });
+    (h.nestedEdits || []).forEach(function (e) {
+      if (e.lm) e.lm.symId = e[key];
+      if (!e.def) return;
+      if (side === 'before') {
+        if (e.hadFrames) e.def.frames = e.oldFrames;
+        else delete e.def.frames;
+        if (e.hadCanvas) e.def._canvas = e.oldCanvas;
+        else delete e.def._canvas;
+      } else {
+        e.def.frames = [];
+        delete e.def._canvas;
+      }
+    });
+    if (typeof markAllThumbs === 'function') markAllThumbs();
+    if (typeof render === 'function') render();
+    if (typeof sync === 'function') sync();
+    if (typeof save === 'function') save();
+  }
+  var _prevUpgradeUndo = window.__upgradeUndo;
+  window.__upgradeUndo = function (h) {
+    if (h && h.cmd === 'workspace') {
+      restoreWS(h.before);
+      redo.push(h);
+      say('Undo: ' + (h.label || 'timeline edit'));
+      return true;
+    }
+    if (h && h.cmd === 'symreplace') {
+      applySymReplace(h, 'before');
+      redo.push(h);
+      say('Undo: ' + (h.label || 'Replace symbol'));
+      return true;
+    }
+    return _prevUpgradeUndo ? _prevUpgradeUndo(h) : false;
+  };
+  var _prevUpgradeRedo = window.__upgradeRedo;
+  window.__upgradeRedo = function (h) {
+    if (h && h.cmd === 'workspace') {
+      restoreWS(h.after);
+      hist.push(h);
+      say('Redo: ' + (h.label || 'timeline edit'));
+      return true;
+    }
+    if (h && h.cmd === 'symreplace') {
+      applySymReplace(h, 'after');
+      hist.push(h);
+      say('Redo: ' + (h.label || 'Replace symbol'));
+      return true;
+    }
+    return _prevUpgradeRedo ? _prevUpgradeRedo(h) : false;
+  };
+
+  /* ---------------------------------------------------------------------
+     Exposure sheet / beat controls.
+  --------------------------------------------------------------------- */
+  function selectedOrCurrent() {
+    var list = (typeof window.__frameSelIndices === 'function') ? window.__frameSelIndices() : [];
+    if (!list.length && typeof window.__hasFrameRange === 'function' && window.__hasFrameRange()) {
+      var a = 0, b = frames.length - 1;
+      if (typeof LO === 'function' && typeof HI === 'function') { a = LO(); b = HI(); }
+      if (isFinite(a) && isFinite(b) && b >= a) { list = []; for (var i = a; i <= b; i++) list.push(i); }
+    }
+    return list.length ? list : [cur.f];
+  }
+  function markBeat(key, onlyCurrent) {
+    if (procBlocked()) return;
+    var info = beatInfo(key);
+    if (!info) return;
+    var list = onlyCurrent ? [cur.f] : selectedOrCurrent();
+    wsRun(key === 'clear' ? 'Clear beat' : 'Mark beat: ' + info.label, function () {
+      list.forEach(function (ix) {
+        var f = frames[ix];
+        if (!f) return;
+        if (key === 'clear') {
+          delete f.beat;
+          if (f.label && Object.keys(BEATS).some(function (b) { return BEATS[b].label === f.label; })) { delete f.label; delete f.labelColor; }
+        } else {
+          f.beat = key;
+          f.label = info.label;
+          f.labelColor = info.color;
+        }
+      });
+      if (typeof buildTL === 'function') buildTL();
+      if (typeof save === 'function') save();
+    });
+    say(key === 'clear' ? 'Cleared beat on ' + list.length + ' frame(s)' : info.label + ' marked on ' + list.length + ' frame(s)');
+  }
+  window.__fwMarkBeat = markBeat;
+  function jumpBeat(dir) {
+    if (procBlocked() || !frames.length) return;
+    for (var step = 1; step <= frames.length; step++) {
+      var i = (cur.f + dir * step + frames.length * 8) % frames.length;
+      var f = frames[i];
+      if (f && (f.beat || f.label)) {
+        cur.f = i;
+        if (typeof sync === 'function') sync(); else { if (typeof go === 'function') go(i); }
+        say((f.beat ? (beatInfo(f.beat) ? beatInfo(f.beat).label : f.beat) : f.label) + ' @ frame ' + (i + 1));
+        return;
+      }
+    }
+    say('No beat or labeled frames yet');
+  }
+  function applyRangeHold(n) {
+    if (procBlocked()) return;
+    n = Math.max(1, Math.min(12, Math.round(+n || 1)));
+    var list = selectedOrCurrent();
+    wsRun('Set hold x' + n + ' on ' + list.length + ' frame(s)', function () {
+      list.forEach(function (ix) { if (frames[ix]) frames[ix].h = n; });
+      if (typeof buildTL === 'function') buildTL();
+      if (typeof save === 'function') save();
+    });
+    say('Hold x' + n + ' applied to ' + list.length + ' frame(s)');
+  }
+  window.__fwApplyRangeHold = applyRangeHold;
+
+  function updateExposureInfo() {
+    var out = $('fwExposureInfo');
+    if (!out || typeof frames === 'undefined') return;
+    var f = frames[cur.f];
+    if (!f) { out.textContent = ''; return; }
+    var bi = f.beat ? beatInfo(f.beat) : null;
+    var tr = null;
+    try {
+      var s = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+      if (window.AvaTimeline && s) tr = window.AvaTimeline.getLayerTrack(s, cur.l);
+    } catch (e) {}
+    var keyFrames = (tr && Array.isArray(tr.keyframes)) ? tr.keyframes.map(function (k) { return +k.f; }) : [];
+    var isKey = keyFrames.indexOf(cur.f) >= 0;
+    var interp = false;
+    try {
+      if (tr && keyFrames.length) {
+        if (Array.isArray(tr.spans)) {
+          interp = tr.spans.some(function (sp) { return sp && +sp.from <= cur.f && cur.f < +sp.to && sp.kind !== 'hold'; });
+        } else {
+          var prev = -1, next = -1;
+          keyFrames.forEach(function (kf) { if (kf <= cur.f) prev = kf; else if (next < 0) next = kf; });
+          interp = prev >= 0 && next >= 0;
+        }
+      }
+    } catch (e) {}
+    var parts = ['Frame ' + (cur.f + 1) + '/' + frames.length];
+    parts.push('hold x' + (f.h || 1));
+    if (bi) parts.push('beat: ' + bi.label);
+    else if (f.label) parts.push('label: ' + f.label);
+    if (isKey) parts.push('layer key');
+    else if (interp) parts.push('interpolated');
+    else parts.push('held drawing');
+    var selN = (typeof window.__frameSelIndices === 'function') ? window.__frameSelIndices().length : 0;
+    if (selN > 1) {
+      parts.push(selN + ' selected');
+      var selBeats = [];
+      try {
+        (window.__frameSelIndices ? window.__frameSelIndices() : []).forEach(function (ix) {
+          var ff = frames[ix];
+          if (ff && ff.beat && beatInfo(ff.beat) && selBeats.indexOf(beatInfo(ff.beat).label) < 0) selBeats.push(beatInfo(ff.beat).label);
+        });
+      } catch (e) {}
+      if (selBeats.length) parts.push('selected beats: ' + selBeats.join(', '));
+    }
+    out.textContent = parts.join(' | ');
+    out.style.color = bi ? bi.color : 'var(--mu)';
+  }
+
+  /* Decorate frame cards with held / interpolated / key distinctions after the
+     timeline engine has drawn its own markers. */
+  function decorateExposureCards() {
+    var t = $('tl');
+    if (!t || typeof frames === 'undefined') return;
+    for (var i = 0; i < frames.length && i < t.children.length; i++) {
+      var f = frames[i], d = t.children[i];
+      if (!f || !d || !d.classList) continue;
+      var fm = d._fm || null;
+      var bi = f.beat ? beatInfo(f.beat) : null;
+      var held = (+f.h || 1) > 1;
+      var isKey = !!(fm && fm.ky && fm.ky.classList.contains('on'));
+      var isInterp = !!(fm && fm.sp && /span/.test(fm.sp.className) && !/hold/.test(fm.sp.className));
+      d.classList.toggle('held', held);
+      d.classList.toggle('hasbeat', !!(bi || f.beat || f.label));
+      d.classList.toggle('keyframe', isKey);
+      d.classList.toggle('interp', isInterp && !isKey);
+      if (bi) {
+        d.style.setProperty('--beat-color', f.labelColor || bi.color);
+        d.dataset.beat = bi.short;
+      } else {
+        d.style.removeProperty('--beat-color');
+        delete d.dataset.beat;
+      }
+      if (fm && fm.mk) {
+        var bt = fm.mk.querySelector('.fbeat');
+        if (!bt) {
+          bt = document.createElement('span');
+          bt.className = 'fbeat';
+          fm.mk.appendChild(bt);
+        }
+        var txt = bi ? bi.short : (f.label ? String(f.label).slice(0, 3).toUpperCase() : '');
+        if (bi || f.label) {
+          bt.textContent = txt;
+          bt.style.display = 'inline-flex';
+          bt.style.background = beatColor(f);
+          bt.style.color = '#0c1117';
+        } else {
+          bt.style.display = 'none';
+          bt.textContent = '';
+        }
+      }
+    }
+  }
+  window.__fwDecorateExposure = decorateExposureCards;
+
+  /* ---------------------------------------------------------------------
+     Symbols: proportional lock, break-link for one instance, replace-all.
+  --------------------------------------------------------------------- */
+  function symScaleX(m, s) {
+    if (m) return m.symZ == null ? 1 : Math.max(0.05, +m.symZ || 1);
+    return s && s.z != null ? Math.max(0.05, +s.z || 1) : 1;
+  }
+  function symScaleY(m, s) {
+    if (m) return m.symSY == null ? symScaleX(m, s) : Math.max(0.05, +m.symSY || 1);
+    return s && s.sy != null ? Math.max(0.05, +s.sy || 1) : symScaleX(m, s);
+  }
+  function syncSymbolExtras() {
+    if (typeof LM === 'undefined' || !LM) return;
+    var m = LM[cur.l];
+    var isInst = !!(m && m.type === 'symbol');
+    var s = isInst ? (typeof symFind === 'function' ? (symFind(m.symId) || symCurrent()) : null) : (typeof symCurrent === 'function' ? symCurrent() : null);
+    var sx = isInst ? symScaleX(m) : (s ? symScaleX(null, s) : 1);
+    var sy = isInst ? symScaleY(m) : (s ? symScaleY(null, s) : 1);
+    var zx = $('symZ'), zy = $('symSY'), lock = $('symProp');
+    if (zx && document.activeElement !== zx) zx.value = String(Math.round(sx * 100));
+    if (zy && document.activeElement !== zy) zy.value = String(Math.round(sy * 100));
+    if (lock) {
+      var locked = isInst ? (m.symProp !== false) : true;
+      lock.checked = locked;
+      lock.disabled = !s;
+    }
+    var bb = $('symBreak');
+    if (bb) bb.disabled = !isInst;
+    var ra = $('symReplaceAll');
+    if (ra) ra.disabled = !isInst;
+    var rt = $('symReplaceTo');
+    if (rt) {
+      var sig = (UP && UP.syms ? UP.syms.map(function (q) { return (q.id || '') + ':' + (q.n || ''); }).join('|') : '');
+      if (rt.dataset.sig !== sig) {
+        rt.dataset.sig = sig;
+        var list = (UP && UP.syms) || [];
+        rt.innerHTML = list.length ? list.map(function (q, i) {
+          return '<option value="' + i + '">' + String(q.n || ('Symbol ' + (i + 1))).replace(/</g, '&lt;') + '</option>';
+        }).join('') : '<option value="">(no symbols)</option>';
+        var curIdx = s ? list.indexOf(s) : -1;
+        if (curIdx >= 0) rt.value = String(curIdx);
+      }
+    }
+  }
+  window.__fwSyncSymbolExtras = syncSymbolExtras;
+  if (typeof window.syncUI === 'function') {
+    var _origSyncUI = window.syncUI;
+    window.syncUI = function () { var r = _origSyncUI.apply(this, arguments); try { syncSymbolExtras(); } catch (e) {} return r; };
+  }
+  function bindSymbolScaleInputs() {
+    var zx = $('symZ'), zy = $('symSY'), lock = $('symProp');
+    if (!zx || !zy || zx.dataset.fwBound === '1') return;
+    zx.dataset.fwBound = '1'; zy.dataset.fwBound = '1';
+    var mirror = function (src, dst) {
+      if (procBlocked()) return;
+      if (lock && lock.checked) dst.value = src.value;
+    };
+    zx.addEventListener('input', function () { mirror(zx, zy); });
+    zy.addEventListener('input', function () { mirror(zy, zx); });
+    if (lock) lock.addEventListener('change', function () {
+      if (lock.checked && zx.value !== zy.value) { zy.value = zx.value; zx.dispatchEvent(new Event('input')); }
+    });
+  }
+  function symBreakCurrent() {
+    if (procBlocked()) return;
+    var m = (typeof LM !== 'undefined' && LM) ? LM[cur.l] : null;
+    if (!m || m.type !== 'symbol') return say('Select a symbol instance layer first');
+    if (typeof symFind !== 'function' || typeof drawSymbolLayer !== 'function') return say('Symbol renderer unavailable');
+    var s = symFind(m.symId);
+    if (!s) return say('This instance points to a missing symbol definition');
+    var li = cur.l;
+    wsRun('Break symbol link', function () {
+      for (var fi = 0; fi < frames.length; fi++) {
+        var fr = frames[fi];
+        if (!fr) continue;
+        var old = fr.c[li];
+        var c = mk();
+        var x = c.getContext('2d');
+        try { drawSymbolLayer(x, m, li, fr, 0, 0, fi, [1, 0, 0, 1, 0, 0]); } catch (e) {}
+        if (old && old._t) c._t = old._t.slice();
+        fr.c[li] = c;
+      }
+      m.type = 'raster';
+      delete m.symId; delete m.symX; delete m.symY; delete m.symZ; delete m.symSY;
+      delete m.symA; delete m.symRate; delete m.symOff; delete m.symOp; delete m.symLoop;
+      delete m.symBtnState; delete m.symProp;
+      if (typeof markAllThumbs === 'function') markAllThumbs();
+      if (typeof buildTL === 'function') buildTL();
+      if (typeof save === 'function') save();
+    });
+    if (typeof render === 'function') render();
+    if (typeof sync === 'function') sync();
+    say('Broke symbol link: baked ' + frames.length + ' frame(s) into an independent raster layer');
+  }
+  window.__fwBreakSymbolLink = symBreakCurrent;
+
+  function symReplaceEverywhere() {
+    if (procBlocked()) return;
+    var m = (typeof LM !== 'undefined' && LM) ? LM[cur.l] : null;
+    if (!m || m.type !== 'symbol') return say('Select the symbol instance whose link should be replaced');
+    var list = (UP && UP.syms) || [];
+    var rt = $('symReplaceTo');
+    var target = rt ? list[+rt.value] : null;
+    if (!target) return say('Pick a target symbol to replace with');
+    var fromId = m.symId;
+    if (!fromId) return say('Current instance has no symbol link');
+    if (target.id === fromId) return say('Pick a different target symbol');
+    var count = 0, sceneEdits = [], nestedEdits = [];
+    var scenes = (typeof SC !== 'undefined' && Array.isArray(SC) && SC.length) ? SC : [SC[si]];
+    scenes.forEach(function (sc) {
+      ((sc && sc.LM) || []).forEach(function (lm) {
+        if (lm && lm.type === 'symbol' && lm.symId === fromId) {
+          sceneEdits.push({ lm: lm, from: fromId, to: target.id });
+          lm.symId = target.id; count++;
+        }
+      });
+    });
+    list.forEach(function (def) {
+      var changed = false;
+      (def.srcLM || []).forEach(function (lm) {
+        if (lm && lm.type === 'symbol' && lm.symId === fromId) {
+          nestedEdits.push({ def: def, lm: lm, from: fromId, to: target.id, oldFrames: Array.isArray(def.frames) ? def.frames.slice() : [], hadFrames: Array.isArray(def.frames), oldCanvas: def._canvas, hadCanvas: !!def._canvas });
+          lm.symId = target.id; count++; changed = true;
+        }
+      });
+      if (changed) { def.frames = []; delete def._canvas; }
+    });
+    if (count) {
+      hist.push({ f: cur.f, l: cur.l, cmd: 'symreplace', label: 'Replace symbol everywhere', sceneEdits: sceneEdits, nestedEdits: nestedEdits });
+      if (hist.length > 24) hist.shift();
+      redo = [];
+    }
+    if (typeof markAllThumbs === 'function') markAllThumbs();
+    if (typeof render === 'function') render();
+    if (typeof sync === 'function') sync();
+    if (typeof save === 'function') save();
+    say('Replaced ' + count + ' instance link(s)' + (count ? ' with ' + (target.n || 'target symbol') : ''));
+  }
+  window.__fwReplaceSymbolEverywhere = symReplaceEverywhere;
+
+  /* ---------------------------------------------------------------------
+     Non-destructive vector stroke cleanup.
+  --------------------------------------------------------------------- */
+  function smoothStrokePoints(base, amount, closed) {
+    var n = base.length;
+    var pts = base.map(function (p) { return p.slice(0, 8); });
+    var amt = Math.max(0, Math.min(1, amount / 100));
+    if (amt <= 0 || n < 3) return pts;
+    var iterations = Math.max(1, Math.round(amt * 5));
+    for (var it = 0; it < iterations; it++) {
+      var prev = pts.map(function (p) { return p.slice(); });
+      for (var i = 0; i < n; i++) {
+        if (!closed && (i === 0 || i === n - 1)) continue;
+        var a = prev[(i - 1 + n) % n], b = prev[i], c = prev[(i + 1) % n];
+        pts[i][0] = b[0] * (1 - 2 * amt) + (a[0] + c[0]) * amt;
+        pts[i][1] = b[1] * (1 - 2 * amt) + (a[1] + c[1]) * amt;
+      }
+    }
+    pts.forEach(function (p) { if (p.length > 3) { p[3] = 0; p[4] = 0; p[5] = 0; p[6] = 0; } });
+    return pts;
+  }
+  function cleanupTargets(list) {
+    var sel = (window.__PATH && Array.isArray(window.__PATH.sels)) ? window.__PATH.sels.slice() : [];
+    if (!sel.length && window.__PATH && window.__PATH.sel >= 0 && list[window.__PATH.sel]) sel = [window.__PATH.sel];
+    sel = sel.filter(function (ix) { return ix >= 0 && ix < list.length; });
+    if (!sel.length) { for (var i = 0; i < list.length; i++) sel.push(i); }
+    return sel;
+  }
+  function applyStrokeCleanup() {
+    if (procBlocked()) return;
+    if (typeof pathList !== 'function' || typeof vecPush !== 'function') return say('Vector tools unavailable');
+    var list = pathList();
+    if (!list.length) return say('No vector strokes on the active frame/layer');
+    var scale = Math.max(0.25, Math.min(3, (+(($('fwCleanWidth') || {}).value) || 100) / 100));
+    var smooth = Math.max(0, Math.min(100, +(($('fwCleanSmooth') || {}).value) || 0));
+    var useColor = !!($('fwCleanUseColor') && $('fwCleanUseColor').checked);
+    var color = ($('fwCleanColor') && $('fwCleanColor').value) || '#16202b';
+    var targets = cleanupTargets(list);
+    vecPush();
+    targets.forEach(function (ix) {
+      var s = list[ix];
+      if (!s || !Array.isArray(s.p) || s.p.length < 2) return;
+      if (!s._clean) s._clean = { p: cloneJSON(s.p), w: +s.w || 6, c: s.c || '#16202b' };
+      s.cleanup = { widthScale: scale, smooth: smooth, useColor: useColor, color: color };
+      s.w = Math.max(0.5, (+s._clean.w || 6) * scale);
+      s.c = useColor ? color : (s._clean.c || '#16202b');
+      s.p = smooth > 0 ? smoothStrokePoints(s._clean.p, smooth, !!s.closed) : cloneJSON(s._clean.p);
+    });
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    var st = $('fwCleanStatus');
+    if (st) st.textContent = 'Cleanup applied to ' + targets.length + ' stroke(s): width ' + Math.round(scale * 100) + '%, smooth ' + smooth + '%' + (useColor ? ', color ' + color : '');
+    say('Stroke cleanup applied to ' + targets.length + ' stroke(s) (non-destructive; Reset restores base)');
+  }
+  function resetStrokeCleanup() {
+    if (procBlocked()) return;
+    if (typeof pathList !== 'function' || typeof vecPush !== 'function') return;
+    var list = pathList();
+    if (!list.length) return say('No vector strokes on the active frame/layer');
+    var targets = cleanupTargets(list);
+    vecPush();
+    targets.forEach(function (ix) {
+      var s = list[ix];
+      if (!s || !s._clean) return;
+      s.p = cloneJSON(s._clean.p);
+      s.w = s._clean.w;
+      s.c = s._clean.c;
+      delete s._clean; delete s.cleanup;
+    });
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    var st = $('fwCleanStatus');
+    if (st) st.textContent = 'Cleanup reset to original stroke geometry/style on ' + targets.length + ' stroke(s)';
+    say('Stroke cleanup reset to original geometry/style');
+  }
+  window.__fwApplyStrokeCleanup = applyStrokeCleanup;
+  window.__fwResetStrokeCleanup = resetStrokeCleanup;
+
+  /* ---------------------------------------------------------------------
+     Side-by-side comparison: previous key / next key / reference image.
+  --------------------------------------------------------------------- */
+  function frameHasContent(f) {
+    if (!f) return false;
+    if (f.label || f.beat || f.poseKey) return true;
+    if (f.v && Object.keys(f.v).length) return true;
+    if (f.rig && Object.keys(f.rig).length) return true;
+    for (var i = 0; i < (f.c || []).length; i++) {
+      var c = f.c[i];
+      if (!c || !c.getContext) continue;
+      try {
+        var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        for (var k = 3; k < d.length; k += 64) if (d[k] > 0) return true;
+      } catch (e) { return true; }
+    }
+    return false;
+  }
+  function compareNeighbor(dir) {
+    for (var step = 1; step < frames.length; step++) {
+      var ix = ((cur.f + dir * step) % frames.length + frames.length) % frames.length;
+      if (ix === cur.f) break;
+      var f = frames[ix];
+      if (f && (f.beat || f.poseKey || f.label)) return ix;
+    }
+    var simple = cur.f + dir;
+    if (simple >= 0 && simple < frames.length && simple !== cur.f) return simple;
+    return -1;
+  }
+  function drawCompare() {
+    var cv = $('fwCompareCv');
+    if (!cv || typeof frames === 'undefined' || !frames[cur.f]) return;
+    var on = $('fwCompareOn');
+    var box = $('fwCompareBody');
+    if (box) box.style.display = (on && on.checked) ? 'block' : (on ? 'none' : box.style.display);
+    if (on && !on.checked) return;
+    var g = cv.getContext('2d');
+    var w = cv.width, h = cv.height, half = Math.floor(w / 2);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#11161c'; g.fillRect(0, 0, w, h);
+    var labelL = 'Current f' + (cur.f + 1);
+    try { g.drawImage(cvOwner || (typeof document !== 'undefined' ? document.getElementById('cv') : null), 0, 0, half - 2, h); } catch (e) {}
+    var mode = ($('fwCompareMode') && $('fwCompareMode').value) || 'prev';
+    var labelR = '';
+    var srcCv = null;
+    if (mode === 'ref') {
+      var ref = (typeof REF !== 'undefined' ? REF : null) || window.REF || null;
+      if (ref) {
+        srcCv = document.createElement('canvas'); srcCv.width = half - 2; srcCv.height = h;
+        var rg = srcCv.getContext('2d');
+        rg.fillStyle = '#20262e'; rg.fillRect(0, 0, srcCv.width, srcCv.height);
+        var sc = Math.min(srcCv.width / (ref.width || W), srcCv.height / (ref.height || H));
+        rg.drawImage(ref, (srcCv.width - (ref.width || W) * sc) / 2, (srcCv.height - (ref.height || H) * sc) / 2, (ref.width || W) * sc, (ref.height || H) * sc);
+        labelR = 'Reference image';
+      } else labelR = 'No reference image';
+    } else {
+      var ix = compareNeighbor(mode === 'next' ? 1 : -1);
+      if (ix >= 0) {
+        var fr = frames[ix];
+        srcCv = document.createElement('canvas'); srcCv.width = half - 2; srcCv.height = h;
+        var cg = srcCv.getContext('2d');
+        try {
+          var tmp = mk(), tx = tmp.getContext('2d');
+          if (typeof window.compose === 'function') window.compose(fr, tx, { tFloat: ix });
+          else if (typeof compose === 'function') compose(fr, tx, { tFloat: ix });
+          cg.fillStyle = (typeof bg !== 'undefined' ? bg : '#fff'); cg.fillRect(0, 0, srcCv.width, srcCv.height);
+          cg.drawImage(tmp, 0, 0, srcCv.width, srcCv.height);
+        } catch (e) {}
+        var fb = fr.beat ? beatInfo(fr.beat) : null;
+        labelR = (mode === 'next' ? 'Next' : 'Previous') + ' key f' + (ix + 1) + (fb ? ' ' + fb.short : '') + (fr.h > 1 ? ' x' + fr.h : '');
+      } else labelR = mode === 'next' ? 'No next key' : 'No previous key';
+    }
+    if (srcCv) { try { g.drawImage(srcCv, half + 2, 0, w - half - 2, h); } catch (e) {} }
+    g.strokeStyle = '#7df9ff'; g.lineWidth = 1; g.beginPath(); g.moveTo(half, 0); g.lineTo(half, h); g.stroke();
+    g.font = '10px monospace';
+    g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(0, 0, 88, 13); g.fillRect(half + 2, 0, Math.min(w - half - 2, 140), 13);
+    g.fillStyle = '#e8eef5'; g.fillText(labelL, 3, 10); g.fillText(labelR, half + 5, 10);
+  }
+  var cvOwner = null;
+  window.__fwDrawCompare = drawCompare;
+
+  /* ---------------------------------------------------------------------
+     Action beats / quick squash, stretch, smear and reset on current frame.
+  --------------------------------------------------------------------- */
+  function isRigLayerActive() {
+    try { return typeof isRig === 'function' && isRig(cur.l); } catch (e) { return false; }
+  }
+  function quickDeform(kind) {
+    if (procBlocked()) return;
+    if (isRigLayerActive()) {
+      var btn = kind === 'squash' ? $('rigSq') : kind === 'stretch' ? $('rigSt') : kind === 'reset' ? $('rigScR') : null;
+      if (btn) {
+        wsRun(kind === 'reset' ? 'Reset quick deformation' : (kind === 'stretch' ? 'Quick stretch' : 'Quick squash'), function () { btn.click(); });
+        return;
+      }
+    }
+    if (kind === 'smear') {
+      if (cur.f >= frames.length - 1) return say('Make a next frame first for a smear frame');
+      var sm = $('smear');
+      if (sm) {
+        wsRun('Smear frame', function () { sm.click(); });
+        say('Smear frame added after current frame');
+      } else say('Smear tool unavailable');
+      return;
+    }
+    if (typeof window.__currentLayerMatrix !== 'function' || typeof window.__setLayerMatrixKey !== 'function' || typeof window.__timelineEdit !== 'function') return say('Transform timeline unavailable');
+    var m = window.__currentLayerMatrix(cur.l, cur.f) || [1, 0, 0, 1, 0, 0];
+    var sx = 1.15, sy = 0.85;
+    if (kind === 'stretch') { sx = 0.86; sy = 1.22; }
+    else if (kind === 'reset') { sx = 1; sy = 1; }
+    var nm = (kind === 'reset') ? [1, 0, 0, 1, 0, 0] : [m[0] * sx, m[1] * sx, m[2] * sy, m[3] * sy, m[4], m[5]];
+    window.__timelineEdit(kind === 'reset' ? 'Reset quick deformation' : (kind === 'stretch' ? 'Quick stretch' : 'Quick squash'), function () {
+      window.__setLayerMatrixKey(cur.f, cur.l, nm, 'easeinout');
+    });
+    if (typeof sync === 'function') sync();
+    say((kind === 'reset' ? 'Reset deformation' : kind === 'stretch' ? 'Stretch' : 'Squash') + ' keyed on layer at frame ' + (cur.f + 1));
+  }
+  window.__fwQuickDeform = quickDeform;
+
+  /* ---------------------------------------------------------------------
+     Waveform cue decoration (beats and clip names beside tracks).
+  --------------------------------------------------------------------- */
+  function decorateWave(g, Wc, Hc, s, fps, totalDur, xForSec) {
+    if (!g || !s || !Array.isArray(s.frames)) return;
+    var framesArr = s.frames;
+    var t = 0;
+    g.save();
+    g.font = '9px monospace';
+    g.textBaseline = 'top';
+    var lastLabelX = -100;
+    framesArr.forEach(function (f, i) {
+      if (f) {
+        var bi = f.beat ? beatInfo(f.beat) : null;
+        if (bi || f.label) {
+          var x = xForSec(t);
+          var col = beatColor(f);
+          g.globalAlpha = 0.9;
+          g.fillStyle = col;
+          g.fillRect(Math.max(0, x - 0.5), 0, 2, Hc);
+          if (x - lastLabelX > 26) {
+            g.globalAlpha = 0.95;
+            g.fillStyle = 'rgba(9,13,18,.72)';
+            var txt = bi ? bi.short : String(f.label).slice(0, 5).toUpperCase();
+            g.fillRect(Math.min(Wc - 28, x + 1), 1, txt.length * 5.6 + 4, 10);
+            g.fillStyle = col;
+            g.fillText(txt, Math.min(Wc - 26, x + 3), 2);
+            lastLabelX = x;
+          }
+        }
+        t += ((+f.h || 1) / fps);
+      }
+    });
+    if (Array.isArray(s.fx)) {
+      s.fx.forEach(function (c) {
+        if (!c || !c.d) return;
+        var ts = 0;
+        for (var i = 0; i < (+c.f || 0) && i < framesArr.length; i++) ts += ((+framesArr[i].h || 1) / fps);
+        var x0 = xForSec(ts), x1 = xForSec(ts + (+c.dur || 0.4));
+        g.globalAlpha = 0.95;
+        g.strokeStyle = '#ff6b6b';
+        g.strokeRect(x0, 30, Math.max(2, x1 - x0), 12);
+        var nm = String(c.n || c.name || 'FX').slice(0, 6);
+        if (x1 - x0 > 14) {
+          g.fillStyle = 'rgba(9,13,18,.65)';
+          g.fillRect(x0 + 1, 31, nm.length * 5.6 + 3, 9);
+          g.fillStyle = '#ffb3b3';
+          g.fillText(nm, x0 + 3, 31);
+        }
+      });
+    }
+    g.restore();
+  }
+  window.__fwDecorateWave = decorateWave;
+
+  /* ---------------------------------------------------------------------
+     Export / interchange preflight + limitation reporting.
+  --------------------------------------------------------------------- */
+  function buildPreflight() {
+    var scene = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
+    var fr = (scene && scene.frames) || [];
+    var lm = (scene && scene.LM) || [];
+    var fps = (scene && +scene.fps) || 12;
+    var holds = fr.reduce(function (n, f) { return n + Math.max(1, +((f && f.h) || 1)); }, 0);
+    var beats = [], labels = [];
+    fr.forEach(function (f, i) { if (f && f.beat) beats.push({ f: i + 1, beat: f.beat }); if (f && f.label) labels.push({ f: i + 1, label: f.label }); });
+    var symInstances = 0, missingSymbols = [], rigLayers = 0, vectorStrokes = 0, hiddenLayers = 0, guides = 0, filters = 0, masks = 0, missingSymbolSet = {};
+    lm.forEach(function (m) {
+      if (!m) return;
+      if (m.type === 'symbol') {
+        symInstances++;
+        if (!(typeof symFind === 'function' && symFind(m.symId))) { missingSymbolSet[m.symId || '(none)'] = 1; }
+      }
+      if (m.type === 'rig' || m.type === 'bone') rigLayers++;
+      if (m.v === 0) hiddenLayers++;
+      if (m.guide) guides++;
+      if (Array.isArray(m.fxStack) && m.fxStack.length) filters += m.fxStack.length;
+      else if (+m.blur || +m.chroma || +m.glow || +m.shadow || +m.tintAmt || (+m.sat !== 100 && m.sat != null) || +m.hue || (+m.bri !== 100 && m.bri != null) || (+m.con !== 100 && m.con != null) || m.inv) filters++;
+      if ((m.mask != null) || (Array.isArray(m.masks) && m.masks.length)) masks++;
+    });
+    fr.forEach(function (f) {
+      if (!f || !f.v) return;
+      Object.keys(f.v).forEach(function (li) { if (Array.isArray(f.v[li])) vectorStrokes += f.v[li].length; });
+    });
+    missingSymbols = Object.keys(missingSymbolSet);
+    var audio = { dialogue: !!(scene && (scene.auD || scene.au)), music: !!(scene && (scene.au2D || scene.au2)), fxTrack: !!(scene && (scene.au3D || scene.au3)), fxClips: (scene && Array.isArray(scene.fx)) ? scene.fx.filter(function (c) { return c && (c.d || c.b); }).length : 0 };
+    var issues = [];
+    if (!fr.length) issues.push({ level: 'error', text: 'Scene has no frames.' });
+    if (!lm.length) issues.push({ level: 'error', text: 'Scene has no layers.' });
+    if (missingSymbols.length) issues.push({ level: 'error', text: 'Missing symbol definition(s): ' + missingSymbols.join(', ') + '. Restore them or replace/break the instance links before export.' });
+    if (fps <= 0) issues.push({ level: 'error', text: 'FPS must be greater than zero.' });
+    var blank = 0;
+    fr.forEach(function (f) {
+      if (!f) { blank++; return; }
+      var has = (f.v && Object.keys(f.v).length) || (f.rig && Object.keys(f.rig).length) || (f.txt && f.txt.length) || ((f.c || []).some(function (c) { return c && c.width; }));
+      if (!has) blank++;
+    });
+    if (blank === fr.length && fr.length) issues.push({ level: 'warn', text: 'Every frame is blank; exported video will show only the background.' });
+    if (aud.fxClips && !audio.fxTrack && !scene.au3D) issues.push({ level: 'info', text: 'FX clips are present; their timing is saved as frame-based clips and exported inside video/audio mix paths.' });
+    if (beats.length) issues.push({ level: 'info', text: beats.length + ' beat cue(s) marked: ' + beats.slice(0, 8).map(function (b) { var bi = beatInfo(b.beat); return 'f' + b.f + ' ' + (bi ? bi.short : b.beat); }).join(', ') + (beats.length > 8 ? '...' : '') + '. Beat colors/labels are editor+PNG/HTML aids, not burned into video frames.' });
+    if (guides || hiddenLayers) issues.push({ level: 'info', text: (guides + hiddenLayers) + ' guide/hidden layer(s) are omitted from exports by design.' });
+    if (filters) issues.push({ level: 'warn', text: filters + ' layer effect(s) are baked in PNG/video/HTML exports; SVG/Lottie exports may rasterize or approximate them.' });
+    if (masks) issues.push({ level: 'info', text: masks + ' masked layer(s) are baked in raster/video exports and may be flattened in Lottie/SVG.' });
+    if (rigLayers) issues.push({ level: 'info', text: rigLayers + ' rig layer(s): PNG/video/HTML use the shared renderer; SVG renders rig geometry but props/captions remain raster.' });
+    if (symInstances) issues.push({ level: 'info', text: symInstances + ' symbol instance(s) are rendered live from library definitions; breaking a link bakes frames into raster drawings.' });
+    if (audio.dialogue || audio.music || audio.fxTrack || audio.fxClips) issues.push({ level: 'info', text: 'Audio is preserved in project JSON and mixed into video exports; GIF/APNG have no native audio (use the WAV sidecar), and SVG/PNG export is silent.' });
+    var exportsTable = [
+      { format: 'Project JSON (.flipbook.json)', preserves: 'Frames, holds, layers, cameras, symbols, vectors, rigs, labels, beats, audio data', limits: 'Large embedded audio/backgrounds increase autosave size.' },
+      { format: 'PNG / Spritesheet / PNG sequence', preserves: 'Current render look, timing metadata where supported', limits: 'Silent; editor overlays (onion, guides, selection) are excluded; beat labels are not burned into pixels.' },
+      { format: 'WebM / MP4 video', preserves: 'Frame timing, holds, camera, layers and mixed audio', limits: 'Editor-only guides/selection excluded; codec/container support depends on browser; very large projects need time to render.' },
+      { format: 'Animated GIF / APNG', preserves: 'Frame timing/holds', limits: 'No native audio; GIF limited to 256 colors (dithering used); APNG larger files.' },
+      { format: 'SVG / SVG sequence', preserves: 'Vector strokes and rig geometry where possible', limits: 'Filters, masks, rig props, captions and complex effects are baked/rasterized or approximated; no audio.' },
+      { format: 'Lottie JSON', preserves: 'Basic vector shapes and timeline transforms/camera', limits: 'Masks, filters, blend modes, raster/rig layers are baked as image slices; easing graphs/custom curves are approximated.' },
+      { format: 'Standalone HTML playback', preserves: 'Rendered frames + timing + audio, scrubbable playback', limits: 'Flattened playback runtime, not an interactive scripted SWF/FLA runtime.' }
+    ];
+    return {
+      scene: scene ? (scene.n || 'Scene') : 'Scene', fps: fps, frames: fr.length, exposureFrames: holds, duration: holds / Math.max(1, fps),
+      layers: lm.length, hiddenLayers: hiddenLayers, guides: guides, symbols: (UP && UP.syms ? UP.syms.length : 0), symbolInstances: symInstances,
+      rigLayers: rigLayers, vectorStrokes: vectorStrokes, filterEffects: filters, masks: masks, audio: audio,
+      beats: beats, labels: labels, issues: issues, exports: exportsTable
+    };
+  }
+  function preflightHTML(r) {
+    var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var html = '<div style="max-width:760px;max-height:70vh;overflow:auto;font-size:12px;line-height:1.45">';
+    html += '<p><b>' + esc(r.scene) + '</b> | ' + r.frames + ' frames (' + r.exposureFrames + ' exposure frames), ' + r.fps + ' fps, ' + r.duration.toFixed(2) + 's | ' + r.layers + ' layers</p>';
+    html += '<p>Symbols: ' + r.symbols + ' library / ' + r.symbolInstances + ' instances | Rig layers: ' + r.rigLayers + ' | Vector strokes: ' + r.vectorStrokes + ' | Effects: ' + r.filterEffects + ' | Masks: ' + r.masks + '</p>';
+    html += '<h4 style="margin:8px 0 4px">Preflight checks</h4><ul style="margin:0 0 8px 18px;padding:0">';
+    if (!r.issues.length) html += '<li>No issues found. Ready for export.</li>';
+    r.issues.forEach(function (it) {
+      var col = it.level === 'error' ? '#ff6b6b' : it.level === 'warn' ? '#ffd166' : '#9fd3ff';
+      html += '<li style="color:' + col + '"><b>' + it.level.toUpperCase() + ':</b> ' + esc(it.text) + '</li>';
+    });
+    html += '</ul><h4 style="margin:8px 0 4px">Format compatibility &amp; limitations</h4><table style="width:100%;border-collapse:collapse;font-size:11px"><tr><th style="text-align:left;border-bottom:1px solid #455">Format</th><th style="text-align:left;border-bottom:1px solid #455">Preserves</th><th style="text-align:left;border-bottom:1px solid #455">Limits</th></tr>';
+    r.exports.forEach(function (ex) {
+      html += '<tr><td style="vertical-align:top;padding:3px 6px 3px 0;white-space:nowrap">' + esc(ex.format) + '</td><td style="vertical-align:top;padding:3px 6px 3px 0">' + esc(ex.preserves) + '</td><td style="vertical-align:top;padding:3px 0">' + esc(ex.limits) + '</td></tr>';
+    });
+    html += '</table><p style="margin-top:8px;color:#9aa7b5">Import limits: PSD/AI/PDF are best-effort (flattened/composite + extracted text); SWF/FLA are not executed directly (use XFL/vector scene packet or SVG/Lottie/HTML alternatives); video import is limited to Pose Capture reference.</p></div>';
+    return html;
+  }
+  window.__fwPreflight = buildPreflight;
+  function showPreflight() {
+    var rep = buildPreflight();
+    var box = document.createElement('div');
+    box.innerHTML = preflightHTML(rep);
+    var host = $('fwPreflightOut');
+    if (host) {
+      host.innerHTML = '';
+      host.appendChild(box);
+      host.style.maxHeight = '220px';
+      host.style.overflow = 'auto';
+      host.style.fontSize = '11px';
+      try { host.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    } else if (typeof show === 'function') {
+      show(box, 'Export & interchange preflight (current scene)', null);
+    }
+    if (typeof flash === 'function') flash('Preflight: ' + rep.issues.length + ' note(s) - ' + rep.exports.length + ' formats listed');
+    return rep;
+  }
+  window.__fwShowPreflight = showPreflight;
+  function refreshPreflightInline() {
+    var host = $('fwPreflightOut');
+    if (!host) return;
+    var rep = buildPreflight();
+    host.innerHTML = preflightHTML(rep);
+    host.style.maxHeight = '220px'; host.style.overflow = 'auto'; host.style.fontSize = '11px';
+  }
+
+  /* ---------------------------------------------------------------------
+     UI binding + hooks.
+  --------------------------------------------------------------------- */
+  function bindUI() {
+    var beatSel = $('fwBeat');
+    if (beatSel && beatSel.dataset.fwBound !== '1') {
+      beatSel.dataset.fwBound = '1';
+      beatSel.innerHTML = Object.keys(BEATS).map(function (k) {
+        var b = BEATS[k];
+        return '<option value="' + k + '">' + b.label + (b.short ? ' (' + b.short + ')' : '') + '</option>';
+      }).join('');
+      beatSel.value = 'anticipation';
+    }
+    var bindClick = function (id, fn) {
+      var b = $(id);
+      if (!b || b.dataset.fwBound === '1') return;
+      b.dataset.fwBound = '1';
+      b.addEventListener('click', function (ev) { if (ev) ev.preventDefault(); fn(ev); });
+    };
+    bindClick('fwBeatSet', function () {
+      var sel = $('fwBeat');
+      var key = sel ? sel.value : 'anticipation';
+      var list = selectedOrCurrent();
+      markBeat(key, false);
+      if (key === 'impactHold' && !procBlocked()) {
+        var hEl = $('fwHoldN'); var n = Math.max(2, Math.min(12, +(hEl ? hEl.value : 3) || 3));
+        applyRangeHold(n);
+      }
+      var b = $('fwBeatPrev'); // keep focus where expected
+      if (list.length > 1) say((beatInfo(key) ? beatInfo(key).label : key) + ' applied to selected frames');
+    });
+    bindClick('fwBeatPrev', function () { jumpBeat(-1); });
+    bindClick('fwBeatNext', function () { jumpBeat(1); });
+    bindClick('fwHoldApply', function () { applyRangeHold($('fwHoldN') ? $('fwHoldN').value : 2); });
+    ['fwBeatAnt', 'fwBeatBreak', 'fwBeatContact', 'fwBeatImpact', 'fwBeatHold', 'fwBeatRec', 'fwBeatKey'].forEach(function (id) {
+      var map = { fwBeatAnt: 'anticipation', fwBeatBreak: 'breakdown', fwBeatContact: 'contact', fwBeatImpact: 'impact', fwBeatHold: 'impactHold', fwBeatRec: 'recovery', fwBeatKey: 'key' };
+      bindClick(id, function () {
+        markBeat(map[id], false);
+        if (map[id] === 'impactHold' && !procBlocked()) applyRangeHold($('fwHoldN') ? $('fwHoldN').value : 3);
+      });
+    });
+    bindClick('fwBeatClear', function () {
+      var sel = $('fwBeat'); if (sel) sel.value = 'clear';
+      markBeat('clear', false);
+    });
+    bindClick('fwQuickSquash', function () { quickDeform('squash'); });
+    bindClick('fwQuickStretch', function () { quickDeform('stretch'); });
+    bindClick('fwQuickSmear', function () { quickDeform('smear'); });
+    bindClick('fwQuickReset', function () { quickDeform('reset'); });
+    bindClick('fwCleanApply', applyStrokeCleanup);
+    bindClick('fwCleanReset', resetStrokeCleanup);
+    bindClick('symBreak', symBreakCurrent);
+    bindClick('symReplaceAll', symReplaceEverywhere);
+    bindClick('fwPreflightBtn', showPreflight);
+    bindClick('fwPreflightRefresh', refreshPreflightInline);
+    var cpOn = $('fwCompareOn');
+    if (cpOn && cpOn.dataset.fwBound !== '1') {
+      cpOn.dataset.fwBound = '1';
+      cpOn.addEventListener('change', function () {
+        var body = $('fwCompareBody'); if (body) body.style.display = cpOn.checked ? 'block' : 'none';
+        if (cpOn.checked) drawCompare();
+      });
+    }
+    ['fwCompareMode', 'fwCompareRefresh'].forEach(function (id) {
+      var el = $(id);
+      if (el && el.dataset.fwBound !== '1') { el.dataset.fwBound = '1'; el.addEventListener(id === 'fwCompareRefresh' ? 'click' : 'change', drawCompare); }
+    });
+    bindSymbolScaleInputs();
+  }
+
+  // Wrap the timeline after-build + render paths to refresh our widgets.
+  if (typeof window.__timelineAfterBuild === 'function') {
+    var _origAfterBuild = window.__timelineAfterBuild;
+    window.__timelineAfterBuild = function () {
+      var r = _origAfterBuild.apply(this, arguments);
+      try { decorateExposureCards(); } catch (e) {}
+      try { updateExposureInfo(); } catch (e) {}
+      try { syncSymbolExtras(); } catch (e) {}
+      try { if ($('fwCompareOn') && $('fwCompareOn').checked) drawCompare(); } catch (e) {}
+      return r;
+    };
+  }
+  if (typeof window.render === 'function') {
+    var _origRender = window.render;
+    window.render = function () {
+      var r = _origRender.apply(this, arguments);
+      try { if (cv && !cvOwner) cvOwner = cv; } catch (e) {}
+      try { if ($('fwCompareOn') && $('fwCompareOn').checked) drawCompare(); } catch (e) {}
+      return r;
+    };
+  }
+  if (typeof window.save === 'function') {
+    // keep save untouched; preflight is explicit/on demand and refreshed after sync.
+  }
+
+  function init() {
+    bindUI();
+    try { cvOwner = document.getElementById('cv'); } catch (e) {}
+    try { decorateExposureCards(); } catch (e) {}
+    try { updateExposureInfo(); } catch (e) {}
+    try { if (typeof window.syncUI === 'function') syncSymbolExtras(); } catch (e) {}
+    try { refreshPreflightInline(); } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+  // Also run after the app's deferred boot (capture listeners on load).
+  window.addEventListener('load', function () { setTimeout(init, 0); });
+})();

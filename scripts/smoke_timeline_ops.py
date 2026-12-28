@@ -80,6 +80,12 @@ def open_fixture():
     page.set_input_files('#pif', {'name': 'timeline-ops.flipbook.json', 'mimeType': 'application/json', 'buffer': json.dumps(fx).encode('utf-8')})
     page.wait_for_function("() => document.getElementById('info').textContent === 'Project opened'", timeout=15000)
     page.wait_for_function("() => document.querySelectorAll('#tl .fr').length === 6", timeout=5000)
+    if not page.evaluate("() => document.getElementById('app').classList.contains('tl-expanded')"):
+        page.click('#tlExpandBtn')
+        page.wait_for_timeout(120)
+    if page.evaluate("() => document.getElementById('barExtra').hidden"):
+        page.click('#barMoreBtn')
+        page.wait_for_timeout(80)
 
 
 def state():

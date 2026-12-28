@@ -381,3 +381,17 @@ header #csi{font:11px var(--mono);color:#9ec8ff;padding:0 6px}
 .posecap-progress{height:8px;border-radius:999px;background:#0b1017;border:1px solid var(--line,#2a3442);overflow:hidden}
 .posecap-progress-bar{height:100%;width:0%;background:linear-gradient(90deg,#2f8cff,#63d2ff);transition:width .12s linear}
 .posecap-modal .posecap-row button:disabled{opacity:.55;cursor:default}
+
+/* Production workflow UI (35-production-workflows.js) */
+#app:not(.tl-expanded) #fwExposureBar{display:none}
+#fwExposureBar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px 10px;border-top:1px solid var(--line,#2a3340);background:var(--panel2,#14181d);font-size:11px}
+#fwExposureBar label{display:inline-flex;flex-direction:row;align-items:center;gap:4px}
+.fw-inline{display:inline-flex!important;flex-direction:row;align-items:center;gap:4px}
+.fw-clean-box{margin-top:6px;padding-top:6px;border-top:1px solid var(--ln,#2a3340);display:flex;flex-direction:column;gap:4px}
+.fw-clean-box label{display:inline-flex;flex-direction:row;align-items:center;gap:4px}
+.fr.held{box-shadow:inset 0 -3px 0 #ffd166}
+.fr.keyframe{outline:1px solid rgba(244,114,182,.85);outline-offset:-1px}
+.fr.interp{background-image:repeating-linear-gradient(135deg,rgba(125,249,255,.10) 0 4px,transparent 4px 8px)}
+.fr.hasbeat{position:relative}
+.fbeat{display:none;font-size:8px;font-weight:700;padding:0 2px;border-radius:2px;line-height:10px;margin-left:2px;vertical-align:middle}
+#fwPreflightOut table td{word-break:break-word}

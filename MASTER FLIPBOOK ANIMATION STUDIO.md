@@ -1,7 +1,7 @@
 # MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-26.158` (Flipbook Studio) + AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-28.173` (Flipbook Studio) + AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -2111,6 +2111,18 @@ How to use it for learning:
 5. Try changing one thing (for example camera, caption, or a prop) and export a clip.
 
 This is a good way to learn how a complete project is structured.
+
+
+---
+
+## PRODUCTION WORKFLOW ADDITIONS (2026-12-28)
+
+- **Exposure sheet bar (above frame cards when Tracks is expanded):** structured beat select + Mark beat + ANT/BRK/CON/IMP/HLD/REC/KEY preset buttons + Clear, previous/next beat jump, Hold field + Set hold for the selected frames or From/To range, and an exposure info readout. Frame cards distinguish held frames (amber underline), layer keys (pink outline), interpolated spans (hatched) and beat badges. Beat/label cues are also drawn on the audio waveform alongside FX clip markers.
+- **Workspace undo/redo:** hold changes, beats/labels/comments/colors, frame insert/duplicate/delete/move/reorder, range insert/paste/remove/tag, hit-freeze and smear frame inserts push a workspace snapshot onto the normal Undo/Redo stack.
+- **Symbols:** Scale X / Scale Y fields with Keep proportions, Break link (this instance) which bakes the symbol animation into independent raster frames on the layer, and Replace everywhere which repoints all matching instances across scenes and nested symbol sources. New fields persist in project JSON.
+- **Vector cleanup:** Vector Path > Stroke cleanup applies non-destructive thickness %, smoothing % and optional recolor to selected strokes (or all active frame/layer strokes); Reset to original restores stored original geometry/style. Originals are saved with vector data.
+- **Action helpers and compare:** FX > Action Beats, Compare & Preflight provides Squash, Stretch, Smear and Reset (editable transform keys on non-rig layers; rig layers use rig squash/stretch), plus side-by-side compare against previous/next beat key or the imported reference image.
+- **Preflight:** reports scene stats, missing symbol links, blank frames, guides/hidden layers, baked effects/masks, rig/vector counts, audio presence, beat cues and per-format preservation/limitation notes (Project JSON, PNG/spritesheet, WebM/MP4, GIF/APNG, SVG, Lottie, standalone HTML) plus import limits.
 
 ---
 

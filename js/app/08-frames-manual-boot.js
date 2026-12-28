@@ -1,5 +1,5 @@
 $('hitF').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}
-  if(pre())return; const f=clone(frames[cur.f]); const arr=[f,f,f]; frames.splice(cur.f+1,0,...arr); if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,3,cur.f); hist=[]; go(cur.f+1); flash('Hit-freeze: 3 hold frames added');
+  if(pre())return; const _wfB=window.__wsBefore&&window.__wsBefore(); const f=clone(frames[cur.f]); const arr=[f,f,f]; frames.splice(cur.f+1,0,...arr); if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,3,cur.f); hist=[]; go(cur.f+1); if(window.__wsCommit)window.__wsCommit(_wfB,'Hit-freeze frames'); flash('Hit-freeze: 3 hold frames added');
 };
 // Pre-load built-in UI stamps into props for quick use
 (async()=>{for(const s of UI_STAMPS){try{const img=await imgN('data:image/svg+xml;utf8,'+encodeURIComponent(s.svg)); if(!PROPS.find(p=>p.n===s.n&&p.builtin)) PROPS.push({n:s.n,c:img,builtin:1});}catch(e){}} if(PSEL<0&&PROPS.length)PSEL=0; propUI();})();
@@ -9,12 +9,12 @@ const go=(i)=>{if(i<0||i>=frames.length)return;cur.f=i;sync()};
 $('plh').onclick=async()=>{if(busy)return;if(playing)stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;window.__viralPrevT=null;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
 $('onT').onchange=e=>{ $('on').value = e.target.checked ? Math.max(1,+$('on').value||1) : 0; render(); };
 $('scrub').oninput=e=>{ if(playing)stop(); const i=Math.min(frames.length-1, Math.max(0, (+e.target.value||1)-1)); cur.f=i; sync(); if(window.__audScrubPreview) window.__audScrubPreview(); };
-$('fa').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}frames.splice(cur.f+1,0,newFrame());if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
-$('fd').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const n=clone(frames[cur.f]);frames.splice(cur.f+1,0,n);if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1,cur.f);hist=[];go(cur.f+1)};
-$('fx').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const _fsel=(typeof window.__frameSelIndices==='function')?window.__frameSelIndices():[];if(_fsel.length){if(typeof window.__removeFramesAtIndices==='function') window.__removeFramesAtIndices(_fsel);return;}if(frames.length<2)return;frames.splice(cur.f,1);if(window.__timelineFramesDelete)window.__timelineFramesDelete(cur.f);hist=[];cur.f=Math.min(cur.f,frames.length-1);sync()};
-$('fl').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i<1)return;[frames[i-1],frames[i]]=[frames[i],frames[i-1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i-1,i);hist=[];go(i-1)};
-$('fr2').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i>=frames.length-1)return;[frames[i+1],frames[i]]=[frames[i],frames[i+1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i,i+1);hist=[];go(i+1)};
-$('h1').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[cur.f].h=Math.min(12,frames[cur.f].h+1);buildTL()};$('h0').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; frames[cur.f].h=Math.max(1,frames[cur.f].h-1);buildTL()};
+$('fa').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const _wfB=window.__wsBefore&&window.__wsBefore();frames.splice(cur.f+1,0,newFrame());if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1);window.__wsCommit&&window.__wsCommit(_wfB,'New frame')};
+$('fd').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const _wfB=window.__wsBefore&&window.__wsBefore();const n=clone(frames[cur.f]);frames.splice(cur.f+1,0,n);if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1,cur.f);hist=[];go(cur.f+1);window.__wsCommit&&window.__wsCommit(_wfB,'Duplicate frame')};
+$('fx').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const _fsel=(typeof window.__frameSelIndices==='function')?window.__frameSelIndices():[];if(_fsel.length){if(typeof window.__removeFramesAtIndices==='function') window.__removeFramesAtIndices(_fsel);return;}if(frames.length<2)return;const _wfB=window.__wsBefore&&window.__wsBefore();frames.splice(cur.f,1);if(window.__timelineFramesDelete)window.__timelineFramesDelete(cur.f);hist=[];cur.f=Math.min(cur.f,frames.length-1);sync();window.__wsCommit&&window.__wsCommit(_wfB,'Delete frame')};
+$('fl').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i<1)return;const _wfB=window.__wsBefore&&window.__wsBefore();[frames[i-1],frames[i]]=[frames[i],frames[i-1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i-1,i);hist=[];go(i-1);window.__wsCommit&&window.__wsCommit(_wfB,'Move frame left')};
+$('fr2').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const i=cur.f;if(i>=frames.length-1)return;const _wfB=window.__wsBefore&&window.__wsBefore();[frames[i+1],frames[i]]=[frames[i],frames[i+1]];if(window.__timelineFramesSwap)window.__timelineFramesSwap(i,i+1);hist=[];go(i+1);window.__wsCommit&&window.__wsCommit(_wfB,'Move frame right')};
+(function(){const hold=function(d,label){if(window.__procBlock&&window.__procBlock())return;const run=function(){frames[cur.f].h=Math.max(1,Math.min(12,(+frames[cur.f].h||1)+d));buildTL();if(typeof save==='function')save()};if(window.__wsRun)window.__wsRun(label,run);else run()};$('h1').onclick=()=>hold(1,'Hold +');$('h0').onclick=()=>hold(-1,'Hold -')})();
 $('pv').onclick=()=>go(cur.f-1);$('nx').onclick=()=>go(cur.f+1);$('on').onchange=render;$('fps').onchange=()=>{const s=SC[si];const a=s&&s._sceneScript;if(a){if(+$('fps').value!==a.fps){$('fps').value=a.fps;flash('FPS is fixed by the scene script ('+a.fps+' fps)')}return}if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(s)$('fps').value=s.fps||+$('fps').value||12;if(window.__procSceneWarn)window.__procSceneWarn();return}buildTL()};
 $('bgc').oninput=e=>{if(window.__procBlock&&window.__procBlock()){const s=SC[si];if(s)$('bgc').value=s.bg||bg;return}bg=e.target.value;sync()};
 /* layers */
@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-28.172';
+const USER_MANUAL_VERSION='2026-12-28.173';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -468,6 +468,15 @@ const USER_MANUAL_SECTIONS=[
     ['Warp mesh (partial)','Layer controls: Warp / Reset warp / Mesh grid / Bind mesh / Warp edit. Warp applies a 4-corner subdivided mesh warp (legacy). Mesh grid creates a 3x3 editable control-point grid (showGrid handles). Warp edit lets you drag grid points on canvas. Bind mesh deforms warp grid points using current bone pose delta (or rig bind pose -> current pose) via bone envelope deformation. Scoped: raster/image layer warp grid (not full mesh-skinning for vector rigs), no pinned-point UI beyond grid points, no per-frame mesh animation workflow.'],
     ['Manual is master reference (IMPORTANT)','Whenever any UI/feature changes, update `USER_MANUAL_SECTIONS` in `js/app/08-frames-manual-boot.js` (and bump `USER_MANUAL_VERSION`) in the same change. Keep `index.html` and `Flipbook Studio.html` synced.'],
     ['Current limits','No full bone/mesh IK rig, no full Animate-style Movie Clip/Graphic/Button symbol authoring system (nested-cycle editing/symbol-instance foundations exist), no 3D/parallax camera, no full shape boolean/paint-bucket workflow, no node compositor, no arbitrary AI image generation, and shape tween/physics are still basic. Vector paths now support editable Bezier nodes, fills/gradients, and SVG frame/sequence export (see roadmap). Render/export now uses one deterministic frame-at-tFloat contract across preview playback, PNG/PNG-seq/spritesheet/HTML/video, and SVG sampling; SVG still embeds raster/rig layers and caption/flash overlays as PNG images and does not vectorize every editor overlay/effect. Imported scene-script and rig-spec scenes are read-only procedural previews: edit the JSON and reopen rather than editing frames in the studio.']
+  ]},
+  {t:'Production workflow: exposure sheet, symbols, cleanup, action, preflight',items:[
+    ['Exposure beats and range holds','Open Tracks to show the Exposure strip above the frame cards. Select frames (click / Ctrl-click / Shift-click) or set From/To, choose Beat (Anticipation, Breakdown, Contact, Impact, Impact hold, Recovery, Key pose), then Mark beat or one of the ANT/BRK/CON/IMP/HLD/REC/KEY buttons. Jump between beats with Beat left/right. Use Hold + Set hold to set the exposure length for the whole selection/range. Frame cards show held (amber underline), layer-key (pink outline), interpolated (hatched) and beat badges; beats/labels are also drawn beside the audio waveform.'],
+    ['Timeline undo/redo','Hold changes, beat/label edits, frame insert/duplicate/delete/move/reorder, range insert/paste/remove/tag, and hit-freeze/smear frame inserts are recorded as workspace snapshots. Ctrl/Cmd+Z and Redo restore frame order, holds, labels, layers and timeline keys together.'],
+    ['Symbol instances: proportions, replace, break link','In Symbols, Scale X is symZ and Scale Y is symSY. Keep proportions mirrors both values; turn it off for independent squash/stretch. Apply writes X/Y scale to the selected instance (or symbol default). Break link bakes that instance animation into independent raster frames on the layer (keep timeline transforms editable). Replace with + Replace everywhere repoints every instance of the current symbol, including nested symbol sources and other scenes, to the target symbol.'],
+    ['Non-destructive vector cleanup','With a frame/layer containing vector strokes, use Vector Path > Stroke cleanup. Thickness % and Smoothing % are re-applied from the stored original geometry/style; Recolor optionally sets a new color. Reset to original restores the original points, width and color. Selected strokes are targeted when a vector selection exists, otherwise all strokes on the active frame/layer.'],
+    ['Action beats, squash/stretch/smear and comparison','In FX > Action Beats, Compare & Preflight, Squash/Stretch write editable transform keys on the current frame (rig layers use the rig squash/stretch controls), Smear inserts a blended follow-through frame, and Reset clears the key. Side-by-side compare shows the current frame beside the previous/next beat key or the imported reference image.'],
+    ['Export preflight and interchange limits','Run export preflight to list scene stats, missing symbol links, hidden/guide layers, baked filters/masks, rig/vector counts, audio cues and format-specific limitations (Project JSON, PNG/spritesheet, WebM/MP4, GIF/APNG, SVG, Lottie, standalone HTML). Import limits: PSD/AI/PDF are best-effort, SWF/FLA are not executed directly, and video import is for Pose Capture reference.'],
+    ['Project round-trip fields','Beat labels, non-uniform symbol scale/proportion flags and vector cleanup originals persist in .flipbook.json. Existing label/comment/color/timing/layer/audio fields keep their previous behavior.']
   ]}
 ];
 function openManual(){
@@ -1033,9 +1042,12 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
       try{ (SC[si].caps||[]).forEach(c=>{ if(!c) return; if(c.a>=a && c.b<=b){ const na=mapF(+c.a), nb=mapF(+c.b); c.a=Math.min(na,nb); c.b=Math.max(na,nb);} }); }catch(e){}
       if(cur.f>=a && cur.f<=b) cur.f = mapF(cur.f);
     };
-    if(window.__timelineEdit) window.__timelineEdit('Reverse frame range', apply); else apply();
+    const _wfB=window.__wsBefore&&window.__wsBefore();
+    apply();
+    if(window.__commitTimelineScene) try{window.__commitTimelineScene()}catch(e){}
     if(typeof markAllThumbs==='function') markAllThumbs();
     sync();
+    if(window.__wsCommit) window.__wsCommit(_wfB,'Reverse frame range');
     flash('Reversed frames '+(a+1)+'-'+(b+1));
   }
   function setupLayerOpacity(){
@@ -1086,9 +1098,9 @@ function setupFrameMeta(){
     const bind=(el,key)=>{
       if(!el||el.dataset.bound==='1') return;
       el.dataset.bound='1';
-      const apply=()=>{ if(window.__procBlock&&window.__procBlock()){ const fr=frames&&frames[cur.f]; if(el) el.value=(fr&&fr[key])||''; return; } const fr=frames&&frames[cur.f]; if(!fr) return; const v=el.value.trim(); if(v) fr[key]=v; else delete fr[key]; if(typeof buildTL==='function') buildTL(); if(typeof save==='function') save(); };
-      el.addEventListener('input',apply);
-      el.addEventListener('change',apply);
+      const apply=(record)=>{ if(window.__procBlock&&window.__procBlock()){ const fr=frames&&frames[cur.f]; if(el) el.value=(fr&&fr[key])||''; return; } const fr=frames&&frames[cur.f]; if(!fr) return; const _wfB=record&&window.__wsBefore?window.__wsBefore():null; const v=el.value.trim(); if(v) fr[key]=v; else delete fr[key]; if(typeof buildTL==='function') buildTL(); if(typeof save==='function') save(); if(_wfB&&window.__wsCommit) window.__wsCommit(_wfB,'Edit frame '+key); };
+      el.addEventListener('input',()=>apply(false));
+      el.addEventListener('change',()=>apply(true));
     };
     bind(fl,'label');
     bind(fc,'comment');
@@ -1172,6 +1184,7 @@ function setupFrameMeta(){
     let list=__frameSelSelectedIndices();
     if(!list.length){ const a=LO(), b=HI(); if(b<a) return; list=[]; for(let i=a;i<=b;i++) list.push(i); }
     if(!list.length) return;
+    const _wfB=window.__wsBefore&&window.__wsBefore();
     const copies=list.map(i=>clone(frames[i]));
     const at=frames.length;
     frames.splice(at,0,...copies);
@@ -1179,7 +1192,9 @@ function setupFrameMeta(){
     else if(window.__timelineFramesInsert){ for(let i=0;i<copies.length;i++) window.__timelineFramesInsert(at+i,1); }
     hist=[]; redo=[];
     if(typeof markAllThumbs==='function') markAllThumbs();
-    sync(); flash('Duplicated '+copies.length+' frame(s)');
+    sync();
+    if(window.__wsCommit) window.__wsCommit(_wfB,'Duplicate range');
+    flash('Duplicated '+copies.length+' frame(s)');
   }
   let rangeClip=null;
   function __frameSelSelectedIndices(){
@@ -1244,9 +1259,14 @@ function setupFrameMeta(){
   window.__copyFrameRange=function(){ copyFrameRangeAction(); window.__lastClipKind='range'; };
   window.__pasteFrameRange=function(){ pasteFrameRangeAction(); };
   window.__getRangeClip=function(){ return rangeClip ? rangeClip.length : 0; };
+  window.__insertFrameRangeAction=insertFrameRangeAction;
+  window.__removeFrameRangeAction=removeFrameRangeAction;
+  window.__pasteFrameRangeAction=pasteFrameRangeAction;
+  window.__tagFrameRangeAction=tagFrameRangeAction;
   function removeFramesAtIndices(indices){
     if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
+    const _wfB=window.__wsBefore&&window.__wsBefore();
     const list=[...new Set((indices||[]).map(Number).filter(i=>Number.isFinite(i)&&i>=0&&i<frames.length))].sort((a,b)=>a-b);
     if(!list.length) return;
     if(list.length>=frames.length){ flash('Cannot remove all frames'); return; }
@@ -1267,6 +1287,7 @@ function setupFrameMeta(){
     if($('rf')) $('rf').value=''; if($('rt')) $('rt').value='';
     if(typeof markAllThumbs==='function') markAllThumbs();
     sync();
+    if(window.__wsCommit) window.__wsCommit(_wfB,'Remove '+list.length+' frame(s)');
     refreshFrameRangeSel({skipSet:true});
     flash('Removed '+list.length+' frame(s)');
   }
@@ -1274,6 +1295,7 @@ function setupFrameMeta(){
   function insertFrameRangeAction(){
     if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
+    const _wfB=window.__wsBefore&&window.__wsBefore();
     const list=(typeof window.__frameSelIndices==='function')?window.__frameSelIndices():[];
     if(list.length>1 && typeof window.__frameSelIsContiguous==='function' && !window.__frameSelIsContiguous()){ flash('Insert range needs a contiguous selection'); return; }
     const a=LO(), b=HI();
@@ -1291,6 +1313,7 @@ function setupFrameMeta(){
     if(typeof window.__frameSelSetRange==='function') window.__frameSelSetRange(at,at+count-1);
     if(typeof markAllThumbs==='function') markAllThumbs();
     if(at<frames.length) go(at); else sync();
+    if(window.__wsCommit) window.__wsCommit(_wfB,'Insert '+count+' frame(s)');
     refreshFrameRangeSel({skipSet:true});
     flash('Inserted '+count+' blank frame(s) at '+(at+1));
   }
@@ -1315,6 +1338,7 @@ function setupFrameMeta(){
   function pasteFrameRangeAction(){
     if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
+    const _wfB=window.__wsBefore&&window.__wsBefore();
     if(!rangeClip || !rangeClip.length){ flash('Copy a frame range first'); return; }
     for(let i=0;i<rangeClip.length;i++){
       const f=rangeClip[i];
@@ -1332,12 +1356,14 @@ function setupFrameMeta(){
     if(typeof window.__frameSelSetRange==='function') window.__frameSelSetRange(at,at+copies.length-1);
     if(typeof markAllThumbs==='function') markAllThumbs();
     if(at<frames.length) go(at); else sync();
+    if(window.__wsCommit) window.__wsCommit(_wfB,'Paste '+copies.length+' frame(s)');
     refreshFrameRangeSel({skipSet:true});
     flash('Pasted '+copies.length+' frame(s) after frame '+at);
   }
   function tagFrameRangeAction(){
     if(window.__procBlock&&window.__procBlock()) return;
     if(typeof pre==='function' && pre()) return;
+    const _wfB=window.__wsBefore&&window.__wsBefore();
     let list=__frameSelSelectedIndices();
     if(!list.length){
       const a=LO(), b=HI();
@@ -1354,6 +1380,7 @@ function setupFrameMeta(){
     });
     if(typeof buildTL==='function') buildTL();
     if(typeof save==='function') save();
+    if(window.__wsCommit) window.__wsCommit(_wfB,label?'Tag frame range':'Clear frame tags');
     flash((label?'Tagged':'Cleared tags for')+' '+list.length+' frame(s)');
   }
   function setupFrameDragReorder(){
@@ -1423,6 +1450,7 @@ function setupFrameMeta(){
       if(same) return;
       if(window.__procBlock&&window.__procBlock()) return;
       if(typeof pre==='function' && pre()) return;
+      const _wfB=window.__wsBefore&&window.__wsBefore();
       const ok=(typeof window.__timelineFramesReorder==='function') ? window.__timelineFramesReorder(newOrder) : true;
       if(!ok){ flash('Reorder not available'); return; }
       const moved=newOrder.map(idx=>frames[idx]);
@@ -1435,6 +1463,7 @@ function setupFrameMeta(){
       hist=[]; redo=[];
       if(typeof markAllThumbs==='function') markAllThumbs();
       sync();
+      if(window.__wsCommit) window.__wsCommit(_wfB,'Reorder '+sel.length+' frame(s)');
       syncRangeFieldsFromSel();
       flash('Moved '+sel.length+' frame(s)');
     }
