@@ -58,11 +58,69 @@ const defQuadruped=(sc=1)=>{const cx=W/2,cy=H/2,s=Math.min(W,H)*0.18*sc;const po
   for(const k of Object.keys(bones)){const b=bones[k];const a=j[b.parent];if(a&&j[k])b.len=Math.hypot(a.x-j[k].x,a.y-j[k].y)||40;}
   pose.j=j;pose.bones=bones;return pose;};
 const cpins=p=>p?Object.fromEntries(Object.entries(p).map(([k,v])=>[k,{x:v.x,y:v.y}])):null;
-const cpole=(p,j)=>{const d={lEl:1,rEl:1,lKn:1,rKn:1}; if(p&&typeof p==='object'){ for(const k of ['lEl','rEl','lKn','rKn']){ const v=p[k]; d[k]=(v===-1||v==='-1'||v===false)?-1:1; } return d; } if(j){ const map={lEl:['lSh','lEl','lHa'],rEl:['rSh','rEl','rHa'],lKn:['hip','lKn','lFo'],rKn:['hip','rKn','rFo']}; for(const k of ['lEl','rEl','lKn','rKn']){ const [A,B,C]=map[k], a=j[A], b=j[B], c=j[C]; if(!a||!b||!c) continue; const dx=c.x-a.x, dy=c.y-a.y; const cross=dx*(b.y-a.y)-dy*(b.x-a.x); if(Math.abs(cross)>0.001) d[k]=cross>0?1:-1; } } return d;};
-const rigCopy=r=>{const o={stroke:r.stroke,width:r.width,head:r.head,scale:r.scale||1,stretch:r.stretch??1,pins:cpins(r.pins),pole:cpole(r.pole,r.j),j:Object.fromEntries(Object.entries(r.j||{}).map(([k,v])=>[k,{x:v.x,y:v.y}])),prop:r.prop?{...r.prop}:null}; if(r.template)o.template=r.template; if(r.bones&&typeof r.bones==='object'){ o.bones=JSON.parse(JSON.stringify(r.bones)); } if(r.poleTargets&&typeof r.poleTargets==='object'){ o.poleTargets=JSON.parse(JSON.stringify(r.poleTargets)); } if(r.j&&r.j.spineCtrl&&!o.j.spineCtrl){o.j.spineCtrl={x:r.j.spineCtrl.x,y:r.j.spineCtrl.y}} return o};
-const rigLerp=(a,b,t)=>{const o=rigCopy(a);for(const k in o.j){const bj=(b.j&&b.j[k])||a.j[k];o.j[k].x=a.j[k].x+(bj.x-a.j[k].x)*t;o.j[k].y=a.j[k].y+(bj.y-a.j[k].y)*t} // lerp custom joints present only in b
-if(b&&b.j){ for(const k of Object.keys(b.j)){ if(!o.j[k]) o.j[k]={x:b.j[k].x,y:b.j[k].y}; } }
-o.stroke=b.stroke||a.stroke;o.width=b.width||a.width;o.head=b.head||a.head;o.scale=(a.scale||1)+((b.scale||1)-(a.scale||1))*t;o.stretch=(a.stretch??1)+((b.stretch??1)-(a.stretch??1))*t;o.pins=cpins(b.pins||a.pins);o.pole=cpole((t<0.5?a.pole:b.pole)||a.pole||b.pole); if(b.bones||a.bones) o.bones=JSON.parse(JSON.stringify(b.bones||a.bones)); const _tpl=b.template||a.template; if(_tpl)o.template=_tpl; const _pt=b.poleTargets||a.poleTargets; if(_pt)o.poleTargets=JSON.parse(JSON.stringify(_pt)); return o};
+const cpole=(p,j)=>{
+  const d={lEl:1,rEl:1,lKn:1,rKn:1};
+  const fromP=(k)=>{ if(!p||typeof p!=='object') return null; const v=p[k]; return (v===-1||v==='-1'||v===false)?-1:((v===1||v==='1'||v===true)?1:null); };
+  const keys=['lEl','rEl','lKn','rKn'];
+  // Geometry is the source of truth: a visible bend direction must match the
+  // stored pole flag, otherwise the next IK drag snaps the limb across the body.
+  if(j){ const map={lEl:['lSh','lEl','lHa'],rEl:['rSh','rEl','rHa'],lKn:['hip','lKn','lFo'],rKn:['hip','rKn','rFo']}; for(const k of keys){ const [A,B,C]=map[k], a=j[A], b=j[B], c=j[C]; if(a&&b&&c){ const dx=c.x-a.x, dy=c.y-a.y; const cross=dx*(b.y-a.y)-dy*(b.x-a.x); if(Math.abs(cross)>0.001){ d[k]=cross>0?1:-1; continue; } } const fp=fromP(k); if(fp!==null) d[k]=fp; } return d; }
+  for(const k of keys){ const fp=fromP(k); if(fp!==null) d[k]=fp; }
+  return d;
+};
+const rigCopy=r=>{const o={stroke:r.stroke,width:r.width,head:r.head,scale:r.scale||1,stretch:r.stretch??1,armStretch:r.armStretch??1,legStretch:r.legStretch??1,squashX:r.squashX??1,facing:r.facing,pins:cpins(r.pins),pole:cpole(r.pole,r.j),j:Object.fromEntries(Object.entries(r.j||{}).map(([k,v])=>[k,{x:v.x,y:v.y}])),prop:r.prop?{...r.prop}:null}; if(r.template)o.template=r.template; if(r.bones&&typeof r.bones==='object'){ o.bones=JSON.parse(JSON.stringify(r.bones)); } if(r.poleTargets&&typeof r.poleTargets==='object'){ o.poleTargets=JSON.parse(JSON.stringify(r.poleTargets)); } if(r.j&&r.j.spineCtrl&&!o.j.spineCtrl){o.j.spineCtrl={x:r.j.spineCtrl.x,y:r.j.spineCtrl.y}} return o};
+// Pose interpolation that preserves bone lengths and sweeps limbs by angle
+// (a straight per-joint X/Y lerp shortens/lengthens bones and makes limbs rubbery).
+const rigLerp=(a,b,t)=>{
+  t=Math.max(0,Math.min(1,+t||0)); if(!b) b=a;
+  const o=rigCopy(a), aj=a.j||{}, bj=b.j||{};
+  const handled={};
+  const lin=(k)=>{ const pa=aj[k], pb=bj[k]||pa; if(pa) o.j[k]={x:pa.x+(pb.x-pa.x)*t, y:pa.y+(pb.y-pa.y)*t}; else if(bj[k]) o.j[k]={x:bj[k].x,y:bj[k].y}; handled[k]=1; };
+  const follow=(root,k)=>{
+    const ra=aj[root], ka=aj[k]; if(!ra||!ka){ handled[k]=1; return; }
+    const rb=bj[root]||ra, kb=bj[k]||ka;
+    const lenA=Math.hypot(ka.x-ra.x,ka.y-ra.y), lenB=Math.hypot(kb.x-rb.x,kb.y-rb.y);
+    const len=lenA+(lenB-lenA)*t;
+    const angA=Math.atan2(ka.y-ra.y, ka.x-ra.x), angB=Math.atan2(kb.y-rb.y, kb.x-rb.x);
+    let da=angB-angA; while(da>Math.PI)da-=Math.PI*2; while(da<-Math.PI)da+=Math.PI*2;
+    const ang=angA+da*t; const R=o.j[root]; if(!R){ handled[k]=1; return; }
+    o.j[k]={x:R.x+Math.cos(ang)*len, y:R.y+Math.sin(ang)*len};
+    handled[k]=1;
+  };
+  const followSeg=(root,k)=>{ if(aj[root]&&aj[k]&&bj[root]&&bj[k]) follow(root,k); else lin(k); };
+  // Humanoid skeleton: spine, shoulders, arms, legs
+  if(aj.hip){
+    lin('hip');
+    if(aj.spineCtrl&&bj.spineCtrl){ follow('hip','spineCtrl'); followSeg('spineCtrl','neck'); }
+    else followSeg('hip','neck');
+    followSeg('neck','head');
+  } else if(aj.head) lin('head');
+  ['lSh','rSh'].forEach(k=>{ if(aj[k]||bj[k]) followSeg('neck',k); });
+  [['lSh','lEl','lHa'],['rSh','rEl','rHa'],['hip','lKn','lFo'],['hip','rKn','rFo']].forEach(([r,mid,end])=>{ if(aj[mid]||bj[mid]){ followSeg(r,mid); followSeg(mid,end); } });
+  // Custom template bones (quadruped etc.) also preserve their bone length/angle
+  const bones=bj.bones||aj.bones||{};
+  for(const name of Object.keys(bones)){ const par=bones[name]&&bones[name].parent; if(par&&aj[par]&&aj[name]&&o.j[par]&&!handled[name]) follow(par,name); }
+  // Any remaining custom joints interpolate linearly (legacy behaviour)
+  const keys=new Set([...Object.keys(aj),...Object.keys(bj)]);
+  for(const k of keys){ if(handled[k]) continue; if(o.j[k]&&aj[k]&&bj[k]){ o.j[k]={x:aj[k].x+(bj[k].x-aj[k].x)*t, y:aj[k].y+(bj[k].y-aj[k].y)*t}; } else if(!o.j[k]&&bj[k]){ o.j[k]={x:bj[k].x,y:bj[k].y}; } }
+  const lerpN=(x,y,d)=> (x??d)+((y??d)-(x??d))*t;
+  o.stroke=b.stroke||a.stroke; o.width=b.width||a.width; o.head=b.head||a.head;
+  o.scale=lerpN(a.scale,b.scale,1); o.stretch=lerpN(a.stretch,b.stretch,1);
+  o.armStretch=lerpN(a.armStretch,b.armStretch,1); o.legStretch=lerpN(a.legStretch,b.legStretch,1); o.squashX=lerpN(a.squashX,b.squashX,1);
+  if(b.facing!==undefined||a.facing!==undefined) o.facing=lerpN(a.facing,b.facing,1);
+  o.pins=cpins(b.pins||a.pins);
+  if(b.bones||a.bones) o.bones=JSON.parse(JSON.stringify(b.bones||a.bones));
+  const _tpl=b.template||a.template; if(_tpl)o.template=_tpl;
+  const _pt=b.poleTargets||a.poleTargets; if(_pt)o.poleTargets=JSON.parse(JSON.stringify(_pt));
+  o.pole=cpole(null,o.j); // keep bend flags consistent with interpolated geometry
+  if(a.prop && b.prop){
+    o.prop={...a.prop};
+    for(const f of ['rot','size']) if(typeof a.prop[f]==='number' && typeof b.prop[f]==='number') o.prop[f]=a.prop[f]+(b.prop[f]-a.prop[f])*t;
+    if(t>=0.5 && b.prop.flip!==undefined) o.prop.flip=b.prop.flip;
+    if(t>=0.5 && b.prop.socket) o.prop.socket=b.prop.socket;
+  } else if(!o.prop && b.prop) o.prop={...b.prop};
+  return o;
+};
 const isRig=i=>LM[i]&&(LM[i].type==='rig'||LM[i].type==='bone');
 function rigPoseFor(fi,li){const L=LM[li];if(!L||(L.type!=='rig'&&L.type!=='bone'))return null;fi=Math.max(0,Math.floor(+fi||0));const f=frames[fi];if(f&&f.rig&&f.rig[li])return f.rig[li]; // find nearest previous key
 for(let i=fi-1;i>=0;i--){if(frames[i]&&frames[i].rig&&frames[i].rig[li])return frames[i].rig[li]}
@@ -167,13 +225,50 @@ let stretchedJoints=pose=>{
   applyStretch(j.hip,j.rKn);applyStretch(j.rKn,j.rFo);
   return j;
 };
+// Shared rig geometry helpers (used by canvas renderer and SVG exporter).
+function rigTorsoShape(j){
+  if(!j||!j.neck||!j.hip) return null;
+  const shw=(j.lSh&&j.rSh)?Math.hypot(j.rSh.x-j.lSh.x,j.rSh.y-j.lSh.y):0;
+  const hw=Math.max(16,Math.min(60,shw*0.62||42));
+  let ax=j.hip.x-j.neck.x, ay=j.hip.y-j.neck.y; const al=Math.hypot(ax,ay)||1;
+  const px=-(ay/al), py=ax/al;
+  const wTop=hw*0.5, wBot=hw*0.30;
+  return {cxT:j.neck.x,cyT:j.neck.y,cxB:j.hip.x,cyB:j.hip.y,px,py,wTop,wBot,
+    tl:{x:j.neck.x+px*wTop,y:j.neck.y+py*wTop}, tr:{x:j.neck.x-px*wTop,y:j.neck.y-py*wTop},
+    br:{x:j.hip.x-px*wBot,y:j.hip.y-py*wBot}, bl:{x:j.hip.x+px*wBot,y:j.hip.y+py*wBot}};
+}
+function rigLimbSeg(a,b,wA,wB){
+  const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1;
+  const nx=-dy/l,ny=dx/l,hA=wA/2,hB=wB/2;
+  return [
+    {x:a.x+nx*hA,y:a.y+ny*hA},
+    {x:b.x+nx*hB,y:b.y+ny*hB},
+    {x:b.x-nx*hB,y:b.y-ny*hB},
+    {x:a.x-nx*hA,y:a.y-ny*hA}
+  ];
+}
+// Crisp two-segment limb: two straight tapered bones meeting at a distinct knee/elbow.
+function rigLimbOutline(a,b,d,wA,wB){
+  const wM=(wA+wB)*0.5*0.92;
+  return [rigLimbSeg(a,b,wA,wM), rigLimbSeg(b,d,wM,wB)];
+}
+function rigLimbMidWidth(wA,wB){ return (wA+wB)*0.5*0.92; }
 function drawRig(c,pose,opts={}){
   const j=stretchedJoints(pose),sw=pose.width||6,sc=pose.scale||1;
   const isQuad=pose.template==='quadruped';
+  const col=pose.stroke||'#16202b';
   const bone=(a,b)=>{c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()};
-  const limb=(a,b,d)=>{ // rounded limb: one quadratic that passes exactly through the elbow/knee joint b
-    const qx=2*b.x-0.5*(a.x+d.x),qy=2*b.y-0.5*(a.y+d.y);
-    c.beginPath();c.moveTo(a.x,a.y);c.quadraticCurveTo(qx,qy,d.x,d.y);c.stroke();
+  const fillPts=(pts)=>{c.beginPath();c.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)c.lineTo(pts[i].x,pts[i].y);c.closePath();c.fill()};
+  // Tapered, jointed limb (thicker at shoulder/hip, thinner at wrist/ankle; crisp knee/elbow angle).
+  const limbFill=(a,b,d,wA,wB)=>{
+    if(!a||!b||!d)return;
+    c.fillStyle=col;
+    const segs=rigLimbOutline(a,b,d,wA,wB);
+    for(const pts of segs) fillPts(pts);
+    const wM=rigLimbMidWidth(wA,wB);
+    c.beginPath();c.arc(a.x,a.y,wA/2,0,Math.PI*2);c.fill();
+    c.beginPath();c.arc(b.x,b.y,wM/2,0,Math.PI*2);c.fill();
+    c.beginPath();c.arc(d.x,d.y,wB/2,0,Math.PI*2);c.fill();
   };
   const smoothPath=(pts)=>{
     c.beginPath();c.moveTo(pts[0].x,pts[0].y);
@@ -184,24 +279,39 @@ function drawRig(c,pose,opts={}){
     c.stroke();
   };
   c.save();
-  c.lineCap='round';c.lineJoin='round';c.strokeStyle=pose.stroke||'#16202b';c.lineWidth=sw;
+  c.lineCap='round';c.lineJoin='round';c.strokeStyle=col;c.lineWidth=sw;
   if(opts.glow||LM.glowTmp){c.shadowColor=opts.glowC||'#7df9ff';c.shadowBlur=opts.glow||8}
-  // spine (quadratic Bézier with control point)
+  // legs first (under the torso): tapered from hip to ankle
+  if(!isQuad){
+    if(j.hip&&j.lKn&&j.lFo)limbFill(j.hip,j.lKn,j.lFo,sw*1.18,sw*0.80);
+    if(j.hip&&j.rKn&&j.rFo)limbFill(j.hip,j.rKn,j.rFo,sw*1.18,sw*0.80);
+  }
+  // spine (cubic Bézier with control point)
   if(j.head&&j.neck&&j.spineCtrl&&j.hip){smoothPath([j.head,j.neck,j.spineCtrl,j.hip])}
-  // spine control handle (draggable)
-  c.shadowBlur=0;c.fillStyle=opts.handle||pose.handle?'#ff6b6b':'rgba(255,107,107,0.8)';
-  if((opts.handle||pose.handle)&&j.spineCtrl){c.beginPath();c.arc(j.spineCtrl.x,j.spineCtrl.y,Math.max(4,sw*0.65),0,Math.PI*2);c.fill();c.strokeStyle='#ff6b6b';c.stroke()}
-  // arms (curved through elbow) — skip any arm missing shoulder/elbow/wrist
-  if(!isQuad && j.neck&&j.lSh&&j.lEl&&j.lHa){bone(j.neck,j.lSh);limb(j.lSh,j.lEl,j.lHa)}
-  if(!isQuad && j.neck&&j.rSh&&j.rEl&&j.rHa){bone(j.neck,j.rSh);limb(j.rSh,j.rEl,j.rHa)}
-  // legs (curved through knee) — skip any leg missing knee/ankle
-  if(!isQuad && j.hip&&j.lKn&&j.lFo)limb(j.hip,j.lKn,j.lFo);
-  if(!isQuad && j.hip&&j.rKn&&j.rFo)limb(j.hip,j.rKn,j.rFo);
+  // torso silhouette (humanoid only): tapered body from shoulders to hips
+  if(!isQuad){
+    const t=rigTorsoShape(j);
+    if(t){ c.fillStyle=col; fillPts([t.tl,t.tr,t.br,t.bl]);
+      c.beginPath();c.arc(t.cxT,t.cyT,t.wTop,0,Math.PI*2);c.fill();
+      c.beginPath();c.arc(t.cxB,t.cyB,t.wBot,0,Math.PI*2);c.fill();
+    }
+  }
+  // arms: shoulder connector + tapered curved limb (shoulder -> elbow -> wrist)
+  if(!isQuad){
+    c.strokeStyle=col;c.lineWidth=sw*0.95;c.fillStyle=col;
+    if(j.neck&&j.lSh)bone(j.neck,j.lSh);
+    if(j.lSh&&j.lEl&&j.lHa)limbFill(j.lSh,j.lEl,j.lHa,sw*1.02,sw*0.74);
+    if(j.neck&&j.rSh)bone(j.neck,j.rSh);
+    if(j.rSh&&j.rEl&&j.rHa)limbFill(j.rSh,j.rEl,j.rHa,sw*1.02,sw*0.74);
+  }
+  // spine control handle (draggable) — isolated so glow stays active on the body
+  if((opts.handle||pose.handle)&&j.spineCtrl){c.save();c.shadowBlur=0;c.fillStyle='#ff6b6b';c.strokeStyle='#ff6b6b';c.beginPath();c.arc(j.spineCtrl.x,j.spineCtrl.y,Math.max(4,sw*0.65),0,Math.PI*2);c.fill();c.stroke();c.restore();}
   // feet (rounded shoe shape pointing in the facing direction); skipped when no ankle joint exists
   const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head&&j.hip&&(j.head.x-j.hip.x)>2)?1:((j.head&&j.hip&&(j.hip.x-j.head.x)>2)?-1:1)));
+  const fsc=Math.max(0.5,Math.min(2.5,sc||1));
   const drawFoot=(ankle)=>{
     if(!ankle)return;
-    const fl=Math.max(10,Math.min(30,sw*1.5)),fh=Math.max(3,sw*0.55);
+    const fl=Math.max(10,Math.min(30,sw*1.5))*fsc,fh=Math.max(3,sw*0.55)*fsc;
     const soleY=ankle.y+Math.max(2,sw*0.42);
     c.save();
     c.strokeStyle=pose.stroke||'#16202b';
@@ -221,7 +331,7 @@ function drawRig(c,pose,opts={}){
     if(!hand||!elbow)return;
     const dx=hand.x-elbow.x,dy=hand.y-elbow.y,len=Math.hypot(dx,dy)||1;
     const ang=Math.atan2(dy,dx),ux=dx/len,uy=dy/len;
-    const hs=Math.max(7,Math.min(20,sw*1.05)),palmR=hs*0.36;
+    const hs=Math.max(7,Math.min(20,sw*1.05))*fsc,palmR=hs*0.36;
     const cx=hand.x+ux*hs*0.20,cy=hand.y+uy*hs*0.20;
     c.save();
     c.fillStyle=pose.stroke||'#16202b';
@@ -254,9 +364,8 @@ function drawRig(c,pose,opts={}){
     if(pose.head==='ring'){c.stroke()} else {c.fillStyle=pose.stroke||'#16202b';c.fill();c.strokeStyle=pose.stroke||'#16202b';c.stroke()}
   }
   // joints
-  c.shadowBlur=0;const pts=['neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'];
-  c.fillStyle=opts.handle?'#ff6b6b':'rgba(0,0,0,0)';
-  if(opts.handle){for(const k of pts){if(!j[k])continue;c.beginPath();c.arc(j[k].x,j[k].y,Math.max(3,sw*0.55),0,Math.PI*2);c.fill()}}
+  const pts=['neck','spineCtrl','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'];
+  if(opts.handle){c.save();c.shadowBlur=0;c.fillStyle='#ff6b6b';for(const k of pts){if(!j[k])continue;c.beginPath();c.arc(j[k].x,j[k].y,Math.max(3,sw*0.55),0,Math.PI*2);c.fill()}c.restore()}
   // custom bones (queue 22)
   if(pose.bones && typeof pose.bones==='object'){
     c.save(); c.strokeStyle=pose.stroke||'#16202b'; c.lineWidth=Math.max(2,sw*0.75); c.lineCap='round';
@@ -278,10 +387,20 @@ function rigPoseToSVG(pose, opts={}){
   const col=esc(pose.stroke||'#16202b');
   const parts=[];
   const line=(a,b,extra='')=>parts.push('<line x1="'+f(a.x)+'" y1="'+f(a.y)+'" x2="'+f(b.x)+'" y2="'+f(b.y)+'" stroke="'+col+'" stroke-width="'+f(sw)+'"'+extra+'/>');
-  const limb=(a,b,d)=>{
-    const qx=2*b.x-0.5*(a.x+d.x), qy=2*b.y-0.5*(a.y+d.y);
-    parts.push('<path d="M '+f(a.x)+' '+f(a.y)+' Q '+f(qx)+' '+f(qy)+' '+f(d.x)+' '+f(d.y)+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'" stroke-linecap="round" stroke-linejoin="round"/>');
+  const polyPath=(pts)=>'M '+pts.map(p=>f(p.x)+' '+f(p.y)).join(' L ')+' Z';
+  const limb=(a,b,d,wA,wB)=>{
+    if(!a||!b||!d) return;
+    for(const pts of rigLimbOutline(a,b,d,wA,wB)) parts.push('<path d="'+polyPath(pts)+'" fill="'+col+'"/>');
+    const wM=rigLimbMidWidth(wA,wB);
+    parts.push('<circle cx="'+f(a.x)+'" cy="'+f(a.y)+'" r="'+f(wA/2)+'" fill="'+col+'"/>');
+    parts.push('<circle cx="'+f(b.x)+'" cy="'+f(b.y)+'" r="'+f(wM/2)+'" fill="'+col+'"/>');
+    parts.push('<circle cx="'+f(d.x)+'" cy="'+f(d.y)+'" r="'+f(wB/2)+'" fill="'+col+'"/>');
   };
+  // legs under the torso
+  if(!isQuad){
+    if(j.hip&&j.lKn&&j.lFo) limb(j.hip,j.lKn,j.lFo,sw*1.18,sw*0.80);
+    if(j.hip&&j.rKn&&j.rFo) limb(j.hip,j.rKn,j.rFo,sw*1.18,sw*0.80);
+  }
   // spine (same cubic smoothing as drawRig smoothPath)
   if(j.head&&j.neck&&j.spineCtrl&&j.hip){
     const pts=[j.head,j.neck,j.spineCtrl,j.hip]; let d='M '+f(pts[0].x)+' '+f(pts[0].y);
@@ -294,15 +413,24 @@ function rigPoseToSVG(pose, opts={}){
     parts.push('<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'" stroke-linecap="round" stroke-linejoin="round"/>');
   }
   if(!isQuad){
-    if(j.neck&&j.lSh&&j.lEl&&j.lHa){ line(j.neck,j.lSh); limb(j.lSh,j.lEl,j.lHa); }
-    if(j.neck&&j.rSh&&j.rEl&&j.rHa){ line(j.neck,j.rSh); limb(j.rSh,j.rEl,j.rHa); }
-    if(j.hip&&j.lKn&&j.lFo) limb(j.hip,j.lKn,j.lFo);
-    if(j.hip&&j.rKn&&j.rFo) limb(j.hip,j.rKn,j.rFo);
+    // torso silhouette (matches drawRig)
+    const t=rigTorsoShape(j);
+    if(t){
+      parts.push('<path d="'+polyPath([t.tl,t.tr,t.br,t.bl])+'" fill="'+col+'"/>');
+      parts.push('<circle cx="'+f(t.cxT)+'" cy="'+f(t.cyT)+'" r="'+f(t.wTop)+'" fill="'+col+'"/>');
+      parts.push('<circle cx="'+f(t.cxB)+'" cy="'+f(t.cyB)+'" r="'+f(t.wBot)+'" fill="'+col+'"/>');
+    }
+    const shLine=(a,b)=>parts.push('<line x1="'+f(a.x)+'" y1="'+f(a.y)+'" x2="'+f(b.x)+'" y2="'+f(b.y)+'" stroke="'+col+'" stroke-width="'+f(sw*0.95)+'" stroke-linecap="round"/>');
+    if(j.neck&&j.lSh) shLine(j.neck,j.lSh);
+    if(j.lSh&&j.lEl&&j.lHa) limb(j.lSh,j.lEl,j.lHa,sw*1.02,sw*0.74);
+    if(j.neck&&j.rSh) shLine(j.neck,j.rSh);
+    if(j.rSh&&j.rEl&&j.rHa) limb(j.rSh,j.rEl,j.rHa,sw*1.02,sw*0.74);
   }
   const facing=(Number.isFinite(+pose.facing)&&+pose.facing!==0)?Math.sign(+pose.facing):(((j.head&&j.hip&&(j.head.x-j.hip.x)>2)?1:((j.head&&j.hip&&(j.hip.x-j.head.x)>2)?-1:1)));
+  const fsc=Math.max(0.5,Math.min(2.5,sc||1));
   const foot=(ankle)=>{
     if(!ankle) return;
-    const fl=Math.max(10,Math.min(30,sw*1.5)), fh=Math.max(3,sw*0.55), soleY=ankle.y+Math.max(2,sw*0.42);
+    const fl=Math.max(10,Math.min(30,sw*1.5))*fsc, fh=Math.max(3,sw*0.55)*fsc, soleY=ankle.y+Math.max(2,sw*0.42)*fsc;
     const d='M '+f(ankle.x-facing*fl*0.24)+' '+f(ankle.y+sw*0.10)+
       ' Q '+f(ankle.x-facing*fl*0.36)+' '+f(soleY)+' '+f(ankle.x-facing*fl*0.06)+' '+f(soleY)+
       ' L '+f(ankle.x+facing*fl*0.72)+' '+f(soleY)+
@@ -314,7 +442,7 @@ function rigPoseToSVG(pose, opts={}){
     if(!h||!elbow) return;
     const dx=h.x-elbow.x, dy=h.y-elbow.y, len=Math.hypot(dx,dy)||1;
     const ang=Math.atan2(dy,dx), ux=dx/len, uy=dy/len;
-    const hs=Math.max(7,Math.min(20,sw*1.05)), palmR=hs*0.36;
+    const hs=Math.max(7,Math.min(20,sw*1.05))*fsc, palmR=hs*0.36;
     const cx=h.x+ux*hs*0.20, cy=h.y+uy*hs*0.20;
     parts.push('<line x1="'+f(h.x)+'" y1="'+f(h.y)+'" x2="'+f(cx)+'" y2="'+f(cy)+'" stroke="'+col+'" stroke-width="'+f(hs*0.58)+'" stroke-linecap="round"/>');
     parts.push('<ellipse cx="'+f(cx)+'" cy="'+f(cy)+'" rx="'+f(palmR*1.14)+'" ry="'+f(palmR)+'" fill="'+col+'" transform="rotate('+f(ang*180/Math.PI)+' '+f(cx)+' '+f(cy)+')"/>');
@@ -1524,6 +1652,14 @@ $('fc').onclick=()=>{
 $('fp').onclick=()=>{if(window.__procBlock&&window.__procBlock())return; 
   if(window.__lastClipKind==='range' && typeof window.__pasteFrameRange==='function'){ window.__pasteFrameRange(); return; }
   if(!clip)return;if(clip.c.length!=LM.length){$('info').textContent='Layer count changed since copy';return}frames.splice(cur.f+1,0,clone(clip));if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1)};
+/* Soft bloat warning for imports that live inside the project JSON (base64 audio, per-frame BG/prop images).
+   Returns '' when the file is within a comfortable size, otherwise a short user-facing note. */
+window.__largeAssetNote=function(kind,bytes){
+  const mb=(+bytes||0)/(1024*1024); const lim=kind==='audio'?8:4; if(mb<lim) return '';
+  if(kind==='audio') return 'Large audio ('+mb.toFixed(1)+' MB): stored inside the project JSON as base64, which may slow saving/autosave - consider a shorter or compressed clip.';
+  if(kind==='bg') return 'Large background image ('+mb.toFixed(1)+' MB): saved per frame - avoid copying it to many frames if autosave feels slow.';
+  return 'Large image ('+mb.toFixed(1)+' MB): stored inside the project as a canvas, which may slow saving/autosave.';
+};
 $('ab').onclick=()=>$('au').click();
-$('au').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(window.__procBlock&&window.__procBlock())return;if(aud.src&&aud.src.startsWith('blob:'))URL.revokeObjectURL(aud.src);const sc=SC[si];aud.src=URL.createObjectURL(f);sc.au=aud.src;sc.auD=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});$('info').textContent='Dialogue loaded: '+f.name;save();drawWave();};
+$('au').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(window.__procBlock&&window.__procBlock())return;if(aud.src&&aud.src.startsWith('blob:'))URL.revokeObjectURL(aud.src);const sc=SC[si];aud.src=URL.createObjectURL(f);sc.au=aud.src;sc.auD=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});const _w=window.__largeAssetNote?window.__largeAssetNote('audio',f.size):'';$('info').textContent='Dialogue loaded: '+f.name+(_w?' - '+_w:'');save();drawWave();};
 async function acx(){if(!ACX){ACX=new AudioContext();ASRC=ACX.createMediaElementSource(aud);aud.volume=1;G1=ACX.createGain();const _dv=+$('dv').value;const _dm=!!($('dm')&&$('dm').checked);G1.gain.value=_dm?0:((Number.isFinite(_dv)?_dv:100)/100);window.P1=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P1) window.P1.pan.value=((+$('dp').value||0)/100); ASRC.connect(G1); if(window.P1){G1.connect(window.P1); window.P1.connect(ACX.destination);} else {G1.connect(ACX.destination);} aud2.volume=1;const S2=ACX.createMediaElementSource(aud2);G2=ACX.createGain();const _mm=!!($('mm')&&$('mm').checked);G2.gain.value=_mm?0:((Number.isFinite(+$('mv').value)?+$('mv').value:40)/100);window.P2=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P2) window.P2.pan.value=((+$('mpan').value||0)/100); S2.connect(G2); if(window.P2){G2.connect(window.P2); window.P2.connect(ACX.destination);} else {G2.connect(ACX.destination);} aud3.volume=1;const S3=ACX.createMediaElementSource(aud3);G3=ACX.createGain();window.G3V=ACX.createGain();window.G3V.gain.value=1;const _fm=!!($('fm')&&$('fm').checked);G3.gain.value=_fm?0:((Number.isFinite(+$('fv').value)?+$('fv').value:70)/100);window.P3=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P3) window.P3.pan.value=((+$('fxpan').value||0)/100); S3.connect(window.G3V); window.G3V.connect(G3); if(window.P3){G3.connect(window.P3); window.P3.connect(ACX.destination);} else {G3.connect(ACX.destination);} }await ACX.resume();try{if(window.__refreshAudioMixGains)window.__refreshAudioMixGains()}catch(e){}}

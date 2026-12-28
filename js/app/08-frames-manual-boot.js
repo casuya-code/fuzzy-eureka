@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-27.164';
+const USER_MANUAL_VERSION='2026-12-28.172';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -193,12 +193,13 @@ const USER_MANUAL_SECTIONS=[
     ['Canvas label (e.g. 960x540)','Shows current active canvas size.'],
     ['Save project','Downloads a full project JSON file (.flipbook.json) including scenes/frames/layers/rigs/camera/props/audio data where available.'],
     ['Flash/.fla guidance','Opens the guidance modal explaining Adobe Flash / Animate (.fla, .xfl, .swf) format compatibility, why closed .swf binaries or proprietary .fla files are not executed directly, and recommended export alternatives (SVG sequence, Lottie JSON, interactive HTML playback), plus an XFL/vector JSON scene packet importer.'],
-    ['Import file','Imports PSD/AI layered design files (best-effort rasterization + warning), audio (.mp3/.wav/.ogg/.m4a), video (.mp4/.webm), font files (.ttf/.otf/.woff with automatic FontFace registration), or image props/stamps (.png/.jpg/.webp/.svg) directly into the studio and library.'],
+    ['Import file','Top-bar Import file opens a multi-file picker. Images (.png/.jpg/.jpeg/.webp/.svg) are added to Props/Stamps as project-saveable canvases (pick Stamp to place them). Audio (.mp3/.wav/.ogg/.m4a) is decoded and added as an FX clip at the current frame. Fonts (.ttf/.otf/.woff) load through the glyph font loader and are selected in the Font dropdown. PSD/AI/EPS/PDF are best-effort only: the parser reads dimensions/text and creates labelled placeholder preview layer(s) with a compatibility warning (real artwork is not decoded - import a flattened PNG/JPG instead). Video files are rejected with a notice (use Pose Capture > Upload video/image).'],
     ['Open project','Loads a .flipbook.json project file from your device. It also accepts external scene-script JSON and rig-spec JSON files (static or animated); those open as read-only procedural previews with their own dock below the timeline (see "Scene scripts, rig specs and procedural scenes").'],
     ['New','Starts a new blank project at current size. Double-click confirm because it clears current project.'],
     ['Theme','Toggles light/dark theme.'],
     ['Panel','Shows/hides the right side panel. Useful on phone/tablet.'],
     ['Manual','Opens this master manual (you are here).'],
+    ['Web Tools','Opens quick external helper links in a panel: AI Frame Grabber video-to-PNG (https://aiframegrabber.com/video-to-png), Ezgif video-to-PNG (https://ezgif.com/video-to-png), VocalRemover audio cutter (https://vocalremover.org), Ezgif audio cutter (https://ezgif.com), Rendley audio trimmer (https://rendley.com). Use them to prepare frames/audio, then import into Flipbook Studio.'],
     ['AI','Opens/closes AI Assistant panel.']
   ]},
   {t:'Left tools panel (drawing and transform tools)',items:[
@@ -326,24 +327,25 @@ const USER_MANUAL_SECTIONS=[
   ]},
   {t:'Right panel: rigging, poses, and VFX',items:[
     ['Stickman Rig note','Rig tools work on a Rig layer. Select rig layer first. Drag joints directly on canvas. Hand/foot drags use IK. Double-click a joint to pin pivot.'],
-    ['Rig Stroke / Width / Head / Scale','Controls rig appearance (line color/thickness, head style, body scale).'],
+    ['Rig Stroke / Width / Head / Scale','Controls rig appearance (color/thickness, head style, body scale). Humanoid rigs draw as a filled silhouette: crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle), torso from shoulders to hips, detailed hands and feet, and a head sized by Scale. SVG export mirrors the same geometry.'],
     ['Pivot X / Y','Pivot point for rotate/scale transforms (also useful for non-rig transforms). Pivot is saved per layer (project JSON), used by Rotate/Scale tool actions, and shown as a crosshair when Move/Rotate/Scale tool is active. Limits: pivot is set via inputs (not a draggable on-canvas handle yet).'],
     ['Keyframe pose','Saves current rig pose as an explicit key at current frame.'],
     ['Clear pose key','Removes the explicit pose key at the current frame so the rig falls back to the previous keyed pose or the layer default pose.'],
     ['Reset pose','Resets the rig to a default pose and stores it as the current pose/default for the layer.'],
     ['Pose key status','The rig panel shows whether the current frame is an explicit pose key, inherited from a previous keyframe, or using the layer default.'],
-    ['Int. Rig Poses','Interpolates rig poses between keyed poses.'],
+    ['Int. Rig Poses','Interpolates rig poses between keyed poses. Bone lengths are preserved and limbs sweep along rotational arcs (no rubbery stretching), bend flags follow the interpolated geometry, and rig props carry through the tween.'],
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
-    ['Pose Presets + Save/Delete/Import/Copy/Paste/Export','Store and reuse rig poses. "Import poses" loads a pose-library JSON (Gemini/exported pose libraries), maps flat source presets to this app\'s rig joints, or preserves full exported rig poses including template/custom bones/pole targets. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library. Imported poses are scaled to match the app rig size. Copy pose / Paste pose copies the current rig pose (including template and custom bones) to reuse on any rig layer (session/local clipboard). Export poses downloads a pose-library JSON containing the full rig pose data for sharing. Scoped: no live cloud/real-time collaboration or external symbol-asset remapping beyond full pose/rig data carried in the library.'],
+    ['Pose Presets + Save/Delete/Import/Copy/Paste/Export','Store and reuse rig poses. Built-in presets include Idle, Walk Contact / Walk Pass / Walk Contact B / Walk Pass B (a 4-key side-view walk cycle facing right), Run, Run Pass, Guard, Crouch, Wind-Up, Punch, Uppercut, Flying Kick, Knockback, Neutral, Tucked Flip, Landing Crouch and Hover Guard. Presets are authored as dynamic side / three-quarter profile poses facing right (Walk/Run B or Flip mirror them): planted weight-bearing leg plus an angled contrapposto leg, sharp straight two-bone limbs with distinct knee/elbow angles, and limbs pushed into negative space so silhouettes stay readable. Wind-Up leans back with a dropped lead shoulder and bent guard arm in anticipation (no early jab), Punch drives the chest and shoulder forward with full arm extension, Flying Kick leads with a clean diagonal leg and counter-balanced arms, Tucked Flip curls into a compact ball lifted high off the ground with the head circle kept clear of the limbs (head reads cleanly during spins), Hover Guard hovers in a side-profile guard with knees angled forward, and Walk Pass / Walk Pass B swing arms naturally along the side plane (one slightly forward, one slightly back) and Neutral relaxes the arms the same way (back arm slightly behind the hip, front arm slightly forward) like Idle. Every preset is solved to the default humanoid spine, arm and leg bone lengths (no stretched limbs); the shoulder span is narrowed for profile foreshortening. \"Import poses\" loads a pose-library JSON (Gemini/exported pose libraries), maps flat source presets to this app\'s rig joints, or preserves full exported rig poses including template/custom bones/pole targets. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library. Imported poses are scaled to match the app rig size. Copy pose / Paste pose copies the current rig pose (including template and custom bones) to reuse on any rig layer (session/local clipboard). Export poses downloads a pose-library JSON containing the full rig pose data for sharing. Scoped: no live cloud/real-time collaboration or external symbol-asset remapping beyond full pose/rig data carried in the library.'],
     ['Pose Capture (AI, MVP)','Capture Pose (AI) in the Rig panel opens a lazy-loaded on-device pose capture modal. Click Load AI only when needed (MediaPipe model downloads on first use), then use webcam or upload a video/image, preview the mapped rig pose, Apply frame, or Record sampled keyframes to the current rig/scene. Frames stay on-device (not sent to Groq/server). Prototype page: pose-lab.html. Validate on target Android/device before production use.'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
-    ['Backdrop / UI Stamps','Quick background/window/grid helpers and built-in UI stamp selection.'],
+    ['Backdrop / UI Stamps','Quick background helpers on a bottom BG raster layer for the current frame: Desktop, Box and Grid draw preset backdrops; BG Img imports an image file scaled to cover the frame onto that bottom BG layer (replacing the current frame BG) so character layers draw on top. Use Multi-frame Edit > Apply to selected to copy the BG layer to other frames, or import a different image on each frame for per-frame backgrounds. Built-in UI stamp selection is below.'],
     ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1).'],
     ['Version history / recovery snapshots (queue 40 pass 1)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Click Versions to open the history panel, select a version, then Recover. Clear all history removes local snapshots. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
     ['Keyboard shortcuts (queue 41 pass 1)','Click Shortcuts to open the shortcut map. Click a shortcut button, press a new key/combo to rebind, Esc cancels. Bindings are saved in browser localStorage; Reset defaults restores them. Tool-key shortcuts are shown but fixed in this pass.'],
+    ['Web Tools (helper links)','Top-bar Web Tools opens quick external links for asset prep: AI Frame Grabber video-to-PNG (https://aiframegrabber.com/video-to-png), Ezgif video-to-PNG (https://ezgif.com/video-to-png), VocalRemover audio cutter (https://vocalremover.org), Ezgif audio cutter (https://ezgif.com), Rendley audio trimmer (https://rendley.com).'],
     ['Workspace layout & onboarding (queue 42 pass 1)','Side panel visibility is remembered in this browser. Use Reset layout to restore default panel layout. A dismissible first-run tip appears once; key controls include basic aria labels/roles. Limits: no named layout presets, no localization, no full tutorials.'],
     ['Right panel phase tabs (Rig / Assets / Motion / FX)','The Layers list stays pinned at the top of the right panel, followed by four phase tabs ordered like a production pipeline (cf. OpenToonz rooms: drawing -> libraries -> timing -> rig -> movement -> special FX). Each tab lists the cards needed for that phase in workflow order (all cards open by default): Rig = Stickman IK & Joints, Sockets/Masks/Binding, Pose Presets, Reference Image, Onion Skin/Grid/Paper; Assets = Assets Library, Vector Path & Strokes, Text/Captions & Shapes, Shape Tween, Props/Backdrop/UI Stamps, Symbols/Nested Cycles, Reference Image, Onion Skin/Grid/Paper, Pose Presets, Starter Templates; Motion = Camera Rig, Action Polish & Timing, Transform Keyframes & Tweening (incl. Motion Path and Tween active layer), Shape Tween, Text/Captions & Shapes, Onion Skin/Grid/Paper, Audio Mixer & Lip-sync, Reference Image; FX = Layer FX & Color, Filter Stack & 2.5D Depth, VFX/Light/Camera FX, Camera Rig, Transform Keyframes & Tweening. Inside each card the controls run top-to-bottom: source/create controls first, then settings, then apply/remove actions last. The Eraser mode (Normal / Fills only / Lines only) lives in the Tool Options bar under More, next to the other tool-specific options. Cards shared between phases are the same controls (same values and undo history); switching tabs simply re-files them. Card headers show an icon + short title and controls use compact labels, keeping the right panel narrow so the canvas stays large. Collapse/expand any card with its header. The zoom HUD at the bottom-right of the stage (\u2212 / % / + / Fit) or the mouse wheel zooms the canvas; Alt-drag or middle-drag pans. Workspace panel visibility and the Header menu popovers (Project/Scene/Export) are unchanged in behavior.'],
     ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.'],
@@ -820,9 +822,12 @@ window.__renderShortcutsPanel=function(){
 (function(){
   const btn=document.getElementById('shortcutsBtn'); const panel=document.getElementById('shortcutsPanel');
   const close=document.getElementById('shortcutsClose'); const reset=document.getElementById('shortcutsReset');
-  if(btn&&panel){ btn.addEventListener('click',()=>{ panel.style.display=(panel.style.display==='none'||!panel.style.display)?'block':'none'; if(panel.style.display==='block') window.__renderShortcutsPanel(); }); }
+  const webBtn=document.getElementById('webToolsBtn'); const webPanel=document.getElementById('webToolsPanel'); const webClose=document.getElementById('webToolsClose');
+  if(btn&&panel){ btn.addEventListener('click',()=>{ const open=(panel.style.display==='none'||!panel.style.display); panel.style.display=open?'block':'none'; if(open&&webPanel) webPanel.style.display='none'; if(open) window.__renderShortcutsPanel(); }); }
   if(close&&panel){ close.addEventListener('click',()=>{ panel.style.display='none'; }); }
   if(reset){ reset.addEventListener('click',()=>{ _scSave({}); window.__renderShortcutsPanel(); if(typeof flash==='function') flash('Shortcuts reset to defaults'); }); }
+  if(webBtn&&webPanel){ webBtn.addEventListener('click',()=>{ const open=(webPanel.style.display==='none'||!webPanel.style.display); webPanel.style.display=open?'block':'none'; if(open&&panel) panel.style.display='none'; }); }
+  if(webClose&&webPanel){ webClose.addEventListener('click',()=>{ webPanel.style.display='none'; }); }
 })();
 
 addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const k=e.key.toLowerCase();
@@ -1577,12 +1582,12 @@ function setupFrameMeta(){
       files.sort((a,b)=>a.name.localeCompare(b.name, undefined, {numeric:true,sensitivity:'base'}));
       busy=true; if($('info')) $('info').textContent='Importing image sequence...';
       try{
-        const made=[];
+        const made=[]; let skipped=0;
         for(const file of files){
           const url=URL.createObjectURL(file);
           const im=await new Promise(res=>{ const img=new Image(); img.onload=()=>res(img); img.onerror=()=>res(null); img.src=url; });
           URL.revokeObjectURL(url);
-          if(!im) continue;
+          if(!im){ skipped++; continue; }
           const fr=(typeof newFrame==='function')?newFrame():{h:1,c:LM.map(()=>mk())};
           const li=Math.max(0,Math.min(cur.l, (LM?LM.length-1:0)));
           const c=fr.c && fr.c[li]; const g=c&&c.getContext?c.getContext('2d'):null;
@@ -1592,9 +1597,9 @@ function setupFrameMeta(){
         if(made.length){
           frames.splice(cur.f+1,0,...made);
           if(typeof markAllThumbs==='function') markAllThumbs();
-          sync(); save(); flash('Imported image sequence: '+made.length+' frame(s)');
+          sync(); save(); flash('Imported image sequence: '+made.length+' frame(s)'+(skipped?' - skipped '+skipped+' unreadable file(s)':''));
         } else {
-          flash('No images imported');
+          flash(skipped?('No images imported - '+skipped+' unreadable file(s)'):'No images imported');
         }
       } finally { busy=false; if($('info')) $('info').textContent=''; }
     }); }

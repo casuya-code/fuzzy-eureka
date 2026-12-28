@@ -56,7 +56,7 @@
     var result = {
       filename: name,
       format: ext,
-      warning: 'Best-effort compatibility import: complex layers, vector masks, smart objects or advanced blend modes from Photoshop (.psd) or Illustrator (.ai/.eps) are flattened or rasterized into standard studio layers.',
+      warning: 'Best-effort compatibility import: PSD/AI/PDF artwork is not fully decoded; the parser extracts dimensions/text where possible and creates labelled placeholder preview layer(s). Complex layers, masks, smart objects or blend modes need manual redraw or a flattened PNG/JPG import.',
       layers: [],
       textObjects: []
     };
@@ -147,6 +147,16 @@
   }
 
   /* ---------------- Unified Library Importer ---------------- */
+  function loadImageElement(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file);
+      var im = new Image();
+      im.onload = function () { URL.revokeObjectURL(url); res(im); };
+      im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Could not decode image: ' + ((file && file.name) || 'image'))); };
+      im.src = url;
+    });
+  }
+
   async function importAssetIntoLibrary(file, category) {
     if (!file) return null;
     var name = file.name || 'asset';
@@ -157,38 +167,41 @@
               ['psd', 'ai', 'eps', 'pdf'].indexOf(ext) >= 0 ? 'layered' : 'props');
 
     if (cat === 'audio') {
-      var blobUrl = URL.createObjectURL(file);
-      var item = { name: name, url: blobUrl, type: 'audio', size: file.size };
-      // Register into audio tracks or UP library if available
-      if (typeof UP !== 'undefined') {
-        if (!UP.audioAssets) UP.audioAssets = [];
-        UP.audioAssets.push(item);
-      }
-      return { category: 'audio', item: item };
+      var dataUrl = await new Promise(function (res, rej) {
+        var r = new FileReader();
+        r.onload = function () { res(r.result); };
+        r.onerror = function () { rej(new Error('Could not read audio: ' + name)); };
+        r.readAsDataURL(file);
+      });
+      var decoded = (typeof decBuf === 'function') ? await decBuf(dataUrl) : null;
+      if (typeof FX === 'undefined' || typeof cur === 'undefined') throw new Error('Audio import is unavailable in this view');
+      var clip = { n: name, f: cur.f, d: dataUrl, b: decoded || null, v: 1, dur: decoded ? decoded.duration : 0 };
+      FX.push(clip);
+      if (typeof fxUI === 'function') fxUI();
+      if (typeof buildTL === 'function') buildTL();
+      return { category: 'audio', item: clip };
     }
     if (cat === 'video') {
-      var vUrl = URL.createObjectURL(file);
-      var vItem = { name: name, url: vUrl, type: 'video', size: file.size };
-      if (typeof UP !== 'undefined') {
-        if (!UP.videoAssets) UP.videoAssets = [];
-        UP.videoAssets.push(vItem);
-      }
-      return { category: 'video', item: vItem };
+      throw new Error('Video layers are not supported; use Pose Capture > Upload video/image for video reference.');
     }
     if (cat === 'fonts') {
-      var buf = await file.arrayBuffer();
-      var fontName = name.replace(/\.[^/.]+$/, '');
-      if (typeof window !== 'undefined' && window.FontFace) {
-        try {
-          var ff = new FontFace(fontName, buf);
-          await ff.load();
-          document.fonts.add(ff);
-        } catch (_) {}
-      }
-      var fontItem = { name: fontName, filename: name, buffer: buf };
-      if (typeof UP !== 'undefined') {
-        if (!UP.fontAssets) UP.fontAssets = [];
-        UP.fontAssets.push(fontItem);
+      if (typeof window.__loadGlyphFontFromFile !== 'function') throw new Error('Font loader is unavailable');
+      await window.__loadGlyphFontFromFile(file);
+      var fam = (typeof window.__glyphFontFamily === 'function' && window.__glyphFontFamily()) || '';
+      var fontItem = { name: name, filename: name, family: fam };
+      if (fam && typeof document !== 'undefined') {
+        var selEl = document.getElementById('txtFont');
+        if (selEl) {
+          var hasOpt = false;
+          for (var oi = 0; oi < selEl.options.length; oi++) { if (selEl.options[oi].value === fam) { hasOpt = true; break; } }
+          if (!hasOpt) {
+            var opt = document.createElement('option');
+            opt.value = fam;
+            opt.textContent = 'Embedded: ' + (name.length > 16 ? name.slice(0, 13) + '...' : name);
+            selEl.appendChild(opt);
+          }
+          selEl.value = fam;
+        }
       }
       return { category: 'fonts', item: fontItem };
     }
@@ -196,14 +209,15 @@
       var layeredRes = await importLayeredFile(file, name);
       return { category: 'layered', item: layeredRes };
     }
-    // Default: props / images
-    var imgEl = await new Promise(function (res, rej) {
-      var im = new Image();
-      im.onload = function () { res(im); };
-      im.onerror = rej;
-      im.src = URL.createObjectURL(file);
-    });
-    var propItem = { n: name.replace(/\.[^/.]+$/, ''), c: imgEl, builtin: 0, size: file.size };
+    // Default: props / images. Store a canvas (not an Image element) so project save can serialize it.
+    var imgEl = await loadImageElement(file);
+    var iw = imgEl.naturalWidth || imgEl.width || 64, ih = imgEl.naturalHeight || imgEl.height || 64;
+    var k = Math.min(1, 1024 / Math.max(iw, ih));
+    var cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(iw * k));
+    cv.height = Math.max(1, Math.round(ih * k));
+    cv.getContext('2d').drawImage(imgEl, 0, 0, cv.width, cv.height);
+    var propItem = { n: name.replace(/\.[^/.]+$/, ''), c: cv, builtin: 0, size: file.size };
     if (typeof PROPS !== 'undefined' && Array.isArray(PROPS)) {
       PROPS.push(propItem);
       if (typeof PSEL !== 'undefined' && PSEL < 0) PSEL = PROPS.length - 1;
@@ -231,8 +245,11 @@
     var files = e && e.target && e.target.files ? [].slice.call(e.target.files) : [];
     e.target.value = '';
     if (!files.length) return;
+    if (window.__procBlock && window.__procBlock()) return;
+    if (typeof busy !== 'undefined' && busy) { if (typeof flash === 'function') flash('Busy - try importing again in a moment'); return; }
     var importedCount = 0;
     var lastWarning = '';
+    var bloatNotes = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       var ext = f.name.split('.').pop().toLowerCase();
@@ -283,7 +300,13 @@
           importedCount++;
         } else {
           var assetRes = await importAssetIntoLibrary(f);
-          if (assetRes) importedCount++;
+          if (assetRes) {
+            importedCount++;
+            if (typeof window.__largeAssetNote === 'function' && (assetRes.category === 'audio' || assetRes.category === 'props')) {
+              var note = window.__largeAssetNote(assetRes.category === 'audio' ? 'audio' : 'image', f.size);
+              if (note && bloatNotes.indexOf(note) < 0) bloatNotes.push(note);
+            }
+          }
         }
       } catch (err) {
         console.error(err);
@@ -295,13 +318,14 @@
     if (typeof buildLY === 'function') buildLY();
     if (typeof propUI === 'function') propUI();
     if (importedCount > 0) {
-      var msg = 'Successfully imported ' + importedCount + ' asset(s) / layered file(s).';
+      var msg = 'Imported ' + importedCount + ' asset(s) / layered file(s).';
       if (lastWarning) msg += ' Note: ' + lastWarning;
+      if (bloatNotes.length) msg += ' Size warning: ' + bloatNotes.join(' ');
       if (typeof show === 'function') {
         var d = document.createElement('div'); d.textContent = msg;
-        show(d, 'Import Extras Success', null);
+        show(d, 'Import Extras Complete', null);
       }
-      if (typeof flash === 'function') flash('Import completed (' + importedCount + ' items)');
+      if (typeof flash === 'function') flash('Import completed (' + importedCount + ' items)' + (bloatNotes.length ? ' - ' + bloatNotes[0] : ''));
     }
   }
 

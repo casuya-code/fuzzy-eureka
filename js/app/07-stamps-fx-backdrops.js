@@ -164,6 +164,24 @@ $('bgBox').onclick=()=>drawOnBg((ctx)=>{ctx.fillStyle='#f4f4f4';ctx.fillRect(0,0
   ctx.stroke(); box(fx-180,fy-120,360,260);
   ctx.fillStyle='#999';ctx.font='16px sans-serif';ctx.fillText('THE BOX',fx-38,fy+10); flash('Box arena backdrop drawn');});
 $('bgGrid').onclick=()=>drawOnBg((ctx)=>{ctx.fillStyle=bg;ctx.fillRect(0,0,W,H); ctx.strokeStyle='#d0d7de';ctx.lineWidth=1; const step=40; for(let x=0;x<W;x+=step){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()} for(let y=0;y<H;y+=step){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()} ctx.strokeStyle='#9aa6b2';ctx.strokeRect(0,0,W,H); flash('Grid backdrop drawn');});
+/* Import a background image onto the bottom BG raster layer for the current frame
+   (cover-fit so it fills the frame; import another image on other frames for per-frame BGs). */
+$('bgImg') && ($('bgImg').onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const inp=$('bgImgFile'); if(inp) inp.click(); });
+$('bgImgFile') && ($('bgImgFile').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return;
+  if(window.__procBlock&&window.__procBlock())return;
+  if(typeof busy!=='undefined'&&busy){ flash('Busy - try importing the background again in a moment'); return; }
+  const url=URL.createObjectURL(f);
+  try{
+    const im=await new Promise((res,rej)=>{ const m=new Image(); m.onload=()=>res(m); m.onerror=()=>rej(new Error('Could not decode image')); m.src=url; });
+    const iw=im.naturalWidth||im.width, ih=im.naturalHeight||im.height;
+    if(!iw||!ih) throw new Error('Empty image');
+    drawOnBg((ctx)=>{ ctx.clearRect(0,0,W,H); ctx.imageSmoothingQuality='high'; const k=Math.max(W/iw,H/ih), dw=iw*k, dh=ih*k; ctx.drawImage(im,(W-dw)/2,(H-dh)/2,dw,dh); });
+    const _w=window.__largeAssetNote?window.__largeAssetNote('bg',f.size):'';
+    flash('Background image placed on bottom BG layer (frame '+(cur.f+1)+'). Use Multi-frame Edit > Apply to selected to copy it to other frames.'+(_w?' - '+_w:''));
+  }catch(err){ flash('Background import failed: '+((err&&err.message)||err)); }
+  finally{ URL.revokeObjectURL(url); }
+});
 
 /* Built-in UI prop stamps */
 const UI_STAMPS=[

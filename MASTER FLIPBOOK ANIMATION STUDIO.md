@@ -311,6 +311,12 @@ This chapter explains every top bar control and what it does.
 - **What it does:** opens the in-app master manual.
 - **Use it when:** you need quick reference inside the app.
 
+### 4.26a Web Tools
+- **What it does:** opens a small panel with helpful external links for preparing assets before import.
+- **Video to PNG frames:** AI Frame Grabber (https://aiframegrabber.com/video-to-png), Ezgif Video to PNG (https://ezgif.com/video-to-png).
+- **Audio cutters / trimmers:** VocalRemover Audio Cutter (https://vocalremover.org), Ezgif Audio Cutter (https://ezgif.com), Rendley Audio Trimmer (https://rendley.com).
+- **Tip:** after converting, use **Import seq** / **Import file** / audio import / BG Img as appropriate.
+
 ### 4.27 AI
 - **What it does:** opens/closes AI Assistant panel.
 
@@ -968,12 +974,15 @@ Rig tools work on a Rig layer. Select rig layer first.
 - Hand/foot drags use IK (elbow/knee auto-bend).
 - Double-click a joint to pin it as pivot.
 - Alt+Click a hand/foot/elbow/knee (or use Flip Bend) to switch bend direction.
+- Drag the red spine handle to bend the spine curve; the hip stays planted while the upper body follows.
+- Bend flags stored with the pose follow the visible geometry, so the next IK drag keeps the same elbow/knee direction instead of snapping across the body.
 
 ### 14.4 Rig appearance controls
-- **Stroke:** rig line color.
-- **Width:** line thickness.
+- **Stroke:** rig fill/line color.
+- **Width:** limb and silhouette thickness (drives limb taper, hands and feet proportions).
 - **Head:** Solid or Hollow ring.
-- **Scale %:** body scale.
+- **Scale %:** body scale (head size follows it).
+- **Humanoid silhouette:** humanoid rigs render as a filled character silhouette — legs under the torso, crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle, thicker at hip/shoulder and thinner at ankle/wrist), a torso shape from shoulders to hips whose width follows the shoulder span, curved spine, detailed hands and feet. SVGs exported through `rigPoseToSVG` use the same geometry; quadruped/custom bone rigs keep their bone-chain rendering. Rig props stay raster in SVG export.
 
 ### 14.5 Pivot X / Y
 - Pivot point for rotate/scale transforms (also useful for non-rig transforms).
@@ -983,7 +992,7 @@ Rig tools work on a Rig layer. Select rig layer first.
 - **Clear pose key:** removes the explicit pose key at the current frame so the rig falls back to the previous keyed pose or the layer default pose.
 - **Reset pose:** resets the rig to a default pose and stores it as the current pose/default for the layer.
 - **Pose key status:** panel shows whether current frame is an explicit pose key, inherited from a previous keyframe, or using the layer default.
-- **Int. Rig Poses:** interpolates rig poses between keyed poses.
+- **Int. Rig Poses:** interpolates rig poses between keyed poses. Interpolation preserves bone lengths and sweeps limbs along rotational arcs (shortest-angle, so limbs never shrink/stretch mid-tween), keeps elbow/knee bend flags consistent with the interpolated pose, and carries rig props through the tween. Quadruped/custom bone chains also keep their bone lengths; only unknown extra joints fall back to linear interpolation.
 
 ### 14.7 Pose editing helpers
 - **Flip pose:** mirrors pose.
@@ -1018,6 +1027,8 @@ Rig tools work on a Rig layer. Select rig layer first.
 
 ### 15.1 Pose presets grid
 - Shows saved/available poses as buttons.
+- Built-in presets: Idle, Walk Contact, Walk Pass, Walk Contact B, Walk Pass B, Run, Run Pass, Guard, Crouch, Wind-Up, Punch, Uppercut, Flying Kick, Knockback, Neutral, Tucked Flip, Landing Crouch, Hover Guard. Presets are authored as dynamic side / three-quarter profile poses facing right, with shoulders oriented perpendicular to the spine, a planted weight-bearing leg plus an angled contrapposto leg, sharp straight two-bone limbs with distinct knee/elbow angles, and limbs pushed into negative space so silhouettes read cleanly. Every preset is solved to the default humanoid spine, arm and leg bone lengths (no stretched limbs); the shoulder span is narrowed for profile foreshortening. Wind-Up coils back with a dropped lead shoulder and bent guard arm (no early jab), Punch drives the chest and shoulder forward with full arm extension, Flying Kick leads with a clean diagonal leg plus counter-balanced arms, Tucked Flip is a compact ball lifted high off the ground line with the head circle kept clear of the limbs so it pops cleanly during spins, Hover Guard hovers in a side-profile guard with knees angled forward, and Walk Pass / Walk Pass B swing the arms naturally along the side plane (one slightly forward, one slightly back), and Neutral relaxes the arms the same way (back arm slightly behind the hip, front arm slightly forward) like Idle.
+- **Walk cycle presets:** Walk Contact → Walk Pass → Walk Contact B → Walk Pass B is a four-key side-view walk facing right (opposite arm/leg forward at contact, legs passing at pass). Key or interpolate these four in order for a looping walk; flip pose or use the B variants for the mirrored step. They keep exact default humanoid limb and torso bone lengths.
 
 ### 15.2 Save pose
 - Saves current pose as a preset.
@@ -1066,8 +1077,9 @@ Some effects are frame-based and preview in canvas.
 - Adds glow styling (especially useful on rigs/layers that support glow settings).
 
 ### 16.4 Backdrop
-- Quick background options (e.g. none/room/space/grid as available in UI).
-- Use **Add/Change Backdrop**.
+- **Desktop / Box / Grid:** draw preset backdrops on a bottom **BG** raster layer on the **current frame** (creates a bottom BG layer if none exists).
+- **BG Img:** imports an image file (PNG/JPG/WebP/GIF/SVG) scaled to **cover** the frame onto that bottom BG layer, replacing the current frame's BG so all character layers draw on top. Each frame has its own BG canvas: import a different image per frame, or use Multi-frame Edit > Apply to selected to copy the same background to other frames. Background images are saved in the project.
+- The Canvas **Paper color** is a single flat color per scene; a background image lives on the BG layer instead.
 
 ### 16.5 UI Stamps
 - Built-in UI stamp selection and placement.
@@ -1342,7 +1354,7 @@ Gradient stops editor:
 ### 21.4 SVG frame export
 - **SVG frame** exports the current frame as an SVG file using the same frame/camera/layer timeline sample (`AvaRender` tFloat contract) as canvas exports.
 - Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text.
-- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry (spine/limb curves, hands/feet, head, custom-bone chains) via `rigPoseToSVG`; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
+- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry via `rigPoseToSVG` — humanoid silhouettes with tapered limb outlines, torso shape, spine curve, hands/feet, head; quadruped/bone layers with custom-bone chains; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
 - Raster layers and caption/flash overlays are embedded as PNG images.
 - Limits: SVG rig geometry mirrors the canvas rig but does not include canvas glow/shadow/blur filters or live smear overlays; props remain raster.
 - Camera transform and depth-parallax layer offset are preserved.
@@ -1625,8 +1637,9 @@ Director Coach helps plan a scene as a checklist/overlay.
 - **Drag & drop:** you can also drag and drop a `.json` project/pose-library file onto the app window to open/import it.
 
 ### 25.3a Drag & drop / paste images
-- Drop an image file (PNG/JPG/WebP/GIF/SVG) onto the app to import it as a prop/stamp.
+- Drop an image file (PNG/JPG/WebP/GIF/SVG) onto the app to import it as a prop/stamp (scaled down to max 1024 px, stored as a canvas so it saves with the project).
 - Paste an image from the clipboard (when not typing in a text field) to import it as a prop/stamp.
+- **Other import routes:** **Import seq** turns multiple images into new frames on the active layer (sorted by filename); **BG Img** (Props & Stamps card) puts an image scaled to cover the frame on the bottom BG layer of the current frame; **Import file** (top bar) adds images to Props/Stamps, adds audio as an FX clip at the current frame, loads/selects fonts, and creates best-effort placeholder layers for PSD/AI/EPS/PDF (artwork is not fully decoded; video is rejected - use Pose Capture instead). **Reference Image** is a tracing overlay only and is not exported. Project, pose-library, palette and font imports validate/parse JSON/data and show plain-language errors on failure.
 
 ### 25.4 Frame PNG
 - **What:** single frame image export.
