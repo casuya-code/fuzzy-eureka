@@ -1,14 +1,15 @@
 /* Gap fixes: auto smear, impact combo, smear brush, per-limb stretch, pressure vectors, cheap bloom. */
-const GF=window.__GF={autoSmear:true,bloom:false,poseStep:false};
+const GF=window.__GF={autoSmear:true,bloom:false,bloomThreshold:0,bloomQuality:'medium',poseStep:false};
 
 /* 5.4 Automatic rig smears + per-limb velocity blur. */
 function drawRigSmear(c,pose,li,fi){
   const prev=rigPoseFor(Math.max(0,fi-1),li);if(!prev||prev===pose)return;
   const pj=stretchedJoints(prev),j=stretchedJoints(pose);
-  const segs=[['hip','lKn'],['lKn','lFo'],['hip','rKn'],['rKn','rFo'],['lSh','lEl'],['lEl','lHa'],['rSh','rEl'],['rEl','rHa'],['neck','hip']];
+  const segs=[['hip','lKn',1],['lKn','lFo',1],['hip','rKn',1],['rKn','rFo',1],['lSh','lEl',1],['lEl','lHa',1],['rSh','rEl',1],['rEl','rHa',1],['neck','hip',0]];
   const limB=LM[li]&&LM[li].velblur?Math.max(0,+LM[li].vblur||0):0;
+  const limbOnly=!!(LM[li]&&LM[li].velblurLimbs);
   c.save();c.lineCap='round';
-  for(const [a,b] of segs){
+  for(const [a,b,isLimb] of segs){
     const A=j[a],B=j[b],PA=pj[a],PB=pj[b];if(!A||!B||!PA||!PB)continue;
     const speed=(Math.hypot(A.x-PA.x,A.y-PA.y)+Math.hypot(B.x-PB.x,B.y-PB.y))/2;
     if(GF.autoSmear&&!playing&&!busy&&speed>=18){
@@ -16,7 +17,7 @@ function drawRigSmear(c,pose,li,fi){
       for(let s=1;s<=steps;s++){const t=s/(steps+1);c.strokeStyle=pose.stroke||'#16202b';c.globalAlpha=alpha*(1-t*.5);c.lineWidth=Math.max(2,(pose.width||6)*(1+speed/120)*(1-t*.35));
         c.beginPath();c.moveTo(A.x-(A.x-PA.x)*t,A.y-(A.y-PA.y)*t);c.lineTo(B.x-(B.x-PB.x)*t,B.y-(B.y-PB.y)*t);c.stroke();}
     }
-    if(limB>0&&speed>1){
+    if(limB>0&&speed>1&&(!limbOnly||isLimb)){
       const len=Math.min(30,limB*Math.min(3,speed/10)),steps=Math.max(2,Math.ceil(len/3));
       for(let s=1;s<=steps;s++){const t=s/steps;c.strokeStyle=pose.stroke||'#16202b';c.globalAlpha=Math.max(.03,(.18*(1-t)));c.lineWidth=Math.max(1,(pose.width||6)*(1-t*.25));
         c.beginPath();c.moveTo(A.x-(A.x-PA.x)*t*.35,A.y-(A.y-PA.y)*t*.35);c.lineTo(B.x-(B.x-PB.x)*t*.35,B.y-(B.y-PB.y)*t*.35);c.stroke();}
@@ -82,7 +83,26 @@ vecUp=function(){if(drw&&drw.vecPath){if(window.__procBlock&&window.__procBlock(
 // 11-vector-strokes.js, so without this the pressure-vector patch never runs.
 window.__upgradeVecUp=vecUp;
 
-/* 3.3 live shatter fracture along detected window edge bounds */
+/* 3.3 live shatter fracture along detected window edge bounds + material/physics options */
+const SHATTER_MATS={
+  glass:{label:'Glass',gravity:0.18,bounce:0.55,spin:1,pieces:6,spread:1.15,speed:2.4},
+  wood:{label:'Wood',gravity:0.28,bounce:0.25,spin:0.45,pieces:5,spread:0.55,speed:1.5},
+  stone:{label:'Stone',gravity:0.42,bounce:0.30,spin:0.25,pieces:9,spread:0.75,speed:2.0}
+};
+function shatterStep(p,t,phys){
+  const g=phys.gravity==null?0.18:+phys.gravity,bounce=phys.bounce==null?0.55:+phys.bounce,spinMul=phys.spin==null?1:+phys.spin;
+  const floor=H-8,left=0,right=W;
+  let x=p.cx,y=p.cy,vx=p.vx,vy=p.vy,rot=0;
+  const steps=Math.max(0,Math.min(600,Math.floor(+t||0)));
+  for(let k=0;k<steps;k++){
+    vy+=g;x+=vx;y+=vy;rot+=p.spin*spinMul;
+    if(y>floor){y=floor;vy=-Math.abs(vy)*bounce;vx*=0.96;if(Math.abs(vy)<0.35)vy=0;}
+    if(x<left){x=left;vx=-vx*bounce;}
+    if(x>right){x=right;vx=-vx*bounce;}
+  }
+  return {x,y,rot};
+}
+window.__gapShatterStep=shatterStep;
 const _liveShatter=liveShatter;
 liveShatter=function(){
   if(window.__procBlock&&window.__procBlock())return; if(pre()||busy)return; const li=cur.l;if(isRig(li)||!LM[li])return flash('Select a raster layer for live shatter');
@@ -92,32 +112,76 @@ liveShatter=function(){
   const useEdge=found>120&&(maxX-minX)>40&&(maxY-minY)>40;
   const x0=useEdge?minX:W*0.2,x1=useEdge?maxX:W*0.8,y0=useEdge?minY:H*0.18,y1=useEdge?maxY:H*0.82;
   const cx=(x0+x1)/2,cy=(y0+y1)/2,parts=[];
-  const rects=[[x0,y0,cx,y0+28],[cx,y0,x1,y0+28],[x0,y0+28,cx,cy],[cx,y0+28,x1,cy],[x0,cy,cx,y1],[cx,cy,x1,y1]];
-  rects.forEach((r,i)=>{const [ax,ay,bx,by]=r;const ox=(ax+bx)/2-cx,oy=(ay+by)/2-cy;const ang=Math.atan2(oy,ox);
-    parts.push({poly:[[ax-cx,ay-cy],[bx-cx,ay-cy],[bx-cx,by-cy],[ax-cx,by-cy]],cx,cy,vx:Math.cos(ang)*(2+i*.35),vy:Math.sin(ang)*1.8-2.5,spin:(i%2?1:-1)*(.02+i*.003)});
-  });
-  const cracks=[[cx,y0],[cx-20,cy],[cx+25,cy+10],[x0,y1],[x1,y0+40],[x0,cy+20],[x1,y1]];
-  for(let i=0;i<cracks.length-1;i++){const a=cracks[i],b=cracks[i+1],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,ang=Math.atan2(my-cy,mx-cx);
-    parts.push({poly:[[a[0]-cx,a[1]-cy],[b[0]-cx,b[1]-cy],[mx-cx+Math.cos(ang+1.57)*8,my-cy+Math.sin(ang+1.57)*8]],cx,cy,vx:Math.cos(ang)*3,vy:Math.sin(ang)*2-1.5,spin:(i%2?.05:-.05)});
+  const cfg=DEEP.shatter||{},matName=SHATTER_MATS[cfg.material]?cfg.material:'glass',mat=SHATTER_MATS[matName];
+  const pieces=Math.max(3,Math.min(16,Math.round(+cfg.pieces||mat.pieces)));
+  const gravity=Math.max(0,Math.min(1.5,cfg.gravity==null?mat.gravity:+cfg.gravity));
+  const bounce=Math.max(0,Math.min(.92,cfg.bounce==null?mat.bounce:+cfg.bounce));
+  const spin=Math.max(0,Math.min(4,cfg.spin==null?mat.spin:+cfg.spin));
+  const bw=Math.max(8,x1-x0),bh=Math.max(8,y1-y0);
+  let cols,rows;
+  if(matName==='wood'){cols=Math.min(4,Math.max(2,Math.ceil(Math.sqrt(pieces*0.65))));rows=Math.ceil(pieces/cols);}
+  else {cols=Math.ceil(Math.sqrt(pieces));rows=Math.ceil(pieces/cols);}
+  let idx=0;
+  for(let r=0;r<rows;r++)for(let c=0;c<cols&&idx<pieces;c++,idx++){
+    const ax=x0+(bw*c)/cols,bx=x0+(bw*(c+1))/cols,ay=y0+(bh*r)/rows,by=y0+(bh*(r+1))/rows;
+    const pcx=(ax+bx)/2,pcy=(ay+by)/2,hw=(bx-ax)/2,hh=(by-ay)/2;
+    let poly;
+    if(matName==='glass'){
+      const cut=Math.min(hw,hh)*(0.22+0.08*((idx*7)%3));
+      if((c+r)%2===0)poly=[[-hw,-hh],[hw-cut,-hh],[hw,-hh+cut],[hw,hh],[hw-cut,hh],[hw,hh-cut],[-hw,hh]];
+      else poly=[[-hw,-hh],[hw,-hh],[hw,hh],[ -hw+cut,hh],[ -hw,hh-cut],[-hw,-hh+cut]];
+    }else if(matName==='wood'){
+      const taper=Math.min(hw*0.22,6);
+      poly=[[-hw-taper,-hh],[hw,-hh],[hw+taper,hh],[-hw,hh]];
+    }else{
+      poly=[[-hw,-hh*0.82],[-hw*0.25,-hh],[hw*0.78,-hh*0.9],[hw,-hh*0.15],[hw*0.72,hh],[-hw*0.15,hh],[-hw,hh*0.35]];
+    }
+    const ang=Math.atan2(pcy-cy,pcx-cx);
+    parts.push({poly,cx:pcx,cy:pcy,vx:Math.cos(ang)*mat.speed*mat.spread+(c-(cols-1)/2)*0.12,vy:Math.sin(ang)*mat.speed*0.8*mat.spread-2.2,spin:(idx%2?1:-1)*mat.spread*(0.02+0.004*idx)});
   }
-  DEEP.live.push({layer:li,fi:cur.f,src:src.toDataURL(),_canvas:src,parts});
-  sync();render();flash(useEdge?'Live shatter fractured along detected window edge':'Live shatter fractured');
+  DEEP.live.push({layer:li,fi:cur.f,src:src.toDataURL(),_canvas:src,parts,phys:{gravity,bounce,spin,fade:0.03,material:matName}});
+  sync();render();flash((useEdge?'Live shatter fractured along detected window edge':'Live shatter fractured')+' ('+mat.label+', '+parts.length+' shards)');
 };
+drawLive=function(c,fi){
+  DEEP.live.forEach(b=>{
+    const src=b._canvas,t=fi-b.fi;if(!src||t<0)return;
+    const ph=Object.assign({gravity:.18,bounce:.55,spin:1,fade:.035},b.phys||{});
+    b.parts.forEach(p=>{
+      const st=shatterStep(p,t,ph);
+      c.save();c.translate(st.x,st.y);c.rotate(st.rot);c.beginPath();p.poly.forEach(([px,py],k)=>k?c.lineTo(px,py):c.moveTo(px,py));c.closePath();c.clip();
+      c.globalAlpha=Math.max(.12,1-t*(ph.fade||.035));c.drawImage(src,-p.cx,-p.cy);c.restore();
+    });
+  });
+};
+window.__upgradeDeepDraw=drawLive;
 // Re-bind: the button captured the original liveShatter in 12-deep-parity.js
 // before this override existed, so the edge-aware version was unreachable.
 {const b=$('liveShatter');if(b)b.onclick=liveShatter;}
 
-/* 3.2 multi-pass bloom (off by default, cheap capped passes) */
+/* 3.2 multi-pass bloom (off by default, threshold + quality controls) */
 function applyBloom(ctx){
   if(!GF.bloom)return;
   try{
     const w=ctx.canvas.width,h=ctx.canvas.height;
-    const b=mk();b.width=Math.max(1,Math.floor(w/4));b.height=Math.max(1,Math.floor(h/4));
+    const q=(GF.bloomQuality==='low'||GF.bloomQuality==='high')?GF.bloomQuality:'medium';
+    const div=q==='high'?3:4;
+    const b=mk();b.width=Math.max(1,Math.floor(w/div));b.height=Math.max(1,Math.floor(h/div));
     const bx=b.getContext('2d');bx.drawImage(ctx.canvas,0,0,b.width,b.height);
+    const thr=Math.max(0,Math.min(.95,+GF.bloomThreshold||0));
+    if(thr>0){
+      const id=bx.getImageData(0,0,b.width,b.height),d=id.data;
+      for(let i=0;i<d.length;i+=4){
+        const l=(.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])/255;
+        if(l<thr){d[i]=0;d[i+1]=0;d[i+2]=0;d[i+3]=0;}
+      }
+      bx.putImageData(id,0,0);
+    }
+    const passes=q==='low'?[[.26,10]]:q==='high'?[[.22,10],[.14,22],[.09,34]]:[[.22,10],[.12,22]];
     ctx.save();ctx.globalCompositeOperation='screen';
-    ctx.globalAlpha=.22;ctx.filter='blur(10px)';ctx.drawImage(b,0,0,w,h);
-    ctx.globalAlpha=.12;ctx.filter='blur(22px)';ctx.drawImage(b,0,0,w,h);
-    ctx.filter='none';ctx.globalAlpha=.06;ctx.drawImage(ctx.canvas,0,0);
+    for(const [a,r] of passes){ctx.globalAlpha=a;ctx.filter='blur('+r+'px)';ctx.drawImage(b,0,0,w,h);}
+    ctx.filter='none';
+    if(q==='high'){ctx.globalAlpha=.07;ctx.drawImage(ctx.canvas,0,0);}
+    else if(q==='medium'){ctx.globalAlpha=.06;ctx.drawImage(ctx.canvas,0,0);}
     ctx.restore();
   }catch(e){}
 }
@@ -310,8 +374,33 @@ bind('impactCombo',()=>{if(window.__procBlock&&window.__procBlock())return; impa
 bind('armStretchMore',()=>limbStretch('arm',1.15));bind('armStretchLess',()=>limbStretch('arm',.9));bind('armStretchReset',()=>limbStretch('arm',1));
 bind('legStretchMore',()=>limbStretch('leg',1.15));bind('legStretchLess',()=>limbStretch('leg',.9));bind('legStretchReset',()=>limbStretch('leg',1));
 bind('autoSmearToggle',()=>{GF.autoSmear=!GF.autoSmear;$('autoSmearToggle').textContent=GF.autoSmear?'Smear: on':'Smear: off';flash(GF.autoSmear?'Automatic smears on':'Automatic smears off')});
-bind('bloomToggle',()=>{GF.bloom=!GF.bloom;$('bloomToggle').textContent=GF.bloom?'Bloom: on':'Bloom: off';render();flash(GF.bloom?'Bloom on':'Bloom off')});
+function gapBloomSync(){
+  const b=$('bloomToggle');if(b)b.textContent=GF.bloom?'Bloom: on':'Bloom: off';
+  const t=$('bloomThreshold');if(t&&String(t.value)!==String(Math.round((+GF.bloomThreshold||0)*100)))t.value=String(Math.round((+GF.bloomThreshold||0)*100));
+  const q=$('bloomQuality');if(q&&String(q.value)!==String(GF.bloomQuality||'medium'))q.value=GF.bloomQuality||'medium';
+  const a=$('autoSmearToggle');if(a)a.textContent=GF.autoSmear?'Smear: on':'Smear: off';
+}
+bind('bloomToggle',()=>{GF.bloom=!GF.bloom;gapBloomSync();render();flash(GF.bloom?'Bloom on':'Bloom off')});
+const bloomThrEl=$('bloomThreshold');
+if(bloomThrEl)bloomThrEl.oninput=e=>{if(window.__procBlock&&window.__procBlock()){gapBloomSync();return}const v=+e.target.value;if(Number.isFinite(v))GF.bloomThreshold=Math.max(0,Math.min(.95,v/100));render();};
+const bloomQEl=$('bloomQuality');
+if(bloomQEl)bloomQEl.onchange=e=>{if(window.__procBlock&&window.__procBlock()){gapBloomSync();return}const v=String(e.target.value);GF.bloomQuality=['low','medium','high'].indexOf(v)>=0?v:'medium';render();flash('Bloom quality: '+GF.bloomQuality);};
 bind('poseStepToggle',poseStepToggle);
 bind('dualFps',dualTrackToggle);
 bind('smearBrushBtn',()=>setTool('smear'));
 window.__gapState=()=>GF;
+window.__gapBloomSync=gapBloomSync;
+const _gapCommit=window.__upgradeCommit;
+if(typeof _gapCommit==='function')window.__upgradeCommit=s=>{_gapCommit(s);if(s){s.up=Object.assign(s.up||{},{gap:{bloom:!!GF.bloom,bloomThreshold:+GF.bloomThreshold||0,bloomQuality:GF.bloomQuality||'medium',autoSmear:GF.autoSmear!==false}});}};
+const _gapEnter=window.__upgradeEnter;
+if(typeof _gapEnter==='function')window.__upgradeEnter=d=>{
+  _gapEnter(d||{});const g=(d&&d.gap)||{};
+  GF.bloom=!!g.bloom;const th=+g.bloomThreshold;GF.bloomThreshold=Number.isFinite(th)?Math.max(0,Math.min(.95,th)):0;
+  GF.bloomQuality=['low','medium','high'].indexOf(g.bloomQuality)>=0?g.bloomQuality:'medium';GF.autoSmear=g.autoSmear!==false;
+  gapBloomSync();
+};
+const _gapReset=window.__upgradeReset;
+if(typeof _gapReset==='function')window.__upgradeReset=()=>{_gapReset();GF.bloom=false;GF.bloomThreshold=0;GF.bloomQuality='medium';GF.autoSmear=true;gapBloomSync();};
+const _gapSync=window.__upgradeSync;
+if(typeof _gapSync==='function')window.__upgradeSync=()=>{_gapSync();gapBloomSync();};
+gapBloomSync();

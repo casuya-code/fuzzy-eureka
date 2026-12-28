@@ -1171,10 +1171,13 @@ How to place text:
 - **Persistence:** project presets round-trip in project JSON (`fxPresets`); shared library persists locally in the browser.
 - **Limits (pass 2):** shared library is local to the browser (move presets with Export/Import), thumbnails are generated sample previews (not per-layer captures), and presets do not include layer timeline animation/symbols.
 
-### 17.6 VFX physics polish (queue 33 pass 1)
-- **Glow passes:** Glow stack filter supports Passes (1-3) for simple multi-pass bloom.
-- **UI Shatter:** deterministic gravity/floor-bounce/rotation physics (8 frames).
-- **Limits:** no spring camera follow, no limb-only blur, no full physics editor.
+### 17.6 VFX physics polish (queue 33 pass 1 + pass 2)
+- **Camera spring follow (pass 2):** camera Follow has a Spring checkbox plus Stiffness (0.02-1) and Damping (0.05-0.99); deterministic spring integration follows the selected target/socket from frame 0 so the camera lags/settles smoothly. Persists in scene `up`.
+- **Limb-only velocity blur (pass 2):** per-layer `Limbs` checkbox restricts rig velocity blur to arm/leg segments (skips `neck-hip` torso segment). Persists via layer `velblurLimbs`.
+- **Bloom threshold/quality (pass 2):** bloom toggle plus Threshold (0-90%, removes lower-luminance pixels before blur) and Quality (Low/Med/High pass sets). Persists in scene `up.gap`.
+- **Live shatter material/physics (pass 2):** material presets Glass/Wood/Stone, Gravity, Bounce, Spin and Shards count produce different fracture geometry and deterministic 2D motion with floor/side bounce. Persists in scene `up.shatter`.
+- **Pass 1 retained:** Glow stack filter Passes (1-3); 8-frame UI Shatter deterministic gravity/bounce/rotation.
+- **Limits (pass 2):** spring follow affects camera position only (no rotation/zoom spring), limb-only blur is all-limbs (no per-bone mask), bloom is screen-space downsample threshold/quality (no HDR/glow mask), live shatter has no inter-shard collision/material texture editor.
 
 ### 17.7 Waveform region/loop (queue 34 pass 1)
 - **Drag-select:** drag waveform to select From/To frame range; click still scrubs; Alt/Shift set In/Out; edge/handle drags preserved.

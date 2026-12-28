@@ -1,5 +1,5 @@
 /* Studio controls: joint pins, timing, squash, camera and audio upgrades. */
-const UP=window.__UP={follow:false,shake:false,collide:false,target:null,socket:'hip',on2:false,syms:[]};
+const UP=window.__UP={follow:false,shake:false,collide:false,target:null,socket:'hip',on2:false,syms:[],spring:false,springStiff:0.18,springDamp:0.72};
 
 function solvePinnedChains(pose){
   if(!pose||!pose.pins)return pose;
@@ -69,15 +69,41 @@ $('rigSq').onclick=()=>stretchRig(.72,'Squash applied');
 $('rigSt').onclick=()=>stretchRig(1.3,'Stretch applied');
 $('rigScR').onclick=()=>stretchRig(1,'Stretch reset');
 
+function upgradeCamTargetPos(i){
+  const t=window.__upgradeTargetPos?window.__upgradeTargetPos(UP.target,UP.socket,i):null;
+  if(t)return t;
+  const li=isRig(cur.l)?cur.l:LM.findIndex(m=>(m.type==='rig'||m.type==='bone')&&m.v);
+  if(li>=0){const pose=rigPoseFor(i,li)||LM[li].rig;if(pose&&pose.j&&pose.j.hip)return {x:pose.j.hip.x,y:pose.j.hip.y};}
+  return null;
+}
+function upgradeCamSpringAt(i){
+  const n=Math.max(0,Math.floor(+i||0));
+  const k=Math.max(.02,Math.min(1,+(UP.springStiff==null?.18:UP.springStiff)||.18));
+  const damp=Math.max(.05,Math.min(.99,+(UP.springDamp==null?.72:UP.springDamp)||.72));
+  const t0=upgradeCamTargetPos(0);if(!t0)return null;
+  let x=t0.x,y=t0.y,vx=0,vy=0;
+  for(let f=1;f<=n;f++){
+    const tg=upgradeCamTargetPos(f)||{x,y};
+    vx=(vx+(tg.x-x)*k)*damp;vy=(vy+(tg.y-y)*k)*damp;
+    x+=vx;y+=vy;
+  }
+  if((+i||0)>n){
+    const tg=upgradeCamTargetPos(i)||{x,y};
+    vx=(vx+(tg.x-x)*k)*damp;vy=(vy+(tg.y-y)*k)*damp;
+    x+=vx;y+=vy;
+  }
+  return {x,y};
+}
 function upgradeCam(i,cams){
   if(!UP.follow&&!UP.shake&&!UP.collide)return null;
   const base=camAt(i,cams,true)||{x:W/2,y:H/2,z:1,a:0},out={x:base.x,y:base.y,z:base.z,a:base.a||0};
   if(UP.follow){
-    const t=window.__upgradeTargetPos?window.__upgradeTargetPos(UP.target,UP.socket,i):null;
-    if(t){out.x=t.x;out.y=t.y}
-    else{
-      let li=isRig(cur.l)?cur.l:LM.findIndex(m=>(m.type==='rig'||m.type==='bone')&&m.v);
-      if(li>=0){const pose=rigPoseFor(i,li)||LM[li].rig;if(pose&&pose.j&&pose.j.hip){out.x=pose.j.hip.x;out.y=pose.j.hip.y}}
+    if(UP.spring){
+      const s=upgradeCamSpringAt(i);
+      if(s){out.x=s.x;out.y=s.y;}
+    }else{
+      const t=upgradeCamTargetPos(i);
+      if(t){out.x=t.x;out.y=t.y;}
     }
   }
   const decayed=(mag,fi)=>{const d=Math.abs(i-fi);if(d>3)return 0;return mag*Math.pow(.55,d)};
@@ -95,7 +121,11 @@ function upgradeCam(i,cams){
   return out;
 }
 window.__upgradeCam=upgradeCam;
+window.__upgradeCamSpringAt=upgradeCamSpringAt;
 $('camFollow').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.follow;return}UP.follow=e.target.checked;sync();flash(UP.follow?'Camera follows target':'Camera follow off')};
+if($('camSpring'))$('camSpring').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.spring;return}UP.spring=e.target.checked;sync();flash(UP.spring?'Camera spring follow on':'Camera spring follow off')};
+if($('camStiff'))$('camStiff').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(UP.springStiff);return}const v=+e.target.value;if(Number.isFinite(v))UP.springStiff=Math.max(.02,Math.min(1,v));sync();};
+if($('camDamp'))$('camDamp').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(UP.springDamp);return}const v=+e.target.value;if(Number.isFinite(v))UP.springDamp=Math.max(.05,Math.min(.99,v));sync();};
 $('shakeSync').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.shake;return}UP.shake=e.target.checked;sync();flash(UP.shake?'Shake follows flash frames':'Flash shake off')};
 $('collisionShake').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!UP.collide;return}UP.collide=e.target.checked;sync();flash(UP.collide?'Shake follows real collisions':'Collision shake off')};
 $('camTarget').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=UP.target==null?'':String(UP.target);return}UP.target=e.target.value===''?null:+e.target.value;sync();flash('Camera target updated')};
@@ -234,7 +264,7 @@ wave.onpointerup=wave.onpointercancel=()=>{if(!waveScrub)return; const wasHandle
 function fpsValue(){return +$('fps').value||12}
 
 function sceneData(){
-  const d={follow:UP.follow,shake:UP.shake,collide:UP.collide,target:UP.target,socket:UP.socket,on2:UP.on2};
+  const d={follow:UP.follow,shake:UP.shake,collide:UP.collide,target:UP.target,socket:UP.socket,on2:UP.on2,spring:!!UP.spring,springStiff:+UP.springStiff||.18,springDamp:+UP.springDamp||.72};
   if(window.__upgradeSceneData)Object.assign(d,window.__upgradeSceneData());
   if(window.__upgradeDeepSceneData)Object.assign(d,window.__upgradeDeepSceneData());
   return d;
@@ -243,6 +273,9 @@ window.__upgradeCommit=s=>{s.up=sceneData()};
 window.__upgradeEnter=d=>{
   d=d||{};UP.follow=!!d.follow;UP.shake=!!d.shake;UP.collide=!!d.collide;
   UP.target=d.target==null||d.target===''?null:+d.target;UP.socket=d.socket||'hip';UP.on2=!!d.on2;
+  UP.spring=!!d.spring;
+  UP.springStiff=Math.max(.02,Math.min(1,(d.springStiff==null?.18:+d.springStiff)||.18));
+  UP.springDamp=Math.max(.05,Math.min(.99,(d.springDamp==null?.72:+d.springDamp)||.72));
   if(window.__upgradeSceneEnter)window.__upgradeSceneEnter(d);
 };
 window.__upgradeLoad=async d=>{
@@ -251,13 +284,16 @@ window.__upgradeLoad=async d=>{
 };
 window.__upgradeReset=()=>{
   UP.follow=UP.shake=UP.collide=UP.on2=false;UP.target=null;UP.socket='hip';UP.syms=[];
+  UP.spring=false;UP.springStiff=.18;UP.springDamp=.72;
   if(window.__upgradeSceneReset)window.__upgradeSceneReset();
   if(window.__upgradeDeepReset)window.__upgradeDeepReset();
 };
 window.__upgradeHold=()=>UP.on2?2:1;
 window.__upgradeSync=()=>{
   const set=(id,v)=>{const el=$(id);if(el&&el.checked!==v)el.checked=v};
-  set('camFollow',UP.follow);set('shakeSync',UP.shake);set('collisionShake',UP.collide);set('on2All',UP.on2);
+  const setV=(id,v)=>{const el=$(id);if(el&&String(el.value)!==String(v))el.value=String(v)};
+  set('camFollow',UP.follow);set('camSpring',!!UP.spring);setV('camStiff',UP.springStiff);setV('camDamp',UP.springDamp);
+  set('shakeSync',UP.shake);set('collisionShake',UP.collide);set('on2All',UP.on2);
   if(window.__upgradeSceneSync)window.__upgradeSceneSync();
   if(window.__upgradeDeepSync)window.__upgradeDeepSync();
   if(window.__upgradeVecSync)window.__upgradeVecSync();

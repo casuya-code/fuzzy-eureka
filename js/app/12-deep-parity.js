@@ -1,5 +1,5 @@
 /* Deep parity: editable nested timelines, target/collision camera, props, lighting and live shatter. */
-const DEEP=window.__DEEP={live:[],light:{on:false,x:480,y:270}};
+const DEEP=window.__DEEP={live:[],light:{on:false,x:480,y:270},shatter:{material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6}};
 const SOCKETS=['head','neck','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo','center'];
 
 function deepFi(fr){return window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr))}
@@ -186,20 +186,23 @@ function autoPickup(){
 }
 
 function deepSceneData(){
-  return {light:{...DEEP.light},live:DEEP.live.map(b=>{const {_canvas,...rest}=b;return rest})};
+  return {light:{...DEEP.light},live:DEEP.live.map(b=>{const {_canvas,...rest}=b;return rest}),shatter:{...DEEP.shatter}};
 }
 async function deepLoad(d){
   DEEP.live=(d.live||[]).map(b=>({...b,_canvas:null}));
   DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};
+  DEEP.shatter={material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6,...(d.shatter||{})};
   DEEP.nestEdit=null;NEST_BACK=null;
   await Promise.all(DEEP.live.map(async b=>{if(b.src)b._canvas=await img(b.src)}));
 }
-function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2};DEEP.nestEdit=null;NEST_BACK=null}
+function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2};DEEP.shatter={material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6};DEEP.nestEdit=null;NEST_BACK=null}
 function deepSync(){
   const setC=(id,v)=>{const el=$(id);if(el&&el.checked!==v)el.checked=v};
   const setV=(id,v)=>{const el=$(id);if(el&&String(el.value)!==String(v))el.value=v};
   setC('lightOn',DEEP.light.on);setV('lightX',Math.round(DEEP.light.x));setV('lightY',Math.round(DEEP.light.y));
-  setC('velBlurOn',!!(LM[cur.l]&&LM[cur.l].velblur));
+  setC('velBlurOn',!!(LM[cur.l]&&LM[cur.l].velblur));setC('velBlurLimbs',!!(LM[cur.l]&&LM[cur.l].velblurLimbs));
+  const sh=DEEP.shatter||{};
+  setV('shatterMat',sh.material||'glass');setV('shGrav',sh.gravity==null?.18:sh.gravity);setV('shBounce',sh.bounce==null?.55:sh.bounce);setV('shSpin',sh.spin==null?1:sh.spin);setV('shPieces',sh.pieces==null?6:sh.pieces);
   const ct=$('camTarget');if(ct){
     const sig='cam:'+LM.map(m=>m.n).join('|');
     if(ct.dataset.sig!==sig){ct.dataset.sig=sig;ct.innerHTML='<option value="">Active rig</option>'+LM.map((m,i)=>`<option value="${i}">${i+1}. ${m.n}</option>`).join('')}
@@ -297,16 +300,24 @@ $('lightOn').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.
 $('lightX').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(Math.round(DEEP.light.x));return}DEEP.light.x=+e.target.value||0;save();render()};
 $('lightY').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(Math.round(DEEP.light.y));return}DEEP.light.y=+e.target.value||0;save();render()};
 $('velBlurOn').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!(LM[cur.l]&&LM[cur.l].velblur);return}if(!LM[cur.l])return;LM[cur.l].velblur=e.target.checked;save();render()};
+$('velBlurLimbs') && ($('velBlurLimbs').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!(LM[cur.l]&&LM[cur.l].velblurLimbs);return}if(!LM[cur.l])return;LM[cur.l].velblurLimbs=e.target.checked;save();render();flash(LM[cur.l].velblurLimbs?'Velocity blur: limbs only':'Velocity blur: all rig segments')});
+const SHATTER_PRESETS={glass:{gravity:0.18,bounce:0.55,spin:1,pieces:6},wood:{gravity:0.28,bounce:0.25,spin:0.45,pieces:5},stone:{gravity:0.42,bounce:0.30,spin:0.25,pieces:9}};
+window.__shatterPresets=SHATTER_PRESETS;
+$('shatterMat') && ($('shatterMat').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=(DEEP.shatter&&DEEP.shatter.material)||'glass';return}const m=SHATTER_PRESETS[e.target.value]?e.target.value:'glass';DEEP.shatter=Object.assign({material:m},SHATTER_PRESETS[m]);save();sync();render();flash('Shatter material: '+m)});
+$('shGrav') && ($('shGrav').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.gravity);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.gravity=Math.max(0,Math.min(1.5,v));save();render()});
+$('shBounce') && ($('shBounce').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.bounce);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.bounce=Math.max(0,Math.min(.92,v));save();render()});
+$('shSpin') && ($('shSpin').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.spin);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.spin=Math.max(0,Math.min(4,v));save();render()});
+$('shPieces') && ($('shPieces').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.pieces);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.pieces=Math.max(3,Math.min(16,Math.round(v)));save();render()});
 $('liveShatter').onclick=liveShatter;
 $('liveClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;DEEP.live=[];sync();render();flash('Live shatter cleared')};
 
 window.__upgradeDeepSceneData=deepSceneData;
-window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.nestEdit=null;NEST_BACK=null; if(typeof nestStatus==='function') nestStatus('Symbol edit: not editing.');};
+window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.shatter={material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6,...(d.shatter||{})};DEEP.nestEdit=null;NEST_BACK=null; if(typeof nestStatus==='function') nestStatus('Symbol edit: not editing.');};
 window.__upgradeDeepLoad=deepLoad;
 window.__upgradeDeepReset=deepReset;
 window.__upgradeDeepSync=deepSync;
 window.__upgradeNestedSync=nestedSync;
-window.__upgradeDeepLM=m=>({velblur:!!m.velblur});
+window.__upgradeDeepLM=m=>({velblur:!!m.velblur,velblurLimbs:!!m.velblurLimbs});
 const _sceneDraw=window.__upgradeSceneDraw;
 window.__upgradeSceneDraw=(c,fi)=>{ if(_sceneDraw)_sceneDraw(c,fi); drawNested(c,fi); };
 window.__upgradeDeepDraw=drawLive;
