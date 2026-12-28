@@ -476,14 +476,24 @@ page.select_option('#fwCueSel', 'fx:0')
 page.fill('#fwCueName', 'Whoosh')
 page.fill('#fwCueFrame', '1')
 page.fill('#fwCueDur', '0.5')
+page.fill('#fwCueFadeIn', '0.1')
+page.fill('#fwCueFadeOut', '0.2')
 page.click('#fwCueApply')
 page.wait_for_timeout(80)
-fx_edit = page.evaluate("() => ({ n: FX[0].n, f: FX[0].f, dur: FX[0].dur })")
-ok('cue bar edits FX clip name, frame and duration', fx_edit['n'] == 'Whoosh' and fx_edit['f'] == 0 and abs(fx_edit['dur'] - 0.5) < 1e-6, fx_edit)
+fx_edit = page.evaluate("() => ({ n: FX[0].n, f: FX[0].f, dur: FX[0].dur, fi: FX[0].fadeIn || 0, fo: FX[0].fadeOut || 0 })")
+ok('cue bar edits FX clip name, frame, duration and fades', fx_edit['n'] == 'Whoosh' and fx_edit['f'] == 0 and abs(fx_edit['dur'] - 0.5) < 1e-6 and abs(fx_edit['fi'] - 0.1) < 1e-6 and abs(fx_edit['fo'] - 0.2) < 1e-6, fx_edit)
+page.select_option('#fwCueSel', 'beat:1')
+page.wait_for_timeout(40)
+fade_disabled = page.evaluate("() => ({ dur: document.getElementById('fwCueDur').disabled, fi: document.getElementById('fwCueFadeIn').disabled, fo: document.getElementById('fwCueFadeOut').disabled })")
+ok('cue bar disables duration/fade inputs for beat cues', fade_disabled['dur'] and fade_disabled['fi'] and fade_disabled['fo'], fade_disabled)
+page.select_option('#fwCueSel', 'fx:0')
+page.wait_for_timeout(40)
+fade_sync = page.evaluate("() => ({ fi: document.getElementById('fwCueFadeIn').value, fo: document.getElementById('fwCueFadeOut').value })")
+ok('cue bar fade inputs sync to selected FX clip', fade_sync['fi'] == '0.10' and fade_sync['fo'] == '0.20', fade_sync)
 page.click('#undo')
 page.wait_for_timeout(60)
-fx_edit_u = page.evaluate("() => ({ n: FX[0].n, f: FX[0].f, dur: FX[0].dur })")
-ok('undo restores FX clip after cue bar edit', fx_edit_u['n'] == 'Old' and fx_edit_u['f'] == 2 and abs(fx_edit_u['dur'] - 0.08) < 0.005, fx_edit_u)
+fx_edit_u = page.evaluate("() => ({ n: FX[0].n, f: FX[0].f, dur: FX[0].dur, fi: FX[0].fadeIn || 0, fo: FX[0].fadeOut || 0 })")
+ok('undo restores FX clip after cue bar edit', fx_edit_u['n'] == 'Old' and fx_edit_u['f'] == 2 and abs(fx_edit_u['dur'] - 0.08) < 0.005 and fx_edit_u['fi'] == 0 and fx_edit_u['fo'] == 0, fx_edit_u)
 
 # Cue bar renames/moves beat cue.
 page.select_option('#fwCueSel', 'beat:1')
@@ -518,6 +528,27 @@ page.click('#undo')
 page.wait_for_timeout(60)
 fx_rest = page.evaluate("() => ({ len: (SC[si].fx || []).length, d: SC[si].fx[0] && SC[si].fx[0].d, n: SC[si].fx[0] && SC[si].fx[0].n })")
 ok('undo restores deleted FX clip with payload', fx_rest['len'] == 1 and bool(fx_rest['d']) and fx_rest['n'] == 'Old', fx_rest)
+# FX clip fadeIn/fadeOut and trim round-trip pack/unpack; shared clipPlan math matches.
+fx_fade_rt = page.evaluate("""async () => {
+  const c = SC[si].fx[0];
+  c.dur = 0.4; c.v = 0.5; c.fadeIn = 0.1; c.fadeOut = 0.15;
+  commit();
+  const p = pack();
+  const rawFx = p.scenes[0].fx[0];
+  await unpack(JSON.parse(JSON.stringify(p)));
+  await new Promise(r=>setTimeout(r,60));
+  const c2 = SC[si].fx[0];
+  const cp = AvaAudioMix.clipPlan({ clip: c2, start: 1, sourceDur: 2, sceneDur: 5, trackVol: 0.8, amix: {} });
+  return { raw: rawFx, rt: { dur: c2.dur, v: c2.v, fi: c2.fadeIn, fo: c2.fadeOut }, plan: { start: cp.start, end: cp.end, vol: cp.vol, fi: cp.fi, fo: cp.fo, g0: AvaAudioMix.gainAt(cp, 1), gMid: AvaAudioMix.gainAt(cp, 1.3), gEnd: AvaAudioMix.gainAt(cp, 1.4), gIn: AvaAudioMix.gainAt(cp, 1.1) } };
+}""")
+ok('FX clip trim/volume/fades persist through pack/unpack',
+   abs(fx_fade_rt['raw'].get('dur', 0) - 0.4) < 1e-6 and abs(fx_fade_rt['raw'].get('fadeIn', 0) - 0.1) < 1e-6 and abs(fx_fade_rt['raw'].get('fadeOut', 0) - 0.15) < 1e-6 and
+   abs(fx_fade_rt['rt']['dur'] - 0.4) < 1e-6 and abs(fx_fade_rt['rt']['v'] - 0.5) < 1e-6 and abs(fx_fade_rt['rt']['fi'] - 0.1) < 1e-6 and abs(fx_fade_rt['rt']['fo'] - 0.15) < 1e-6,
+   fx_fade_rt)
+ok('FX clip plan honors trim, gain, track volume and fades',
+   abs(fx_fade_rt['plan']['vol'] - 0.4) < 1e-6 and abs(fx_fade_rt['plan']['fi'] - 0.1) < 1e-6 and abs(fx_fade_rt['plan']['fo'] - 0.15) < 1e-6 and
+   abs(fx_fade_rt['plan']['end'] - 1.4) < 1e-6 and fx_fade_rt['plan']['g0'] == 0 and abs(fx_fade_rt['plan']['gIn'] - 0.4) < 1e-6 and abs(fx_fade_rt['plan']['gMid'] - (0.4 * 0.1 / 0.15)) < 1e-6 and fx_fade_rt['plan']['gEnd'] == 0,
+   fx_fade_rt)
 page.evaluate("() => drawWave()")
 page.wait_for_timeout(60)
 

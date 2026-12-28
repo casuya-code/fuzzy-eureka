@@ -146,6 +146,57 @@
   }
   function toNum(v) { const n = +v; return Number.isFinite(n) ? n : 0; }
 
+  /* Plan an FX clip placed on the FX track ('f').
+     o = {clip, start, sourceDur, sceneDur, trackVol, trackMuted, amix, afIn, afOut}
+     clip = {dur, v, fadeIn, fadeOut, muted}
+     - clip.dur trims the clip from the start (never past sourceDur); absent/0 = full source.
+     - clip.v is a 0..1 clip gain (legacy 0..100 values are normalized).
+     - clip.fadeIn/fadeOut are linear fades inside the trimmed clip window (clamped, non-overlapping).
+     - trackVol/amix/afIn/afOut apply the FX track fader, solo/mute and scene fades.
+     Returns a plan compatible with gainAt/breakpoints/slice. */
+  function clipPlan(o) {
+    o = o || {};
+    const c = (o.clip && typeof o.clip === 'object') ? o.clip : {};
+    const amix = normAmix(o.amix);
+    const tr = amix.f;
+    const muted = !!(o.trackMuted || c.muted);
+    const aud = audible(amix, 'f', muted);
+    const sourceDur = pos(o.sourceDur);
+    const start = pos(o.start);
+    const sceneDur = pos(o.sceneDur);
+    const rawDur = pos(c.dur) || sourceDur;
+    const clipDur = sourceDur > 0 ? Math.min(rawDur, sourceDur) : rawDur;
+    let end = start + clipDur;
+    if (sceneDur > 0) end = Math.min(end, sceneDur);
+    const empty = !(sourceDur > 0) || !(clipDur > 0) || !(end > start + 1e-9);
+    let vRaw = (c.v == null) ? 1 : num(c.v, 1);
+    if (vRaw > 1.5) vRaw = vRaw / 100; // tolerate legacy 0..100 clip gains
+    const clipVol = Math.max(0, vRaw);
+    const trackVol = Math.max(0, num(o.trackVol == null ? 1 : o.trackVol, 1));
+    const fi = Math.min(pos(c.fadeIn), clipDur);
+    const fo = Math.min(pos(c.fadeOut), Math.max(0, clipDur - fi));
+    return {
+      key: 'f',
+      audible: aud && !empty,
+      muted: muted,
+      empty: empty,
+      vol: clipVol * trackVol,
+      delay: start,
+      start: start,
+      end: end,
+      sceneDur: sceneDur,
+      afIn: pos(o.afIn),
+      afOut: pos(o.afOut),
+      ti: 0,
+      to: 0,
+      fi: fi,
+      fo: fo,
+      solo: tr.solo,
+      sourceDur: sourceDur,
+      anySolo: anySolo(amix)
+    };
+  }
+
   const api = {
     KEYS: KEYS,
     normTrack: normTrack,
@@ -153,6 +204,7 @@
     anySolo: anySolo,
     audible: audible,
     plan: plan,
+    clipPlan: clipPlan,
     gainAt: gainAt,
     breakpoints: breakpoints,
     slice: slice

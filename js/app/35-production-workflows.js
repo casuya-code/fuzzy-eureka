@@ -835,12 +835,15 @@
     var ae = document.activeElement;
     if (bar && !force && ae && bar.contains(ae) && ae.tagName === 'INPUT') return;
     var nameEl = document.getElementById('fwCueName'), frEl = document.getElementById('fwCueFrame'), durEl = document.getElementById('fwCueDur');
+    var fiEl = document.getElementById('fwCueFadeIn'), foEl = document.getElementById('fwCueFadeOut');
     var m = cueMetrics();
     var val = sel.value;
     if (!val || !m) {
       if (nameEl) nameEl.value = '';
       if (frEl) frEl.value = '';
       if (durEl) { durEl.value = ''; durEl.disabled = true; }
+      if (fiEl) { fiEl.value = ''; fiEl.disabled = true; }
+      if (foEl) { foEl.value = ''; foEl.disabled = true; }
       return;
     }
     var parts = val.split(':'), kind = parts[0], idx = +parts[1];
@@ -850,12 +853,16 @@
       if (nameEl) nameEl.value = f.label || '';
       if (frEl) frEl.value = String(idx + 1);
       if (durEl) { durEl.value = ''; durEl.disabled = true; }
+      if (fiEl) { fiEl.value = ''; fiEl.disabled = true; }
+      if (foEl) { foEl.value = ''; foEl.disabled = true; }
     } else if (kind === 'fx') {
       var c = (m.s.fx || [])[idx];
       if (!c) { sel.value = ''; return; }
       if (nameEl) nameEl.value = c.n || c.name || '';
       if (frEl) frEl.value = String((+c.f || 0) + 1);
       if (durEl) { durEl.disabled = false; durEl.value = (+c.dur || 0.4).toFixed(2); }
+      if (fiEl) { fiEl.disabled = false; fiEl.value = (+c.fadeIn || 0).toFixed(2); }
+      if (foEl) { foEl.disabled = false; foEl.value = (+c.fadeOut || 0).toFixed(2); }
     }
   }
   function refreshCueBar(force) {
@@ -988,9 +995,12 @@
     if (!m) return;
     var parts = sel.value.split(':'), kind = parts[0], idx = +parts[1];
     var nameEl = document.getElementById('fwCueName'), frEl = document.getElementById('fwCueFrame'), durEl = document.getElementById('fwCueDur');
+    var fiEl = document.getElementById('fwCueFadeIn'), foEl = document.getElementById('fwCueFadeOut');
     var name = ((nameEl && nameEl.value) || '').trim();
     var frIn = +((frEl && frEl.value) || 0);
     var durIn = +((durEl && durEl.value) || 0);
+    var fiIn = +((fiEl && fiEl.value) || 0);
+    var foIn = +((foEl && foEl.value) || 0);
     var len = m.fr.length;
     if (kind === 'beat') {
       if (!m.fr[idx] || !m.fr[idx].beat) return say('Beat cue no longer exists');
@@ -1018,10 +1028,14 @@
       if (!c) return say('FX clip no longer exists');
       var newF = Math.max(0, Math.min(len - 1, (frIn || 1) - 1));
       var newDur = Math.max(1 / m.fps, Number.isFinite(durIn) && durIn > 0 ? durIn : 0.4);
+      var newFi = Math.max(0, Math.min(newDur, Number.isFinite(fiIn) ? fiIn : 0));
+      var newFo = Math.max(0, Math.min(newDur - newFi, Number.isFinite(foIn) ? foIn : 0));
       wsRun('Edit FX clip', function () {
         c.n = name || 'FX';
         c.f = newF;
         c.dur = +newDur.toFixed(4);
+        if (newFi > 0) c.fadeIn = +newFi.toFixed(4); else delete c.fadeIn;
+        if (newFo > 0) c.fadeOut = +newFo.toFixed(4); else delete c.fadeOut;
       });
       if (typeof sync === 'function') sync();
       if (typeof save === 'function') save();

@@ -132,4 +132,53 @@ approx(slTail.offset, 4); // scene 5 - delay 1
 approx(slTail.dur, 0.75); // until end 5.75
 approx(AM.gainAt(p, 5.75), 0);
 
+// ---- clipPlan: FX clip trim, clip gain, clip fades, track fader/solo/mute ----
+const cEmpty = AM.clipPlan({ clip: { dur: 1, v: 1 }, start: 0, sourceDur: 2, sceneDur: 5 });
+assert.strictEqual(cEmpty.audible, true);
+approx(cEmpty.end, 1);
+approx(cEmpty.vol, 1);
+const cTrim = AM.clipPlan({
+  clip: { dur: 1.5, v: 0.5, fadeIn: 0.5, fadeOut: 0.5 },
+  start: 2, sourceDur: 4, sceneDur: 10, trackVol: 0.8,
+  amix: {}, afIn: 0, afOut: 0
+});
+assert.strictEqual(cTrim.audible, true);
+approx(cTrim.start, 2); approx(cTrim.end, 3.5); approx(cTrim.vol, 0.4);
+approx(AM.gainAt(cTrim, 1.9), 0);
+approx(AM.gainAt(cTrim, 2), 0);
+approx(AM.gainAt(cTrim, 2.25), 0.2);
+approx(AM.gainAt(cTrim, 3), 0.4);
+approx(AM.gainAt(cTrim, 3.5), 0);
+const cbp = AM.breakpoints(cTrim, 0, 10, 1);
+assert.deepStrictEqual(cbp.map(x => x[0]), [2, 2.5, 3, 3.5]);
+approx(cbp[1][1], 0.4); approx(cbp[2][1], 0.4); approx(cbp[3][1], 0);
+const csl = AM.slice(cTrim, 2.5, 10);
+assert.strictEqual(csl.silent, false);
+approx(csl.at, 0); approx(csl.dur, 1); approx(csl.offset, 0.5);
+assert.deepStrictEqual(csl.points.map(x => x[0]), [0, 0.5, 1]);
+// clip longer than source is clamped; absent dur uses full source
+const cFull = AM.clipPlan({ clip: { dur: 9, v: 1 }, start: 0, sourceDur: 3, sceneDur: 10 });
+approx(cFull.end, 3);
+const cNoDur = AM.clipPlan({ clip: {}, start: 1, sourceDur: 3, sceneDur: 10 });
+approx(cNoDur.end, 4); approx(cNoDur.vol, 1);
+// scene end clips the clip window
+const cSceneEnd = AM.clipPlan({ clip: { dur: 5, v: 1 }, start: 4, sourceDur: 10, sceneDur: 6 });
+approx(cSceneEnd.end, 6);
+// overlapping fades are clamped to be non-overlapping
+const cFade = AM.clipPlan({ clip: { dur: 1.2, fadeIn: 1, fadeOut: 1, v: 1 }, start: 0, sourceDur: 2, sceneDur: 5 });
+approx(cFade.fi, 1); approx(cFade.fo, 0.2);
+// legacy 0..100 clip gain normalized; mute/solo respected on FX track
+const cLegacy = AM.clipPlan({ clip: { v: 50 }, start: 0, sourceDur: 2, sceneDur: 5 });
+approx(cLegacy.vol, 0.5);
+assert.strictEqual(AM.clipPlan({ clip: { v: 1, muted: true }, start: 0, sourceDur: 2, sceneDur: 5 }).audible, false);
+const soloD = AM.normAmix({ d: { solo: true } });
+assert.strictEqual(AM.clipPlan({ clip: { v: 1 }, start: 0, sourceDur: 2, sceneDur: 5, amix: soloD }).audible, false);
+const soloF = AM.normAmix({ f: { solo: true } });
+assert.strictEqual(AM.clipPlan({ clip: { v: 1 }, start: 0, sourceDur: 2, sceneDur: 5, amix: soloF }).audible, true);
+// scene fade in/out envelope applies to clip gain too
+const cAf = AM.clipPlan({ clip: { dur: 4, v: 1 }, start: 1, sourceDur: 4, sceneDur: 5, afIn: 2, afOut: 1 });
+approx(AM.gainAt(cAf, 1), 0.5); // half-way through scene fade-in at t=1
+approx(AM.gainAt(cAf, 2), 1);
+approx(AM.gainAt(cAf, 4.5), 0.5);
+
 console.log('Audio mix engine tests OK.');
