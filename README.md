@@ -61,7 +61,7 @@ Browser-based 2D flipbook/animation studio (vanilla HTML/CSS/JS + canvas) with a
 
 Open `procedural-suite.html` to access the integrated procedural generation engine.
 
-*(Screenshot pending: add `assets/procedural-suite.png` manually to view)*
+![Procedural Suite UI](assets/procedural-suite.png)
 
 The suite allows real-time tuning and export of high-quality, transparent PNG sequences (Shockwaves, Sparks, Lightning, Smoke, Rain, etc.) for direct import into your Flipbook Studio projects.
 
