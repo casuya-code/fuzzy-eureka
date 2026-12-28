@@ -133,7 +133,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-28.174';
+const USER_MANUAL_VERSION='2026-12-28.175';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -475,7 +475,7 @@ const USER_MANUAL_SECTIONS=[
     ['Symbol instances: proportions, replace, break link','In Symbols, Scale X is symZ and Scale Y is symSY. Keep proportions mirrors both values; turn it off for independent squash/stretch. Apply writes X/Y scale to the selected instance (or symbol default). Break link bakes that instance animation into independent raster frames on the layer (keep timeline transforms editable). Replace with + Replace everywhere repoints every instance of the current symbol, including nested symbol sources and other scenes, to the target symbol.'],
     ['Non-destructive vector cleanup','With a frame/layer containing vector strokes, use Vector Path > Stroke cleanup. Thickness % and Smoothing % are re-applied from the stored original geometry/style; Recolor optionally sets a new color. Reset to original restores the original points, width and color. Selected strokes are targeted when a vector selection exists, otherwise all strokes on the active frame/layer.'],
     ['Action beats, squash/stretch/smear and comparison','In FX > Action Beats, Compare & Preflight, Squash/Stretch write editable transform keys on the current frame (rig layers use the rig squash/stretch controls), Smear inserts a blended follow-through frame, and Reset clears the key. Side-by-side compare shows the current frame beside the previous/next beat key or the imported reference image. Key ghost on canvas overlays the previous/next key pose of the active layer (blue/orange tint) and Motion arc draws the sampled path with key dots; overlays are editor-only and never exported.'],
-    ['Export preflight and interchange limits','Run export preflight to list scene stats, missing symbol links, hidden/guide layers, baked filters/masks, rig/vector counts, audio cues and format-specific limitations (Project JSON, PNG/spritesheet, WebM/MP4, GIF/APNG, SVG, Lottie, standalone HTML). Import limits: PSD/AI/PDF are best-effort, SWF/FLA are not executed directly, and video import is for Pose Capture reference.'],
+    ['Export preflight and interchange limits','Run export preflight to list scene stats, missing symbol links, blank frames, hidden/guide layers, baked filters/masks, rig/vector counts, audio cues and format-specific limitations (Project JSON, PNG/spritesheet, WebM/MP4, GIF/APNG, SVG, Lottie, standalone HTML). Import limits: PSD/AI/PDF are best-effort, SWF/FLA are not executed directly, and video import is for Pose Capture reference.'],
     ['Project round-trip fields','Beat labels, non-uniform symbol scale/proportion flags and vector cleanup originals persist in .flipbook.json. Existing label/comment/color/timing/layer/audio fields keep their previous behavior.']
   ]}
 ];

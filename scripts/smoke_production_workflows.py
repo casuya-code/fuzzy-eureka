@@ -330,6 +330,60 @@ ok('preflight HTML has compatibility table', 'Format' in page.inner_text('#fwPre
 page.click('#fwPreflightRefresh')
 ok('inline preflight report populated', 'Project JSON' in page.inner_text('#fwPreflightOut'))
 
+# Actionable preflight: goto + fix shortcuts.
+goto_btn = page.query_selector('#fwPreflightOut [data-fw-act="goto"]')
+ok('preflight issues render actionable goto buttons', goto_btn is not None)
+if goto_btn:
+    tgt = goto_btn.evaluate("b => ({ f: b.dataset.fwFrame, l: b.dataset.fwLayer })")
+    goto_btn.click()
+    page.wait_for_timeout(50)
+    cur_after = page.evaluate("() => ({ f: cur.f, l: cur.l })")
+    ok('clicking preflight goto jumps to affected frame/layer',
+       (tgt['f'] == '' or cur_after['f'] == int(tgt['f'])) and (tgt['l'] == '' or cur_after['l'] == int(tgt['l'])), [tgt, cur_after])
+
+# Missing-symbol error gets a fix button; undo restores the broken link state.
+page.evaluate("() => { LM[2].symId = 'missingSym'; sync(); }")
+page.click('#fwPreflightRefresh')
+miss = page.evaluate("() => window.__fwPreflight().issues.filter(i => i.level === 'error').map(i => i.text)")
+ok('preflight catches missing symbol link', any('Missing symbol' in t for t in miss), miss)
+page.click('#fwPreflightOut [data-fw-fix="breakMissing"]')
+fixed = page.evaluate("() => ({ type: LM[2].type, symId: LM[2].symId || null, errs: window.__fwPreflight().issues.filter(i => i.level === 'error').length })")
+ok('break missing links fix removes preflight error', fixed['type'] == 'raster' and fixed['symId'] is None and fixed['errs'] == 0, fixed)
+page.click('#undo')
+restored_missing = page.evaluate("() => ({ type: LM[2].type, symId: LM[2].symId || null })")
+ok('undo restores missing symbol link after fix', restored_missing['type'] == 'symbol' and restored_missing['symId'] == 'missingSym', restored_missing)
+page.evaluate("() => { LM[2].type = 'symbol'; LM[2].symId = 'symB'; sync(); }")
+
+# Guide/hidden warning gets an undoable clear-flags fix.
+page.evaluate("() => { const m={n:'Guide',v:0,o:1,type:'raster',guide:true,blend:'source-over'}; LM.push(m); frames.forEach(f=>f.c.push(mk())); sync(); }")
+page.click('#fwPreflightRefresh')
+ok('preflight flags guide/hidden layer', page.evaluate("() => !!document.querySelector('#fwPreflightOut [data-fw-fix=\"clearGuideHidden\"]')"))
+page.click('#fwPreflightOut [data-fw-fix="clearGuideHidden"]')
+gh_fixed = page.evaluate("() => ({ v: LM[3].v, guide: !!LM[3].guide, hasIssue: window.__fwPreflight().issues.some(i => /guide.hidden/.test(i.text)) })")
+ok('clear guide/hidden fix removes warning flags', gh_fixed['v'] == 1 and not gh_fixed['guide'] and not gh_fixed['hasIssue'], gh_fixed)
+page.click('#undo')
+gh_undo = page.evaluate("() => ({ v: LM[3].v, guide: !!LM[3].guide })")
+ok('undo restores guide/hidden flags', gh_undo['v'] == 0 and gh_undo['guide'], gh_undo)
+page.evaluate("() => { LM.pop(); frames.forEach(f=>f.c.pop()); sync(); }")
+
+# Blank-frame fix deletes visually blank frames and undo restores them.
+page.evaluate("() => { cur.f = 1; frames[1].c.forEach(c => c.getContext('2d').clearRect(0,0,c.width,c.height)); delete frames[1].v; delete frames[1].rig; delete frames[1].txt; SC[si].layerTimeline = {}; sync(); }")
+page.click('#fwPreflightRefresh')
+blank_btns = page.query_selector_all('#fwPreflightOut [data-fw-fix="removeBlanks"]')
+ok('preflight reports blank frames with delete shortcut', len(blank_btns) > 0)
+if blank_btns:
+    n_before = page.evaluate("() => frames.length")
+    blank_btns[0].click()
+    page.wait_for_timeout(80)
+    n_after = page.evaluate("() => frames.length")
+    left_blank = page.evaluate("() => window.__fwPreflight().issues.some(i => /blank frame/.test(i.text))")
+    ok('delete blank frames fix removes blank exposures', n_after < n_before and not left_blank, [n_before, n_after, left_blank])
+    page.click('#undo')
+    page.wait_for_timeout(80)
+    n_undo = page.evaluate("() => frames.length")
+    ok('undo restores frames after blank-frame fix', n_undo == n_before, [n_before, n_undo])
+
+
 # Beat/label cues round-trip pack -> unpack.
 page.evaluate("() => { cur.f = 2; frames[2].beat='impact'; frames[2].label='Impact'; frames[2].labelColor='#f87171'; save(); }")
 rt = page.evaluate("""async () => {

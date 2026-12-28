@@ -748,6 +748,25 @@
   /* ---------------------------------------------------------------------
      Export / interchange preflight + limitation reporting.
   --------------------------------------------------------------------- */
+  function frameVisuallyBlank(f) {
+    if (!f) return true;
+    if (f.txt && f.txt.length) return false;
+    if (f.v) {
+      for (var vk in f.v) if (Array.isArray(f.v[vk]) && f.v[vk].length) return false;
+    }
+    if (f.rig) {
+      for (var rk in f.rig) { var rv = f.rig[rk]; if (rv && (Array.isArray(rv) ? rv.length : (typeof rv === 'object' ? Object.keys(rv).length : true))) return false; }
+    }
+    for (var i = 0; i < (f.c || []).length; i++) {
+      var c = f.c[i];
+      if (!c || !c.getContext) continue;
+      try {
+        var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        for (var k = 3; k < d.length; k += 32) if (d[k] > 0) return false;
+      } catch (e) { return false; }
+    }
+    return true;
+  }
   function buildPreflight() {
     var scene = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : null;
     var fr = (scene && scene.frames) || [];
@@ -757,18 +776,21 @@
     var beats = [], labels = [];
     fr.forEach(function (f, i) { if (f && f.beat) beats.push({ f: i + 1, beat: f.beat }); if (f && f.label) labels.push({ f: i + 1, label: f.label }); });
     var symInstances = 0, missingSymbols = [], rigLayers = 0, vectorStrokes = 0, hiddenLayers = 0, guides = 0, filters = 0, masks = 0, missingSymbolSet = {};
-    lm.forEach(function (m) {
+    var firstMissingLayer = -1, firstGuideHiddenLayer = -1, firstFilteredLayer = -1, firstMaskedLayer = -1, firstRigLayer = -1, firstSymLayer = -1;
+    lm.forEach(function (m, li) {
       if (!m) return;
       if (m.type === 'symbol') {
         symInstances++;
-        if (!(typeof symFind === 'function' && symFind(m.symId))) { missingSymbolSet[m.symId || '(none)'] = 1; }
+        if (firstSymLayer < 0) firstSymLayer = li;
+        if (!(typeof symFind === 'function' && symFind(m.symId))) { missingSymbolSet[m.symId || '(none)'] = 1; if (firstMissingLayer < 0) firstMissingLayer = li; }
       }
-      if (m.type === 'rig' || m.type === 'bone') rigLayers++;
+      if (m.type === 'rig' || m.type === 'bone') { rigLayers++; if (firstRigLayer < 0) firstRigLayer = li; }
       if (m.v === 0) hiddenLayers++;
       if (m.guide) guides++;
-      if (Array.isArray(m.fxStack) && m.fxStack.length) filters += m.fxStack.length;
-      else if (+m.blur || +m.chroma || +m.glow || +m.shadow || +m.tintAmt || (+m.sat !== 100 && m.sat != null) || +m.hue || (+m.bri !== 100 && m.bri != null) || (+m.con !== 100 && m.con != null) || m.inv) filters++;
-      if ((m.mask != null) || (Array.isArray(m.masks) && m.masks.length)) masks++;
+      if ((m.v === 0 || m.guide) && firstGuideHiddenLayer < 0) firstGuideHiddenLayer = li;
+      if (Array.isArray(m.fxStack) && m.fxStack.length) { filters += m.fxStack.length; if (firstFilteredLayer < 0) firstFilteredLayer = li; }
+      else if (+m.blur || +m.chroma || +m.glow || +m.shadow || +m.tintAmt || (+m.sat !== 100 && m.sat != null) || +m.hue || (+m.bri !== 100 && m.bri != null) || (+m.con !== 100 && m.con != null) || +m.inv) { filters++; if (firstFilteredLayer < 0) firstFilteredLayer = li; }
+      if ((m.mask != null) || (Array.isArray(m.masks) && m.masks.length)) { masks++; if (firstMaskedLayer < 0) firstMaskedLayer = li; }
     });
     fr.forEach(function (f) {
       if (!f || !f.v) return;
@@ -777,25 +799,29 @@
     missingSymbols = Object.keys(missingSymbolSet);
     var audio = { dialogue: !!(scene && (scene.auD || scene.au)), music: !!(scene && (scene.au2D || scene.au2)), fxTrack: !!(scene && (scene.au3D || scene.au3)), fxClips: (scene && Array.isArray(scene.fx)) ? scene.fx.filter(function (c) { return c && (c.d || c.b); }).length : 0 };
     var issues = [];
+    var firstBeatFrame = beats.length ? beats[0].f - 1 : -1;
+    var firstClipFrame = -1;
+    if (scene && Array.isArray(scene.fx)) { for (var ci = 0; ci < scene.fx.length; ci++) if (scene.fx[ci] && (scene.fx[ci].d || scene.fx[ci].b)) { firstClipFrame = Math.max(0, +scene.fx[ci].f || 0); break; } }
     if (!fr.length) issues.push({ level: 'error', text: 'Scene has no frames.' });
     if (!lm.length) issues.push({ level: 'error', text: 'Scene has no layers.' });
-    if (missingSymbols.length) issues.push({ level: 'error', text: 'Missing symbol definition(s): ' + missingSymbols.join(', ') + '. Restore them or replace/break the instance links before export.' });
+    if (missingSymbols.length) issues.push({ level: 'error', text: 'Missing symbol definition(s): ' + missingSymbols.join(', ') + '. Restore them or replace/break the instance links before export.', layer: firstMissingLayer, card: 'symbols', fix: { kind: 'breakMissing', label: 'Break missing link(s)' } });
     if (fps <= 0) issues.push({ level: 'error', text: 'FPS must be greater than zero.' });
-    var blank = 0;
-    fr.forEach(function (f) {
-      if (!f) { blank++; return; }
-      var has = (f.v && Object.keys(f.v).length) || (f.rig && Object.keys(f.rig).length) || (f.txt && f.txt.length) || ((f.c || []).some(function (c) { return c && c.width; }));
-      if (!has) blank++;
-    });
-    if (blank === fr.length && fr.length) issues.push({ level: 'warn', text: 'Every frame is blank; exported video will show only the background.' });
-    if (aud.fxClips && !audio.fxTrack && !scene.au3D) issues.push({ level: 'info', text: 'FX clips are present; their timing is saved as frame-based clips and exported inside video/audio mix paths.' });
-    if (beats.length) issues.push({ level: 'info', text: beats.length + ' beat cue(s) marked: ' + beats.slice(0, 8).map(function (b) { var bi = beatInfo(b.beat); return 'f' + b.f + ' ' + (bi ? bi.short : b.beat); }).join(', ') + (beats.length > 8 ? '...' : '') + '. Beat colors/labels are editor+PNG/HTML aids, not burned into video frames.' });
-    if (guides || hiddenLayers) issues.push({ level: 'info', text: (guides + hiddenLayers) + ' guide/hidden layer(s) are omitted from exports by design.' });
-    if (filters) issues.push({ level: 'warn', text: filters + ' layer effect(s) are baked in PNG/video/HTML exports; SVG/Lottie exports may rasterize or approximate them.' });
-    if (masks) issues.push({ level: 'info', text: masks + ' masked layer(s) are baked in raster/video exports and may be flattened in Lottie/SVG.' });
-    if (rigLayers) issues.push({ level: 'info', text: rigLayers + ' rig layer(s): PNG/video/HTML use the shared renderer; SVG renders rig geometry but props/captions remain raster.' });
-    if (symInstances) issues.push({ level: 'info', text: symInstances + ' symbol instance(s) are rendered live from library definitions; breaking a link bakes frames into raster drawings.' });
-    if (audio.dialogue || audio.music || audio.fxTrack || audio.fxClips) issues.push({ level: 'info', text: 'Audio is preserved in project JSON and mixed into video exports; GIF/APNG have no native audio (use the WAV sidecar), and SVG/PNG export is silent.' });
+    var blankIdx = [];
+    fr.forEach(function (f, fi) { if (frameVisuallyBlank(f)) blankIdx.push(fi); });
+    if (blankIdx.length) {
+      var allBlank = blankIdx.length === fr.length;
+      issues.push({ level: allBlank ? 'warn' : 'info', frame: blankIdx[0],
+        text: (allBlank ? 'Every frame is blank; exported video will show only the background.' : blankIdx.length + ' blank frame(s): ' + blankIdx.slice(0, 10).map(function (i) { return 'f' + (i + 1); }).join(', ') + (blankIdx.length > 10 ? '...' : '') + '. Blank frames export as background-only exposures.'),
+        fix: (!allBlank && blankIdx.length < fr.length) ? { kind: 'removeBlanks', label: 'Delete blank frame(s)' } : null });
+    }
+    if (aud.fxClips && !audio.fxTrack && !scene.au3D) issues.push({ level: 'info', frame: firstClipFrame, card: 'audio', text: 'FX clips are present; their timing is saved as frame-based clips and exported inside video/audio mix paths.' });
+    if (beats.length) issues.push({ level: 'info', frame: firstBeatFrame, text: beats.length + ' beat cue(s) marked: ' + beats.slice(0, 8).map(function (b) { var bi = beatInfo(b.beat); return 'f' + b.f + ' ' + (bi ? bi.short : b.beat); }).join(', ') + (beats.length > 8 ? '...' : '') + '. Beat colors/labels are editor+PNG/HTML aids, not burned into video frames.' });
+    if (guides || hiddenLayers) issues.push({ level: 'info', layer: firstGuideHiddenLayer, text: (guides + hiddenLayers) + ' guide/hidden layer(s) are omitted from exports by design.', fix: { kind: 'clearGuideHidden', label: 'Clear guide/hidden flags' } });
+    if (filters) issues.push({ level: 'warn', layer: firstFilteredLayer, card: 'layerFx', text: filters + ' layer effect(s) are baked in PNG/video/HTML exports; SVG/Lottie exports may rasterize or approximate them.' });
+    if (masks) issues.push({ level: 'info', layer: firstMaskedLayer, text: masks + ' masked layer(s) are baked in raster/video exports and may be flattened in Lottie/SVG.' });
+    if (rigLayers) issues.push({ level: 'info', layer: firstRigLayer, text: rigLayers + ' rig layer(s): PNG/video/HTML use the shared renderer; SVG renders rig geometry but props/captions remain raster.' });
+    if (symInstances) issues.push({ level: 'info', layer: firstSymLayer, card: 'symbols', text: symInstances + ' symbol instance(s) are rendered live from library definitions; breaking a link bakes frames into raster drawings.' });
+    if (audio.dialogue || audio.music || audio.fxTrack || audio.fxClips) issues.push({ level: 'info', frame: firstClipFrame >= 0 ? firstClipFrame : 0, card: 'audio', text: 'Audio is preserved in project JSON and mixed into video exports; GIF/APNG have no native audio (use the WAV sidecar), and SVG/PNG export is silent.' });
     var exportsTable = [
       { format: 'Project JSON (.flipbook.json)', preserves: 'Frames, holds, layers, cameras, symbols, vectors, rigs, labels, beats, audio data', limits: 'Large embedded audio/backgrounds increase autosave size.' },
       { format: 'PNG / Spritesheet / PNG sequence', preserves: 'Current render look, timing metadata where supported', limits: 'Silent; editor overlays (onion, guides, selection) are excluded; beat labels are not burned into pixels.' },
@@ -819,9 +845,20 @@
     html += '<p>Symbols: ' + r.symbols + ' library / ' + r.symbolInstances + ' instances | Rig layers: ' + r.rigLayers + ' | Vector strokes: ' + r.vectorStrokes + ' | Effects: ' + r.filterEffects + ' | Masks: ' + r.masks + '</p>';
     html += '<h4 style="margin:8px 0 4px">Preflight checks</h4><ul style="margin:0 0 8px 18px;padding:0">';
     if (!r.issues.length) html += '<li>No issues found. Ready for export.</li>';
-    r.issues.forEach(function (it) {
+    var btnCss = 'margin-left:4px;padding:1px 6px;font-size:10px;border:1px solid #4b6277;border-radius:4px;background:#152331;color:#cfe7ff;cursor:pointer';
+    r.issues.forEach(function (it, ii) {
       var col = it.level === 'error' ? '#ff6b6b' : it.level === 'warn' ? '#ffd166' : '#9fd3ff';
-      html += '<li style="color:' + col + '"><b>' + it.level.toUpperCase() + ':</b> ' + esc(it.text) + '</li>';
+      html += '<li style="color:' + col + ';margin-bottom:3px" data-fw-issue="' + ii + '"><b>' + it.level.toUpperCase() + ':</b> ' + esc(it.text);
+      if (it.frame != null || it.layer != null) {
+        var gl = 'Go to';
+        if (it.frame != null) gl += ' f' + (it.frame + 1);
+        if (it.layer != null) gl += (it.frame != null ? ' / ' : ' ') + 'layer ' + (it.layer + 1);
+        html += ' <button type="button" data-fw-act="goto" data-fw-frame="' + (it.frame != null ? it.frame : '') + '" data-fw-layer="' + (it.layer != null ? it.layer : '') + '" data-fw-card="' + esc(it.card || '') + '" style="' + btnCss + '">' + esc(gl) + '</button>';
+      }
+      if (it.fix && it.fix.kind) {
+        html += ' <button type="button" data-fw-act="fix" data-fw-fix="' + esc(it.fix.kind) + '" style="' + btnCss + '">' + esc(it.fix.label || 'Fix') + '</button>';
+      }
+      html += '</li>';
     });
     html += '</ul><h4 style="margin:8px 0 4px">Format compatibility &amp; limitations</h4><table style="width:100%;border-collapse:collapse;font-size:11px"><tr><th style="text-align:left;border-bottom:1px solid #455">Format</th><th style="text-align:left;border-bottom:1px solid #455">Preserves</th><th style="text-align:left;border-bottom:1px solid #455">Limits</th></tr>';
     r.exports.forEach(function (ex) {
@@ -830,6 +867,75 @@
     html += '</table><p style="margin-top:8px;color:#9aa7b5">Import limits: PSD/AI/PDF are best-effort (flattened/composite + extracted text); SWF/FLA are not executed directly (use XFL/vector scene packet or SVG/Lottie/HTML alternatives); video import is limited to Pose Capture reference.</p></div>';
     return html;
   }
+  function openCardById(cardId) {
+    if (!cardId) return;
+    var d = document.querySelector('details.card[data-card="' + cardId + '"]');
+    if (!d) return;
+    var pane = d.closest ? d.closest('.phase-pane') : null;
+    if (pane && pane.id) {
+      var tab = document.querySelector('.phase-tabs button[data-phase="' + pane.id + '"]');
+      if (tab) { try { tab.click(); } catch (e) {} }
+    }
+    d.open = true;
+    try { d.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+  function preflightFixBlankFrames() {
+    if (procBlocked()) return;
+    var idx = [];
+    (frames || []).forEach(function (f, i) { if (frameVisuallyBlank(f)) idx.push(i); });
+    if (!idx.length) return say('No blank frames found');
+    if (idx.length >= frames.length) return say('Cannot delete every frame; keep or draw at least one');
+    if (typeof window.__removeFramesAtIndices === 'function') window.__removeFramesAtIndices(idx);
+    else say('Frame delete action unavailable');
+  }
+  function preflightFixMissing() {
+    if (procBlocked()) return;
+    var n = 0;
+    wsRun('Break missing symbol link(s)', function () {
+      (LM || []).forEach(function (m) {
+        if (m && m.type === 'symbol' && !(typeof symFind === 'function' && symFind(m.symId))) {
+          m.type = 'raster';
+          delete m.symId; delete m.symX; delete m.symY; delete m.symZ; delete m.symSY; delete m.symProp;
+          delete m.symA; delete m.symRate; delete m.symOff; delete m.symOp; delete m.symLoop; delete m.symBlend; delete m.symBtnState;
+          n++;
+        }
+      });
+    });
+    if (typeof sync === 'function') sync();
+    say(n ? 'Broke ' + n + ' missing symbol link(s); layers are now editable raster layers' : 'No missing symbol links');
+  }
+  function preflightFixGuideHidden() {
+    if (procBlocked()) return;
+    var n = 0;
+    wsRun('Clear guide/hidden layer flags', function () {
+      (LM || []).forEach(function (m) {
+        if (!m) return;
+        if (m.guide) { delete m.guide; n++; }
+        if (m.v === 0) { m.v = 1; n++; }
+      });
+    });
+    if (typeof sync === 'function') sync();
+    say(n ? 'Cleared ' + n + ' guide/hidden flag(s)' : 'No guide/hidden flags');
+  }
+  function runPreflightAction(el) {
+    if (!el) return;
+    var act = el.getAttribute('data-fw-act');
+    if (act === 'goto') {
+      var fsAttr = el.getAttribute('data-fw-frame') || '', lsAttr = el.getAttribute('data-fw-layer') || '';
+      if (fsAttr !== '') { var fi = +fsAttr; if (isFinite(fi)) cur.f = Math.max(0, Math.min(frames.length - 1, fi)); }
+      if (lsAttr !== '') { var li = +lsAttr; if (isFinite(li)) cur.l = Math.max(0, Math.min(LM.length - 1, li)); }
+      openCardById(el.getAttribute('data-fw-card') || '');
+      if (typeof sync === 'function') sync();
+      say('Preflight jump: frame ' + (cur.f + 1) + ', layer ' + (cur.l + 1));
+    } else if (act === 'fix') {
+      var kind = el.getAttribute('data-fw-fix');
+      if (kind === 'removeBlanks') preflightFixBlankFrames();
+      else if (kind === 'breakMissing') preflightFixMissing();
+      else if (kind === 'clearGuideHidden') preflightFixGuideHidden();
+      refreshPreflightInline();
+    }
+  }
+  window.__fwRunPreflightAction = runPreflightAction;
   window.__fwPreflight = buildPreflight;
   function showPreflight() {
     var rep = buildPreflight();
@@ -844,6 +950,7 @@
       host.style.fontSize = '11px';
       try { host.scrollIntoView({ block: 'nearest' }); } catch (e) {}
     } else if (typeof show === 'function') {
+      if (box.dataset.fwBound !== '1') { box.dataset.fwBound = '1'; box.addEventListener('click', function (ev) { var b = ev.target && ev.target.closest ? ev.target.closest('[data-fw-act]') : null; if (b) { ev.preventDefault(); runPreflightAction(b); } }); }
       show(box, 'Export & interchange preflight (current scene)', null);
     }
     if (typeof flash === 'function') flash('Preflight: ' + rep.issues.length + ' note(s) - ' + rep.exports.length + ' formats listed');
@@ -1130,6 +1237,16 @@
       var el = $(id);
       if (el && el.dataset.fwBound !== '1') { el.dataset.fwBound = '1'; el.addEventListener('change', drawActionOverlay); }
     });
+    var pfHost = $('fwPreflightOut');
+    if (pfHost && pfHost.dataset.fwBound !== '1') {
+      pfHost.dataset.fwBound = '1';
+      pfHost.addEventListener('click', function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest('[data-fw-act]') : null;
+        if (!b || !pfHost.contains(b)) return;
+        ev.preventDefault();
+        runPreflightAction(b);
+      });
+    }
     var cpOn = $('fwCompareOn');
     if (cpOn && cpOn.dataset.fwBound !== '1') {
       cpOn.dataset.fwBound = '1';
