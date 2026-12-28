@@ -9,11 +9,12 @@ const SmokeEffect = {
         this.particles = []; 
     },
     draw(p, params) {
+        const origin = this.lastPos || { x: p.width / 2, y: p.height };
         // Controlled emission rate
         if (p.frameCount % 5 === 0 && this.particles.length < params.particleCount) {
             this.particles.push({
-                x: p.width / 2, 
-                y: p.height,
+                x: origin.x, 
+                y: origin.y,
                 vx: p.random(-1, 1), 
                 vy: -p.random(1, 3) * params.speed,
                 seed: p.random(1000), 

@@ -15,6 +15,7 @@ const ImpactSparksEffect = {
         }
     },
     draw(p, params) {
+        const origin = this.lastPos || { x: p.width / 2, y: p.height - 20 };
         p.strokeWeight(2);
         for (let i = this.sparks.length - 1; i >= 0; i--) {
             let s = this.sparks[i];
@@ -25,7 +26,7 @@ const ImpactSparksEffect = {
             s.life -= 5;
             
             p.stroke(255, 200, 50, s.life);
-            p.point(s.x, s.y);
+            p.point(s.x || origin.x, s.y || origin.y);
             if (s.life <= 0) this.sparks.splice(i, 1);
         }
     }
