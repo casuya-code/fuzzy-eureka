@@ -24,9 +24,11 @@
   'use strict';
 
   var TIMELINE_VERSION = 1;
-  var DEFAULT_PROPS = { x: 0, y: 0, rot: 0, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0 };
+  var DEFAULT_PROPS = { x: 0, y: 0, rot: 0, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0, rotX: 0, rotY: 0, rotZ3d: 0, zPos: 0, persp3d: 800 };
   var PROP_KEYS = ['x', 'y', 'rot', 'scaleX', 'scaleY', 'skewX', 'skewY', 'opacity'];
   var TRANSFORM_KEYS = ['x', 'y', 'rot', 'scaleX', 'scaleY', 'skewX', 'skewY'];
+  /* 2.5D layer transform props (static layer fields m.rotX etc. when no key exists). */
+  var LAYER3D_KEYS = ['rotX', 'rotY', 'rotZ3d', 'zPos', 'persp3d'];
   var SPAN_KINDS = ['motion', 'classic', 'shape'];
 
   function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -119,11 +121,93 @@
     return { x: e, y: f, rot: rot, scaleX: sx, scaleY: sy, skewX: k, skewY: 0 };
   }
 
+  /* Filter-stack animation properties use stable string keys: fx.<stackItemId>.<param>.
+     They live beside transform props on timeline keys and interpolate as numbers. */
+  var FX_PROP_RE = /^fx\.(.+)\.([A-Za-z0-9_]+)$/;
+  function isFxProp(k) { return typeof k === 'string' && FX_PROP_RE.test(k); }
+  function parseFxProp(k) {
+    var m = typeof k === 'string' ? FX_PROP_RE.exec(k) : null;
+    return m ? { id: m[1], param: m[2] } : null;
+  }
+  function fxPropKey(id, param) { return 'fx.' + String(id) + '.' + String(param); }
+
+  /* True when props carry at least one finite numeric fx.<id>.<param> value. */
+  function hasFxProps(p) {
+    if (!p || typeof p !== 'object') return false;
+    for (var k in p) {
+      if (!Object.prototype.hasOwnProperty.call(p, k) || !isFxProp(k)) continue;
+      if (p[k] != null && Number.isFinite(+p[k])) return true;
+    }
+    return false;
+  }
+
+  /* List of fx prop keys present on a props object (finite numeric only). */
+  function fxPropKeys(p) {
+    var out = [];
+    if (!p || typeof p !== 'object') return out;
+    for (var k in p) {
+      if (!Object.prototype.hasOwnProperty.call(p, k) || !isFxProp(k)) continue;
+      if (p[k] != null && Number.isFinite(+p[k])) out.push(k);
+    }
+    return out;
+  }
+
+  /* True when at least one sampled fx prop targets a stack item numeric param. */
+  function fxPropsMatchStack(stack, props) {
+    if (!Array.isArray(stack) || !props) return false;
+    for (var i = 0; i < stack.length; i++) {
+      var it = stack[i];
+      if (!it || it.id == null) continue;
+      for (var k in props) {
+        if (!Object.prototype.hasOwnProperty.call(props, k) || !isFxProp(k)) continue;
+        var v = props[k];
+        if (v == null || !Number.isFinite(+v)) continue;
+        var parsed = parseFxProp(k);
+        if (parsed && String(it.id) === parsed.id && typeof it[parsed.param] === 'number') return true;
+      }
+    }
+    return false;
+  }
+
+  /* Copy a filter stack list and overlay sampled fx.<id>.<param> numeric overrides.
+     Colors, booleans and unknown item ids are left untouched; the input is not mutated. */
+  function applyFxPropsToStack(stack, props) {
+    var list = Array.isArray(stack) ? stack.map(function (it) {
+      return it && typeof it === 'object' ? Object.assign({}, it) : it;
+    }) : [];
+    if (!props || typeof props !== 'object') return list;
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || it.id == null) continue;
+      var sid = String(it.id);
+      for (var k in props) {
+        if (!Object.prototype.hasOwnProperty.call(props, k) || !isFxProp(k)) continue;
+        var parsed = parseFxProp(k);
+        if (!parsed || parsed.id !== sid) continue;
+        var v = props[k];
+        if (v == null || !Number.isFinite(+v)) continue;
+        if (typeof it[parsed.param] === 'number') it[parsed.param] = +v;
+      }
+    }
+    return list;
+  }
+
   function cleanProps(p) {
     var o = {};
     if (!p) return o;
+    var k;
     for (var i = 0; i < PROP_KEYS.length; i++) {
-      var k = PROP_KEYS[i];
+      k = PROP_KEYS[i];
+      if (p[k] != null && Number.isFinite(+p[k])) o[k] = +p[k];
+    }
+    for (var d = 0; d < LAYER3D_KEYS.length; d++) {
+      k = LAYER3D_KEYS[d];
+      if (typeof p[k] === 'boolean') continue;
+      if (p[k] != null && Number.isFinite(+p[k])) o[k] = +p[k];
+    }
+    for (k in p) {
+      if (!Object.prototype.hasOwnProperty.call(p, k) || !isFxProp(k)) continue;
+      if (typeof p[k] === 'boolean') continue; // fx params are numeric only (colors/booleans stay static)
       if (p[k] != null && Number.isFinite(+p[k])) o[k] = +p[k];
     }
     return o;
@@ -733,6 +817,16 @@
     return false;
   }
 
+  /* True when a props object carries at least one finite 2.5D layer transform value. */
+  function has3DProps(p) {
+    if (!p) return false;
+    for (var i = 0; i < LAYER3D_KEYS.length; i++) {
+      var k = LAYER3D_KEYS[i];
+      if (p[k] != null && Number.isFinite(+p[k])) return true;
+    }
+    return false;
+  }
+
   function fullPropsFromMatrix(m) {
     var p = cleanProps(propsFromMatrix(m));
     if (p.x == null) p.x = 0;
@@ -749,7 +843,15 @@
     if (!scene) return null;
     var props = fullPropsFromMatrix(matrix);
     var existing = layerKeyAt(scene, layerId, f);
-    if (existing && existing.props && existing.props.opacity != null) props.opacity = existing.props.opacity;
+    if (existing && existing.props) {
+      // Keep non-transform props (opacity, animated fx.<id>.<param>) on this key.
+      for (var k in existing.props) {
+        if (!Object.prototype.hasOwnProperty.call(existing.props, k)) continue;
+        if (props[k] != null) continue;
+        if (k !== 'opacity' && !isFxProp(k) && LAYER3D_KEYS.indexOf(k) < 0) continue;
+        if (existing.props[k] != null && Number.isFinite(+existing.props[k])) props[k] = +existing.props[k];
+      }
+    }
     return setLayerKey(scene, layerId, f, props, ease);
   }
 
@@ -1107,6 +1209,8 @@
     DEFAULT_PROPS: DEFAULT_PROPS,
     PROP_KEYS: PROP_KEYS,
     TRANSFORM_KEYS: TRANSFORM_KEYS,
+    LAYER3D_KEYS: LAYER3D_KEYS,
+    has3DProps: has3DProps,
     SPAN_KINDS: SPAN_KINDS,
     rangeDuration: rangeDuration,
     timeOfFrame: timeOfFrame,
@@ -1117,6 +1221,13 @@
     propsFromMatrix: propsFromMatrix,
     cleanProps: cleanProps,
     lerpProps: lerpProps,
+    isFxProp: isFxProp,
+    parseFxProp: parseFxProp,
+    fxPropKey: fxPropKey,
+    hasFxProps: hasFxProps,
+    fxPropKeys: fxPropKeys,
+    fxPropsMatchStack: fxPropsMatchStack,
+    applyFxPropsToStack: applyFxPropsToStack,
     hasTransformProps: hasTransformProps,
     fullPropsFromMatrix: fullPropsFromMatrix,
     layerMatrixAt: layerMatrixAt,
@@ -1274,6 +1385,127 @@
     }
     return key;
   }
+
+  /* Set/update an fx.<itemId>.<param> animation value on the active layer key at frame fi.
+     Existing transform, opacity and other fx props on that key are preserved. Undoable. */
+  function setLayerFxParamKey(fi, layerId, itemId, param, value, label) {
+    const s = timelineScene();
+    if (!s || !window.AvaTimeline) return null;
+    const val = +value;
+    if (!Number.isFinite(val) || itemId == null || param == null) return null;
+    const propKey = window.AvaTimeline.fxPropKey(itemId, param);
+    let out = null;
+    runTimelineEdit(label || ('Key filter ' + param), function () {
+      const existing = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+      let props;
+      if (existing && existing.props) props = Object.assign({}, existing.props);
+      else props = window.AvaTimeline.fullPropsFromMatrix(currentLayerMatrix(layerId, fi));
+      props[propKey] = val;
+      const ease = existing && existing.ease != null ? existing.ease : undefined;
+      out = window.AvaTimeline.setLayerKey(s, layerId, fi, props, ease);
+      return out;
+    });
+    if (out && typeof sync === 'function') sync();
+    return out;
+  }
+
+  /* Remove a single fx.<itemId>.<param> prop from the active layer key at frame fi.
+     Drops the key entirely when no props remain. Undoable. Returns true when removed. */
+  function removeLayerFxParamKey(fi, layerId, itemId, param, label) {
+    const s = timelineScene();
+    if (!s || !window.AvaTimeline) return false;
+    const propKey = window.AvaTimeline.fxPropKey(itemId, param);
+    const existing = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+    if (!existing || !existing.props || existing.props[propKey] == null) return false;
+    let removed = false;
+    runTimelineEdit(label || ('Remove filter key ' + param), function () {
+      const key = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+      if (!key || !key.props || key.props[propKey] == null) return;
+      delete key.props[propKey];
+      removed = true;
+      if (!Object.keys(key.props).length) window.AvaTimeline.removeLayerKey(s, layerId, fi);
+    });
+    if (removed && typeof sync === 'function') sync();
+    return removed;
+  }
+
+  function layerFxParamKeyAt(fi, layerId, itemId, param) {
+    const s = timelineScene();
+    if (!s || !window.AvaTimeline) return null;
+    const key = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+    const propKey = window.AvaTimeline.fxPropKey(itemId, param);
+    if (!key || !key.props || key.props[propKey] == null || !Number.isFinite(+key.props[propKey])) return null;
+    return +key.props[propKey];
+  }
+  window.__tlSetFxParamKey = setLayerFxParamKey;
+  window.__tlRemoveFxParamKey = removeLayerFxParamKey;
+  window.__tlFxParamKeyAt = layerFxParamKeyAt;
+
+  /* Generic layer-property key helpers (2.5D layer transform props: rotX/rotY/rotZ3d/zPos/persp3d).
+     Same undo/key semantics as the fx prop helpers; preserves other props on the key. */
+  function setLayerPropKey(fi, layerId, prop, value, label) {
+    const s = timelineScene();
+    if (!s || !window.AvaTimeline || !prop) return null;
+    const val = +value;
+    if (!Number.isFinite(val)) return null;
+    let out = null;
+    runTimelineEdit(label || ('Key ' + prop), function () {
+      const existing = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+      let props;
+      if (existing && existing.props) props = Object.assign({}, existing.props);
+      else props = window.AvaTimeline.fullPropsFromMatrix(currentLayerMatrix(layerId, fi));
+      // 3D layer props are stored as a complete set on each key so sparse keys never jump.
+      if (window.AvaTimeline.LAYER3D_KEYS.indexOf(prop) >= 0) {
+        const li = (typeof cur !== 'undefined' && cur) ? cur.l : layerId;
+        const layer = (typeof LM !== 'undefined' && LM) ? LM[li] : null;
+        for (const k3 of window.AvaTimeline.LAYER3D_KEYS) {
+          if (k3 === prop) continue;
+          if (props[k3] != null && Number.isFinite(+props[k3])) continue;
+          const base = (layer && layer[k3] != null && Number.isFinite(+layer[k3])) ? +layer[k3] : (k3 === 'persp3d' ? 800 : 0);
+          props[k3] = layerPropValueAt(fi, layerId, k3, base);
+        }
+        if (props.persp3d == null) props.persp3d = 800;
+      }
+      props[prop] = val;
+      const ease = existing && existing.ease != null ? existing.ease : undefined;
+      out = window.AvaTimeline.setLayerKey(s, layerId, fi, props, ease);
+      return out;
+    });
+    if (out && typeof sync === 'function') sync();
+    return out;
+  }
+  function removeLayerPropKey(fi, layerId, prop, label) {
+    const s = timelineScene();
+    if (!s || !window.AvaTimeline || !prop) return false;
+    const existing = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+    if (!existing || !existing.props || existing.props[prop] == null) return false;
+    let removed = false;
+    runTimelineEdit(label || ('Remove ' + prop + ' key'), function () {
+      const key = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+      if (!key || !key.props || key.props[prop] == null) return;
+      delete key.props[prop];
+      removed = true;
+      if (!Object.keys(key.props).length) window.AvaTimeline.removeLayerKey(s, layerId, fi);
+    });
+    if (removed && typeof sync === 'function') sync();
+    return removed;
+  }
+  function layerPropKeyAt(fi, layerId, prop) {
+    const s = timelineScene();
+    if (!s || !window.AvaTimeline) return null;
+    const key = window.AvaTimeline.layerKeyAt(s, layerId, fi);
+    if (!key || !key.props || key.props[prop] == null || !Number.isFinite(+key.props[prop])) return null;
+    return +key.props[prop];
+  }
+  function layerPropValueAt(fi, layerId, prop, fallback) {
+    const s = timelineScene();
+    const v = (s && window.AvaTimeline) ? window.AvaTimeline.sampleLayerProp(window.AvaTimeline.getLayerTrack(s, layerId), fi, prop) : null;
+    return (v != null && Number.isFinite(+v)) ? +v : fallback;
+  }
+  window.__tlSetPropKey = setLayerPropKey;
+  window.__tlRemovePropKey = removeLayerPropKey;
+  window.__tlPropKeyAt = layerPropKeyAt;
+  window.__tlPropValueAt = layerPropValueAt;
 
   function layerHasTimeline(layerId) {
     const s = timelineScene();
@@ -1566,7 +1798,12 @@
     { k: 'rot', label: 'Rotation', step: 1, min: null, max: null, digits: 2 },
     { k: 'scaleX', label: 'Scale X', step: 0.01, min: null, max: null, digits: 2 },
     { k: 'scaleY', label: 'Scale Y', step: 0.01, min: null, max: null, digits: 2 },
-    { k: 'opacity', label: 'Opacity', step: 0.05, min: 0, max: 1, digits: 2 }
+    { k: 'opacity', label: 'Opacity', step: 0.05, min: 0, max: 1, digits: 2 },
+    { k: 'rotX', label: 'Rotate X (3D)', step: 1, min: -180, max: 180, digits: 2 },
+    { k: 'rotY', label: 'Rotate Y (3D)', step: 1, min: -180, max: 180, digits: 2 },
+    { k: 'rotZ3d', label: 'Rotate Z (3D)', step: 1, min: -180, max: 180, digits: 2 },
+    { k: 'zPos', label: 'Z position', step: 1, min: -2000, max: 2000, digits: 2 },
+    { k: 'persp3d', label: 'Perspective', step: 10, min: 120, max: 4000, digits: 2 }
   ];
 
   function meMeta(prop) {
@@ -1574,6 +1811,7 @@
     return ME_PROPS[0];
   }
   function mePropDefault(prop) {
+    if (prop === 'persp3d') return 800;
     return (prop === 'opacity' || prop === 'scaleX' || prop === 'scaleY') ? 1 : 0;
   }
   function meRawToDisp(prop, v) { return prop === 'rot' ? (+v) * 180 / Math.PI : +v; }
@@ -1642,6 +1880,8 @@
     const samp = tr ? window.AvaTimeline.sampleLayerTrack(tr, f) : null;
     if (samp && samp.props && samp.props[prop] != null && Number.isFinite(+samp.props[prop])) return +samp.props[prop];
     if (prop === 'opacity') return 1;
+    if (window.AvaTimeline.LAYER3D_KEYS.indexOf(prop) >= 0 && typeof LM !== 'undefined' && LM && LM[cur.l] && LM[cur.l][prop] != null && Number.isFinite(+LM[cur.l][prop])) return +LM[cur.l][prop];
+    if (prop === 'persp3d') return 800;
     if (typeof cur !== 'undefined' && cur && typeof frames !== 'undefined' && frames[f] && frames[f].c && frames[f].c[cur.l]) {
       try {
         const p = window.AvaTimeline.fullPropsFromMatrix(currentLayerMatrix(cur.l, f));
@@ -1904,6 +2144,21 @@
     if (prop === 'opacity') { val = Math.max(0, Math.min(1, val)); op = val; }
     else props[prop] = val;
     const ease = existing ? existing.ease : selectedMotionEase();
+    const is3dProp = window.AvaTimeline.LAYER3D_KEYS.indexOf(prop) >= 0;
+    if (is3dProp) {
+      // 3D props live beside transform props on the key; the 2D matrix is unchanged.
+      const merged = Object.assign({}, (existing && existing.props) || {}, props, { opacity: op });
+      for (let ki = 0; ki < window.AvaTimeline.LAYER3D_KEYS.length; ki++) {
+        const k3 = window.AvaTimeline.LAYER3D_KEYS[ki];
+        if (k3 === prop) continue;
+        if (merged[k3] == null || !Number.isFinite(+merged[k3])) merged[k3] = meValueAtFrame(tr, k3, f);
+      }
+      merged[prop] = val;
+      const key3d = window.AvaTimeline.setLayerKey(s, cur.l, f, merged, ease);
+      const q = frames[f] && frames[f].c && frames[f].c[cur.l];
+      if (q) { const m = window.AvaTimeline.propsToMatrix(merged); if (typeof setM === 'function') setM(q, m); else q._t = m; }
+      return key3d;
+    }
     const key = window.__setLayerMatrixKey(f, cur.l, window.AvaTimeline.propsToMatrix(props), ease);
     if (key) key.props.opacity = op;
     return key;

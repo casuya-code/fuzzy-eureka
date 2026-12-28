@@ -481,4 +481,138 @@ approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'impl
   const c = A.frameAtTime(frames, (1+2+1)/12 + 0.5, 12, 0, 2);
   assert(c.index === 2 && c.atEnd, 'frame at end clamps');
 }
+// Filter-stack animation props: fx.<stackItemId>.<param>
+{
+  const A = require('../js/app/15-timeline-engine.js');
+  assert.strictEqual(A.isFxProp('fx.fx_blur_1.r'), true);
+  assert.strictEqual(A.isFxProp('x'), false);
+  assert.strictEqual(A.isFxProp('fx..r'), false, 'empty id is not a valid fx prop');
+  assert.strictEqual(A.isFxProp(null), false);
+  assert.deepStrictEqual(A.parseFxProp('fx.fx_blur_1.r'), { id: 'fx_blur_1', param: 'r' });
+  assert.deepStrictEqual(A.parseFxProp('fx.a.b.shift'), { id: 'a.b', param: 'shift' });
+  assert.strictEqual(A.parseFxProp('fx.nodot'), null);
+  assert.strictEqual(A.fxPropKey('item1', 'amt'), 'fx.item1.amt');
+
+  const cleaned = A.cleanProps({ x: 5, opacity: 0.5, 'fx.blur1.r': '7', 'fx.blur1.color': '#ff0000', 'fx.blur1.on': true, junk: 3 });
+  assert.deepStrictEqual(cleaned, { x: 5, opacity: 0.5, 'fx.blur1.r': 7 }, 'cleanProps keeps finite numeric fx props only');
+  assert.strictEqual(A.hasFxProps(cleaned), true);
+  assert.strictEqual(A.hasFxProps({ x: 1 }), false);
+  assert.deepStrictEqual(A.fxPropKeys(cleaned), ['fx.blur1.r']);
+
+  // Interpolation across keys (implicit span).
+  const fxScene = {
+    layerTimeline: {
+      2: { keyframes: [
+        { f: 0, props: { x: 0, 'fx.blur1.r': 2, 'fx.blur1.color': '#ffffff' } },
+        { f: 10, props: { x: 50, 'fx.blur1.r': 12, 'fx.blur1.color': '#000000' } }
+      ] }
+    }
+  };
+  const mid = A.sampleLayerTrack(fxScene.layerTimeline[2], 5);
+  approx(mid.props.x, 25, 1e-6, 'transform still interpolates');
+  approx(mid.props['fx.blur1.r'], 7, 1e-6, 'fx numeric prop interpolates');
+  assert.strictEqual(A.sampleLayerProp(fxScene.layerTimeline[2], 5, 'fx.blur1.r'), 7);
+
+  // Explicit spans: fx props interpolate inside the span and hold outside.
+  const fxSpanScene = {
+    layerTimeline: { 0: {
+      keyframes: [
+        { f: 0, props: { 'fx.g.r': 0 } },
+        { f: 4, props: { 'fx.g.r': 20 } },
+        { f: 8, props: { 'fx.g.r': 40 } }
+      ],
+      spans: [{ from: 0, to: 4, kind: 'motion', ease: 'linear' }]
+    } }
+  };
+  approx(A.sampleLayerProp(fxSpanScene.layerTimeline[0], 2, 'fx.g.r'), 10, 1e-6, 'fx prop inside explicit span');
+  approx(A.sampleLayerProp(fxSpanScene.layerTimeline[0], 6, 'fx.g.r'), 20, 1e-6, 'fx prop holds outside span');
+
+  // Per-property ease works for fx props too.
+  const peScene = {
+    layerTimeline: { 0: { keyframes: [
+      { f: 0, props: { 'fx.b.r': 0 }, propEase: { 'fx.b.r': 'easein' } },
+      { f: 4, props: { 'fx.b.r': 16 } }
+    ] } }
+  };
+  approx(A.sampleLayerProp(peScene.layerTimeline[0], 2, 'fx.b.r'), 4, 1e-6, 'fx prop per-property ease');
+
+  // Transform key writes must preserve animated fx props and opacity on the same key.
+  const trScene = { layerTimeline: { 1: { keyframes: [
+    { f: 3, props: { x: 1, y: 2, opacity: 0.4, 'fx.blur1.r': 9, 'fx.blur1.color': '#ffffff' }, ease: 'linear' }
+  ] } } };
+  A.setLayerTransformKey(trScene, 1, 3, A.propsToMatrix({ x: 30, y: 40, rot: 0, scaleX: 1, scaleY: 1 }), 'linear');
+  const tk = trScene.layerTimeline[1].keyframes[0];
+  assert.strictEqual(tk.props.x, 30);
+  assert.strictEqual(tk.props.opacity, 0.4);
+  assert.strictEqual(tk.props['fx.blur1.r'], 9, 'fx prop kept on transform key rewrite');
+  assert.strictEqual(tk.props['fx.blur1.color'], undefined, 'non-numeric fx props are not stored');
+
+  // Stack override: numeric params only, by matching id, input not mutated.
+  const stack = [
+    { id: 'blur1', type: 'blur', on: true, r: 6, color: '#ffffff' },
+    { id: 'adj1', type: 'adjust', on: true, sat: 100, hue: 0, inv: false }
+  ];
+  const props = { x: 5, 'fx.blur1.r': 14.5, 'fx.blur1.color': '#123456', 'fx.adj1.sat': 50, 'fx.adj1.inv': 1, 'fx.missing.r': 3 };
+  assert.strictEqual(A.fxPropsMatchStack(stack, props), true);
+  assert.strictEqual(A.fxPropsMatchStack(stack, { 'fx.missing.r': 3, x: 1 }), false);
+  assert.strictEqual(A.fxPropsMatchStack(stack, { 'fx.blur1.color': '#000000' }), false, 'non-numeric param does not match');
+  const out = A.applyFxPropsToStack(stack, props);
+  assert.notStrictEqual(out, stack);
+  assert.strictEqual(stack[0].r, 6, 'input stack not mutated');
+  assert.strictEqual(out[0].r, 14.5);
+  assert.strictEqual(out[0].color, '#ffffff', 'color param never overridden by numeric prop');
+  assert.strictEqual(out[1].sat, 50);
+  assert.strictEqual(out[1].inv, false, 'boolean param never overridden');
+  assert.strictEqual(out.length, 2, 'unknown ids do not add items');
+
+  // fx props survive frame structure edits.
+  const editScene = { layerTimeline: { 0: { keyframes: [{ f: 0, props: { 'fx.blur1.r': 2 } }, { f: 4, props: { 'fx.blur1.r': 10 } }], spans: [] } }, cameraTimeline: [], cam: [] };
+  A.insertFrames(editScene, 2, 1);
+  assert.deepStrictEqual(editScene.layerTimeline[0].keyframes.map(k => k.f), [0, 5]);
+  assert.strictEqual(editScene.layerTimeline[0].keyframes[1].props['fx.blur1.r'], 10);
+  A.deleteFrame(editScene, 0);
+  assert.strictEqual(editScene.layerTimeline[0].keyframes[0].props['fx.blur1.r'], 10);
+}
+// 2.5D layer transform props (rotX/rotY/rotZ3d/zPos/persp3d)
+{
+  const A = require('../js/app/15-timeline-engine.js');
+  assert.deepStrictEqual(A.LAYER3D_KEYS, ['rotX', 'rotY', 'rotZ3d', 'zPos', 'persp3d']);
+  assert.strictEqual(A.DEFAULT_PROPS.persp3d, 800);
+  const c = A.cleanProps({ x: 1, rotX: '15', rotY: 0, rotZ3d: -30, zPos: 40.5, persp3d: 600, opacity: 1, junk: 9 });
+  assert.deepStrictEqual(c, { x: 1, opacity: 1, rotX: 15, rotY: 0, rotZ3d: -30, zPos: 40.5, persp3d: 600 });
+  assert.strictEqual(A.cleanProps({ rotX: true }).rotX, undefined, 'boolean 3D props dropped');
+  assert.strictEqual(A.has3DProps({ rotY: 10 }), true);
+  assert.strictEqual(A.has3DProps({ x: 1, opacity: 0.5 }), false);
+  assert.strictEqual(A.hasTransformProps({ rotY: 10 }), false, '3D props alone are not 2D transform props');
+
+  // Interpolation + implicit spans.
+  const scene3d = { layerTimeline: { 0: { keyframes: [
+    { f: 0, props: { x: 0, rotY: 0, persp3d: 800 } },
+    { f: 10, props: { x: 100, rotY: 60, persp3d: 400 } }
+  ] } } };
+  const s5 = A.sampleLayerTrack(scene3d.layerTimeline[0], 5);
+  approx(s5.props.rotY, 30, 1e-6, 'rotY interpolates');
+  approx(s5.props.persp3d, 600, 1e-6, 'persp3d interpolates');
+  approx(s5.props.x, 50, 1e-6, '2D transform still interpolates');
+  assert.strictEqual(A.sampleLayerTrack(scene3d.layerTimeline[0], 0).props.rotY, 0);
+
+  // Per-property ease with default persp3d when key b has no explicit persp3d.
+  const pe3d = { layerTimeline: { 0: { keyframes: [
+    { f: 0, props: { rotX: 0 }, propEase: { rotX: 'easein' } },
+    { f: 4, props: { rotX: 12 } }
+  ] } } };
+  approx(A.sampleLayerProp(pe3d.layerTimeline[0], 2, 'rotX'), 3, 1e-6, '3D prop per-property ease');
+
+  // Transform key rewrite preserves 3D props on the same key.
+  const tr3d = { layerTimeline: { 1: { keyframes: [
+    { f: 2, props: { x: 1, y: 2, rotX: 12, rotY: 34, persp3d: 500 }, ease: 'linear' }
+  ] } } };
+  A.setLayerTransformKey(tr3d, 1, 2, A.propsToMatrix({ x: 9, y: 8, rot: 0, scaleX: 1, scaleY: 1 }), 'linear');
+  const k2 = tr3d.layerTimeline[1].keyframes[0];
+  assert.strictEqual(k2.props.x, 9);
+  assert.strictEqual(k2.props.rotX, 12);
+  assert.strictEqual(k2.props.rotY, 34);
+  assert.strictEqual(k2.props.persp3d, 500);
+  assert.strictEqual(k2.props.y, 8);
+}
 console.log('Timeline engine tests passed.');

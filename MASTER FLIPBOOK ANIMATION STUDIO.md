@@ -1142,11 +1142,12 @@ How to place text:
 - **Chroma:** chromatic offset effect.
 - **Scope:** per active layer visual effects.
 
-### 17.3b Filter stack (per layer, queue 29/30 pass 1)
+### 17.3b Filter stack (per layer, queue 29/30 pass 1 + 2)
 - **What it is:** an ordered per-layer filter stack (top to bottom) for Drop shadow, Blur, Glow, Bevel, Gradient glow, Color adjust (plus Chroma), Tint, and Advanced color (RGBA multiply/offset). Add filters from the Layer panel, reorder with arrows, toggle on/off, edit params, or Clear stack.
 - **Order matters:** filters apply in stack order (e.g. shadow before blur vs blur before shadow looks different).
 - **Compatibility:** existing flat layer FX controls still work and stay synced (including Tint color/amount). Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded and copied/pasted with layer FX.
-- **Limits (pass 1):** no per-keyframe filter animation/tweening, no SVG filter export parity, motion blur amount/angle remains a separate legacy control.
+- **Filter animation (pass 2):** numeric filter params (radius, shift, sat/hue/bri/con, shadow dx/dy/blur/alpha, tint amount, advanced color multipliers/offsets, etc.) can be keyframed per layer as timeline props `fx.<stackItemId>.<param>` and interpolate/ease like transform props (shared key ease, spans, per-property ease). Click the diamond next to a numeric filter param to add/remove a key at the current frame; with Auto-key on (or on an already-keyed frame) editing a param updates/creates that frame's key. Legacy flat-FX layers can be animated through their derived stack ids (`fx_blur`, `fx_chroma`, `fx_adjust`, `fx_glow`, `fx_shadow`, `fx_tint`). Preview, thumbnails and export all apply the sampled stack because they share `compose`.
+- **Limits (pass 2):** colors and booleans (e.g. tint/glow color, invert) are not keyframed - numeric params only; no drag-drop filter reorder, no SVG filter export parity, motion blur amount/angle remains a separate legacy control; the filter stack still has no dedicated motion-editor curve rows (keys are managed from the filter panel and participate in timeline spans/eases).
 
 ### 17.3c Blend modes + color effects (queue 30 pass 1)
 - **Blend modes:** Layer blend select includes Normal, Multiply, Screen, Add/Glow, Overlay, Darken, Lighten, Color Dodge, Color Burn, Hard Light, Soft Light, Difference, Exclusion, Hue, Saturation, Color, Luminosity (canvas blend modes; preview/export share the same compose path).
@@ -1154,11 +1155,12 @@ How to place text:
 - **Advanced color:** stack-only RGBA multiplier/offset transform (R*/G*/B*/A* and R+/G+/B+/A+).
 - **Limits (pass 1):** no Animate-style named color-effect presets beyond these controls, no SVG/CSS filter parity for stack/advanced effects, and advanced color is pixel-processed (not GPU-accelerated).
 
-### 17.4 2.5D layer transforms (queue 31 pass 1)
+### 17.4 2.5D layer transforms (queue 31 pass 1 + 2)
 - **Controls:** Layer panel RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px).
 - **Render:** when active, compose projects the rendered layer as a 2.5D quad (perspective) for preview/export.
+- **Keyframing (pass 2):** `rotX`, `rotY`, `rotZ3d`, `zPos`, `persp3d` are timeline-animatable props stored beside transform props on layer keys. Each 3D control has a diamond key button (add/remove key at the current frame); with Auto-key on or on an already-keyed frame, editing the control writes/updates that frame key. Keys store a complete 3D set, interpolate with spans/eases, and are editable from the Motion editor Property list/graph. Compose samples animated 3D values for preview, thumbnails, and export.
 - **Camera:** camAt interpolates/carries `rx/ry/persp` keyframe fields when present.
-- **Limits (pass 1):** static per-layer fields (not timeline-keyframed), no true 3D camera-plane tilt rendering in camDraw, no keyed camera-layer UI, no z-depth sorting, 3D active layers are projected as bitmaps.
+- **Limits (pass 2):** no true 3D camera-plane tilt rendering in camDraw (camera rx/ry/persp are interpolated/stored only), no keyed camera-layer UI, no z-depth sorting, 3D active layers are projected as bitmaps.
 
 ### 17.5 Saved FX presets (queue 32 pass 1)
 - **Save FX preset / Saved FX / Del FX preset:** save active layer FX+blend+tint+filter stack+2.5D+depth as named project preset, apply to active layer, or delete.

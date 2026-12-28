@@ -731,7 +731,17 @@ function fxStackSmear(src,vb,angleDeg,m){
 window.__sync3dUI=function(m){
   m=m||(typeof LM!=='undefined'&&LM&&typeof cur!=='undefined'&&cur&&LM[cur.l]);
   if(!m)return; const set=(id,v)=>{const el=document.getElementById(id);if(el&&document.activeElement!==el)el.value=String(v);};
-  set('layRotX',+m.rotX||0); set('layRotY',+m.rotY||0); set('layRotZ3d',+m.rotZ3d||0); set('layZPos',+m.zPos||0); set('layPersp3d',m.persp3d==null?800:+m.persp3d);
+  const curOn=(typeof cur!=='undefined'&&cur&&typeof cur.f==='number');
+  const val=(prop,def)=>{ const fb=(m[prop]==null?def:+m[prop]); return (curOn&&window.__tlPropValueAt)?window.__tlPropValueAt(cur.f,cur.l,prop,fb):fb; };
+  set('layRotX',val('rotX',0)); set('layRotY',val('rotY',0)); set('layRotZ3d',val('rotZ3d',0)); set('layZPos',val('zPos',0)); set('layPersp3d',val('persp3d',800));
+  if(curOn&&window.__tlPropKeyAt){
+    ['rotX','rotY','rotZ3d','zPos','persp3d'].forEach(prop=>{
+      const b=document.querySelector('.tl3dKey[data-k3d="'+prop+'"]'); if(!b)return;
+      const has=window.__tlPropKeyAt(cur.f,cur.l,prop)!=null;
+      b.classList.toggle('on',has); b.style.color=has?'#ffd166':'var(--mu)';
+      b.title=(has?'Remove ':'Keyframe ')+prop+' at current frame';
+    });
+  }
 };
 window.__fxStackSyncControls=function(m){
   if(!m)return;const set=(id,v)=>{const el=document.getElementById(id);if(el&&document.activeElement!==el)el.value=String(v);};const txt=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=String(v);};
@@ -782,8 +792,11 @@ window.__fxStackAfterEdit=function(m,rebuild){
   if(typeof render==='function')render();if(typeof markAllThumbs==='function')markAllThumbs();else if(typeof markThumb==='function'&&typeof cur!=='undefined')markThumb(cur.f);
   if(typeof save==='function')save();
 };
-function fxStackParamHtml(it){
-  const num=(key,label,min,max,step)=>`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="number" data-fx-key="${key}" min="${min}" max="${max}" step="${step||1}" value="${it[key]}" style="width:48px"></label>`;
+function fxStackParamHtml(it,keyed){
+  const num=(key,label,min,max,step)=>{
+    const hasKey=!!(keyed&&Object.prototype.hasOwnProperty.call(keyed,key));
+    return `<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="number" data-fx-key="${key}" min="${min}" max="${max}" step="${step||1}" value="${it[key]}" style="width:48px"><button type="button" class="fxKeyBtn${hasKey?' on':''}" data-fx-act="key" data-fx-param="${key}" title="${hasKey?'Remove filter keyframe at this frame':'Keyframe '+label+' at current frame'}" style="padding:0 3px;line-height:1;color:${hasKey?'#ffd166':'var(--mu)'}">&#9670;</button></label>`;
+  };
   const col=(key,label)=>`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="color" data-fx-key="${key}" value="${it[key]}"></label>`;
   if(it.type==='blur')return num('r','Radius',0,40,1);
   if(it.type==='chroma')return num('shift','Shift',0,30,1);
@@ -806,6 +819,21 @@ window.__renderFilterStackUI=function(){
   if(!st.length){host.innerHTML='<div style="font-size:11px;color:var(--mu)">No filters on this layer.</div>';}
   else{
     const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const keyedFx={};
+    try{
+      const sc=(typeof SC!=='undefined'&&SC)?SC[si]:null;
+      const tr=(sc&&sc.layerTimeline&&typeof cur!=='undefined'&&cur)?(sc.layerTimeline[cur.l]||sc.layerTimeline[String(cur.l)]):null;
+      if(tr&&Array.isArray(tr.keyframes)){
+        for(const k of tr.keyframes){
+          if(!k||+k.f!==+cur.f||!k.props)continue;
+          for(const pk in k.props){
+            const mfx=/^fx\.(.+)\.([A-Za-z0-9_]+)$/.exec(pk);
+            if(!mfx||k.props[pk]==null||!Number.isFinite(+k.props[pk]))continue;
+            (keyedFx[mfx[1]]=keyedFx[mfx[1]]||{})[mfx[2]]=+k.props[pk];
+          }
+        }
+      }
+    }catch(_){}
     host.innerHTML=st.map((it,idx)=>`<div class="fxStackRow" data-idx="${idx}" data-fx-id="${esc(it.id)}" data-fx-type="${it.type}" style="border:1px solid rgba(128,128,128,.28);border-radius:4px;padding:3px 4px;display:flex;flex-direction:column;gap:3px">
       <div style="display:flex;align-items:center;gap:4px">
         <input type="checkbox" data-fx-act="toggle" ${it.on?'checked':''} title="Enable or disable filter">
@@ -814,7 +842,7 @@ window.__renderFilterStackUI=function(){
         <button type="button" data-fx-act="down" title="Move filter down">&darr;</button>
         <button type="button" data-fx-act="remove" title="Remove filter">x</button>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">${fxStackParamHtml(it)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">${fxStackParamHtml(it,keyedFx[it.id])}</div>
     </div>`).join('');
   }
   if(hint)hint.textContent=explicit?'Stack active. Filters apply top to bottom.':'Legacy flat FX shown. Edit/add/reorder a filter to activate the ordered stack.';
@@ -825,6 +853,19 @@ window.__filterStackBindUI=function(){
   host.addEventListener('click',e=>{
     const t=e.target;if(!t||!t.dataset)return;const row=t.closest&&t.closest('.fxStackRow');if(!row)return;const m=getM();if(!m)return;const list=fxStackEnsure(m);const id=row.dataset.fxId;const idx=list.findIndex(it=>it.id===id);if(idx<0)return;
     const act=t.dataset.fxAct;if(!act)return;
+    if(act==='key'){
+      if(typeof cur==='undefined'||!cur)return;
+      const item=list[idx],key=t.dataset.fxParam;
+      if(!item||!key||item[key]==null||!Number.isFinite(+item[key]))return;
+      if(window.__procBlock&&window.__procBlock())return;
+      const label=(FX_STACK_LABELS[item.type]||item.type)+' '+key;
+      const has=!!(window.__tlFxParamKeyAt&&window.__tlFxParamKeyAt(cur.f,cur.l,item.id,key)!=null);
+      if(has){ if(window.__tlRemoveFxParamKey)window.__tlRemoveFxParamKey(cur.f,cur.l,item.id,key,label); if(typeof flash==='function')flash('Filter key removed at frame '+(cur.f+1)); }
+      else { if(window.__tlSetFxParamKey)window.__tlSetFxParamKey(cur.f,cur.l,item.id,key,+item[key],label); if(typeof flash==='function')flash('Filter key set at frame '+(cur.f+1)); }
+      if(window.__renderFilterStackUI)window.__renderFilterStackUI();
+      if(typeof render==='function')render();
+      return;
+    }
     if(act==='toggle'){list[idx].on=!!t.checked;}
     else if(act==='up'){if(idx<=0)return;const tmp=list[idx-1];list[idx-1]=list[idx];list[idx]=tmp;}
     else if(act==='down'){if(idx>=list.length-1)return;const tmp=list[idx+1];list[idx+1]=list[idx];list[idx]=tmp;}
@@ -838,6 +879,11 @@ window.__filterStackBindUI=function(){
     const key=t.dataset.fxKey;const item=list[idx];item[key]=(t.type==='checkbox')?!!t.checked:(t.type==='color'?t.value:+t.value);
     list[idx]=fxNormalizeItem(item,idx);window.__fxStackAfterEdit(m,false);
     const rowNow=host.querySelector('.fxStackRow[data-fx-id="'+String(row.dataset.fxId).replace(/"/g,'')+'"]');if(rowNow){const ck=rowNow.querySelector('[data-fx-act="toggle"]');if(ck)ck.checked=!!list[idx].on;}
+    if(typeof cur!=='undefined'&&cur&&list[idx]&&t.type!=='checkbox'&&t.type!=='color'&&Number.isFinite(+list[idx][key])&&window.__tlSetFxParamKey){
+      const auto=!!(window.__autoKeyOn&&window.__autoKeyOn());
+      const keyed=!!(window.__tlFxParamKeyAt&&window.__tlFxParamKeyAt(cur.f,cur.l,list[idx].id,key)!=null);
+      if(auto||keyed)window.__tlSetFxParamKey(cur.f,cur.l,list[idx].id,key,+list[idx][key],(FX_STACK_LABELS[list[idx].type]||list[idx].type)+' '+key);
+    }
   });
   const add=document.getElementById('fxStackAdd');if(add&&!add.dataset.fxBound){add.dataset.fxBound='1';add.onchange=()=>{
     const type=add.value;add.value='';if(!type)return;if(window.__procBlock&&window.__procBlock())return;const m=getM();if(!m)return;const list=fxStackEnsure(m);
@@ -891,8 +937,18 @@ function compose(fr,c,opts={}){
     const _fxExplicit = Array.isArray(m.fxStack) ? fxStackNormalizeList(m.fxStack) : null;
     const _fxLegacy = (!_fxExplicit) ? fxStackFromLegacy(m) : null;
     const _fxNeedsStack = !!(_fxLegacy && _fxLegacy.some(it=>it.type==='tint'||it.type==='advcolor'));
-    const _has3d = !!((+m.rotX||0)||(+m.rotY||0)||(+m.rotZ3d||0)||(+m.zPos||0));
-    const _fxStack = _fxExplicit || (_fxNeedsStack ? _fxLegacy : (_has3d ? [] : null));
+    const _tp3 = (_tp && _tp.props) ? _tp.props : null;
+    const _p3v = (k, def) => (_tp3 && _tp3[k] != null && Number.isFinite(+_tp3[k])) ? +_tp3[k] : ((m[k] != null && Number.isFinite(+m[k])) ? +m[k] : def);
+    const _a3dRotX = _p3v('rotX', 0), _a3dRotY = _p3v('rotY', 0), _a3dRotZ = _p3v('rotZ3d', 0), _a3dZPos = _p3v('zPos', 0);
+    const _a3dPersp = Math.max(120, _p3v('persp3d', 800));
+    const _has3d = !!((_a3dRotX)||(_a3dRotY)||(_a3dRotZ)||(_a3dZPos));
+    let _fxStack = _fxExplicit || (_fxNeedsStack ? _fxLegacy : (_has3d ? [] : null));
+    if(_tp && _tp.props && _tlEngine && _tlEngine.applyFxPropsToStack && _tlEngine.fxPropsMatchStack){
+      const _fxAnimBase = _fxStack || _fxLegacy || _fxExplicit || null;
+      if(_fxAnimBase && _tlEngine.fxPropsMatchStack(_fxAnimBase, _tp.props)){
+        _fxStack = _tlEngine.applyFxPropsToStack(_fxAnimBase, _tp.props);
+      }
+    }
     const glow=layerGlow(m); if(!_fxStack && glow>0){c.shadowColor=m.glowC||'#7df9ff';c.shadowBlur=glow}
     const blur = +m.blur||0;
     const chrom = +m.chroma||0;
@@ -1001,7 +1057,7 @@ function compose(fr,c,opts={}){
       const _vel=window.__upgradeVelDir?window.__upgradeVelDir(m,_fi,fr):null;
       const _vb=_vel?_vel.len:(+m.vblur||0);
       if(_vb>0)_out=fxStackSmear(_out,_vb,_vel?_vel.ang:(+m.vangle||0),m);
-      if(_has3d && typeof _ava3dProject==='function') _out=_ava3dProject(m,_out);
+      if(_has3d && typeof _ava3dProject==='function') _out=_ava3dProject(Object.assign({},m,{rotX:_a3dRotX,rotY:_a3dRotY,rotZ3d:_a3dRotZ,zPos:_a3dZPos,persp3d:_a3dPersp}),_out);
       c.shadowBlur=0; c.shadowColor='transparent'; c.filter='none';
       c.save(); c.globalAlpha=_baseAlpha; c.globalCompositeOperation=m.blend||'source-over'; c.drawImage(_out,0,0); c.restore();
       c.restore();
