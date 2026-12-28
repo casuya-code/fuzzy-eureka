@@ -21,10 +21,8 @@ Run the repository checks before committing:
 npm run check
 ```
 
-## Manual smoke test (recommended)
+## Procedural Asset Development
 
-- Open the app and draw on canvas
-- Test text/eraser/shape tween/layer FX
-- Test rig preset actions and motion path apply
-- Play timeline and export
-- Save and reopen a `.flipbook.json` project
+- When adding FX, follow the guide in `docs/procedural-integration.md`.
+- Ensure new modules are registered in `procedural-suite.html`.
+- Use the `RigBridge` for joint-attachment functionality.
