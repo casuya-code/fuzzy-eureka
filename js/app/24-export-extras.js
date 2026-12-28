@@ -933,11 +933,12 @@
         if(en>st+1e-4){const src=off.createBufferSource();src.buffer=buf;const gn=off.createGain();let cv=(c.v==null?1:+c.v);if(!Number.isFinite(cv))cv=1;if(cv>1.5)cv=cv/100;gn.gain.value=Math.max(0,cv)*fvol;src.connect(gn);gn.connect(off.destination);try{src.start(st,Math.max(0,st-when),en-st);src.stop(en)}catch(_){}}
       }
     }
-    try{ if(scene._sceneScript && scene._sceneScript.audioCues && scene._sceneScript.audioCues.length && typeof _viralScheduleCues==='function'){ _viralScheduleCues(off, scene._sceneScript, 0.02-ts, ts, ts+dur, off.destination); } }catch(_){ }
+    try{ if(scene._sceneScript && scene._sceneScript.audioCues && scene._sceneScript.audioCues.length && typeof _viralScheduleCues==='function'){ _viralScheduleCues(off, scene._sceneScript, -ts, ts, ts+dur, off.destination); } }catch(_){ }
     const rendered=await off.startRendering();
     return audioBufferToWav(rendered);
   }
 
+  window.__renderSceneRangeAudioWav = renderSceneRangeAudioWav;
   function appendAudioButton(filename){
     const body=document.getElementById('mb'); if(!body) return;
     const btn=document.createElement('button'); btn.type='button'; btn.textContent='Save audio WAV (range)';
