@@ -643,7 +643,7 @@ details.card #lblend { min-width: 96px; }
 details.card .poseGrid,
 details.card #poses { display: flex; gap: 4px; flex-wrap: wrap; }
 details.card #poses:empty { display: none; }
-details.card #wave { width: 100%; height: 40px; display: block; background: var(--bg); border-radius: 4px; }
+details.card #wave { width: 100%; height: 64px; display: block; background: var(--bg); border-radius: 4px; }
 details.card #vecShapeSelBox,
 details.card #vsStopsBox { font-size: 11px; }
 /* Scrollable flex lists (assets, symbol library) must keep their rows at natural height */

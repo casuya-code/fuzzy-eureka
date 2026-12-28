@@ -132,6 +132,11 @@
       bg: (typeof bg !== 'undefined' ? bg : (s && s.bg)),
       fps: s && s.fps ? s.fps : 12,
       refT: normRefT(refT),
+      waveMarkers: cloneJSON((s && Array.isArray(s.waveMarkers)) ? s.waveMarkers : []),
+      range: (function () {
+        var rf = document.getElementById('rf'), rt = document.getElementById('rt');
+        return { rf: rf ? rf.value : '', rt: rt ? rt.value : '' };
+      })(),
       sel: (typeof window.__frameSelIndices === 'function') ? window.__frameSelIndices() : []
     };
   }
@@ -166,6 +171,7 @@
       sc.tk = cloneJSON(snap.TK || {});
       if (snap.bg != null) sc.bg = snap.bg;
       if (snap.fps) sc.fps = snap.fps;
+      if (Array.isArray(snap.waveMarkers)) sc.waveMarkers = cloneJSON(snap.waveMarkers);
     }
     if (snap.bg != null) bg = snap.bg;
     if ($('bgc')) $('bgc').value = bg;
@@ -179,6 +185,12 @@
       (snap.sel || []).forEach(function (ix) { if (window.__frameSel && window.__frameSel.add) window.__frameSel.add(+ix); });
     }
     window.__frameSelAnchor = cur.f;
+    if (snap.range) {
+      var rfEl = document.getElementById('rf'), rtEl = document.getElementById('rt');
+      if (rfEl) rfEl.value = snap.range.rf || '';
+      if (rtEl) rtEl.value = snap.range.rt || '';
+      try { if (typeof window.__refreshFrameSel === 'function') window.__refreshFrameSel({ skipSet: true }); } catch (e) {}
+    }
     if (typeof markAllThumbs === 'function') try { markAllThumbs(); } catch (e) {}
   }
   function wsCommit(before, label) {
@@ -826,6 +838,11 @@
       if (!c) return;
       opts.push({ value: 'fx:' + i, label: 'FX f' + ((+c.f || 0) + 1) + ' ? ' + (c.n || c.name || 'FX') + ' ? ' + (+c.dur || 0.4).toFixed(2) + 's' });
     });
+    var wmArr = Array.isArray(m.s.waveMarkers) ? m.s.waveMarkers : [];
+    wmArr.forEach(function (mk, i) {
+      if (!mk) return;
+      opts.push({ value: 'marker:' + i, label: 'Marker f' + ((+mk.f || 0) + 1) + ' ? ' + (mk.label || mk.n || 'Marker') });
+    });
     return opts;
   }
   function fillCueInputs(force) {
@@ -835,7 +852,7 @@
     var ae = document.activeElement;
     if (bar && !force && ae && bar.contains(ae) && ae.tagName === 'INPUT') return;
     var nameEl = document.getElementById('fwCueName'), frEl = document.getElementById('fwCueFrame'), durEl = document.getElementById('fwCueDur');
-    var fiEl = document.getElementById('fwCueFadeIn'), foEl = document.getElementById('fwCueFadeOut');
+    var fiEl = document.getElementById('fwCueFadeIn'), foEl = document.getElementById('fwCueFadeOut'), colEl = document.getElementById('fwCueColor');
     var m = cueMetrics();
     var val = sel.value;
     if (!val || !m) {
@@ -863,6 +880,16 @@
       if (durEl) { durEl.disabled = false; durEl.value = (+c.dur || 0.4).toFixed(2); }
       if (fiEl) { fiEl.disabled = false; fiEl.value = (+c.fadeIn || 0).toFixed(2); }
       if (foEl) { foEl.disabled = false; foEl.value = (+c.fadeOut || 0).toFixed(2); }
+    } else if (kind === 'marker') {
+      var wmArr = Array.isArray(m.s.waveMarkers) ? m.s.waveMarkers : [];
+      var mk = wmArr[idx];
+      if (!mk) { sel.value = ''; return; }
+      if (nameEl) nameEl.value = mk.label || mk.n || '';
+      if (frEl) frEl.value = String((+mk.f || 0) + 1);
+      if (durEl) { durEl.value = ''; durEl.disabled = true; }
+      if (fiEl) { fiEl.value = ''; fiEl.disabled = true; }
+      if (foEl) { foEl.value = ''; foEl.disabled = true; }
+      if (colEl) colEl.value = /^#[0-9a-fA-F]{6}$/.test(String(mk.color || '')) ? mk.color : '#c792ea';
     }
   }
   function refreshCueBar(force) {
@@ -895,6 +922,18 @@
     var m = cueMetrics();
     if (!m) return null;
     var p = cueEventPos(m, e);
+    var wmArr = Array.isArray(m.s.waveMarkers) ? m.s.waveMarkers : [];
+    var markerLaneTop = m.Hc >= 60 ? 52 : Math.max(0, m.Hc - 12);
+    if (p.y >= markerLaneTop && wmArr.length) {
+      for (var mi = wmArr.length - 1; mi >= 0; mi--) {
+        var mk = wmArr[mi];
+        if (!mk) continue;
+        var mfi = Math.max(0, Math.min(m.fr.length - 1, Math.round(+mk.f || 0)));
+        var mx = m.xForSec(m.timeOfFrame(mfi));
+        var mw = Math.max(14, Math.min(76, String(mk.label || 'M').length * 5.4 + 20));
+        if (p.x >= mx - 6 && p.x <= mx + mw) return { kind: 'marker', index: mi };
+      }
+    }
     var fxArr = m.s.fx || [];
     if (p.y >= 24 && p.y <= 46) {
       for (var ci = fxArr.length - 1; ci >= 0; ci--) {
@@ -930,6 +969,7 @@
     if (!cue) return;
     if (cue.kind === 'beat') selectCue('beat:' + cue.src);
     else if (cue.kind === 'fx') selectCue('fx:' + cue.index);
+    else if (cue.kind === 'marker') selectCue('marker:' + cue.index);
   };
   window.__fwWaveCueBegin = function () {
     cueDragBase = (typeof window.__wsBefore === 'function') ? window.__wsBefore() : null;
@@ -938,6 +978,13 @@
     var m = cueMetrics();
     if (!m || !cue) return false;
     var p = cueEventPos(m, e);
+    if (cue.kind === 'marker') {
+      var wmArr = Array.isArray(m.s.waveMarkers) ? m.s.waveMarkers : null;
+      var mk = wmArr && wmArr[cue.index];
+      if (!mk) return false;
+      mk.f = Math.max(0, Math.min(m.fr.length - 1, cueFrameAtX(m, p.x)));
+      return true;
+    }
     if (cue.kind === 'beat') {
       if (!Array.isArray(cue.baseBeats)) return false;
       var tgt = Math.max(0, Math.min(m.fr.length - 1, cueFrameAtX(m, p.x)));
@@ -974,7 +1021,7 @@
   };
   window.__fwWaveCueEnd = function (cue) {
     var label = 'Move cue';
-    if (cue) label = cue.kind === 'beat' ? 'Move beat cue' : (cue.mode === 'resize' ? 'Trim FX clip' : 'Move FX clip');
+    if (cue) label = cue.kind === 'beat' ? 'Move beat cue' : (cue.kind === 'marker' ? 'Move marker' : (cue.mode === 'resize' ? 'Trim FX clip' : 'Move FX clip'));
     var changed = false;
     if (typeof window.__wsCommit === 'function') changed = window.__wsCommit(cueDragBase, label);
     cueDragBase = null;
@@ -995,7 +1042,8 @@
     if (!m) return;
     var parts = sel.value.split(':'), kind = parts[0], idx = +parts[1];
     var nameEl = document.getElementById('fwCueName'), frEl = document.getElementById('fwCueFrame'), durEl = document.getElementById('fwCueDur');
-    var fiEl = document.getElementById('fwCueFadeIn'), foEl = document.getElementById('fwCueFadeOut');
+    var fiEl = document.getElementById('fwCueFadeIn'), foEl = document.getElementById('fwCueFadeOut'), colEl = document.getElementById('fwCueColor');
+    var colorIn = (colEl && colEl.value) || '#c792ea';
     var name = ((nameEl && nameEl.value) || '').trim();
     var frIn = +((frEl && frEl.value) || 0);
     var durIn = +((durEl && durEl.value) || 0);
@@ -1040,6 +1088,23 @@
       if (typeof sync === 'function') sync();
       if (typeof save === 'function') save();
       say('FX clip updated');
+    } else if (kind === 'marker') {
+      var wmArr = Array.isArray(m.s.waveMarkers) ? m.s.waveMarkers : [];
+      var mk = wmArr[idx];
+      if (!mk) return say('Marker no longer exists');
+      var mtgt = Math.max(0, Math.min(len - 1, (frIn || (+mk.f || 0) + 1) - 1));
+      var mlabel = name || mk.label || ('Marker ' + (idx + 1));
+      var mcolor = /^#[0-9a-fA-F]{6}$/.test(String(colorIn)) ? colorIn : '#c792ea';
+      wsRun('Edit marker', function () {
+        mk.f = mtgt;
+        mk.label = mlabel;
+        mk.color = mcolor;
+      });
+      cur.f = mtgt;
+      window.__fwCueSelValue = 'marker:' + idx;
+      if (typeof sync === 'function') sync();
+      if (typeof save === 'function') save();
+      say('Marker updated at frame ' + (mtgt + 1));
     }
     refreshCueBar(true);
     if (typeof drawWave === 'function') drawWave();
@@ -1060,6 +1125,11 @@
       if (!fxArr[idx]) return say('FX clip no longer exists');
       wsRun('Delete FX clip', function () { fxArr.splice(idx, 1); });
       say('Deleted FX clip');
+    } else if (kind === 'marker') {
+      var wmArr = Array.isArray(m.s.waveMarkers) ? m.s.waveMarkers : [];
+      if (!wmArr[idx]) return say('Marker no longer exists');
+      wsRun('Delete marker', function () { wmArr.splice(idx, 1); });
+      say('Deleted marker');
     }
     window.__fwCueSelValue = '';
     sel.value = '';
@@ -1069,6 +1139,34 @@
     refreshCueBar(true);
     if (typeof drawWave === 'function') drawWave();
   }
+  function addWaveMarker() {
+    if (typeof procBlocked === 'function' && procBlocked()) return;
+    var m = cueMetrics();
+    if (!m) return;
+    if (!Array.isArray(m.s.waveMarkers)) m.s.waveMarkers = [];
+    var wm = m.s.waveMarkers;
+    var f = Math.max(0, Math.min(m.fr.length - 1, (typeof cur !== 'undefined' && cur && +cur.f) || 0));
+    for (var i = 0; i < wm.length; i++) {
+      if (wm[i] && (+wm[i].f || 0) === f) {
+        selectCue('marker:' + i);
+        say('Marker already exists at frame ' + (f + 1));
+        if (typeof drawWave === 'function') drawWave();
+        return;
+      }
+    }
+    var nameEl = document.getElementById('fwCueName');
+    var colorEl = document.getElementById('fwCueColor');
+    var label = ((nameEl && nameEl.value) || '').trim() || ('Marker ' + (wm.length + 1));
+    var color = /^#[0-9a-fA-F]{6}$/.test(String((colorEl && colorEl.value) || '')) ? colorEl.value : '#c792ea';
+    var idx = wm.length;
+    wsRun('Add marker', function () { wm.push({ f: f, label: label, color: color }); });
+    selectCue('marker:' + idx);
+    if (typeof sync === 'function') sync();
+    if (typeof save === 'function') save();
+    if (typeof drawWave === 'function') drawWave();
+    say('Added marker "' + label + '" at frame ' + (f + 1));
+  }
+  window.__fwWaveMarkerAdd = addWaveMarker;
   window.__fwRefreshCueBar = refreshCueBar;
   function decorateWave(g, Wc, Hc, s, fps, totalDur, xForSec) {
     if (!g || !s || !Array.isArray(s.frames)) return;
@@ -1117,6 +1215,64 @@
           g.fillText(nm, x0 + 3, 31);
         }
       });
+    }
+    // queue 34 pass 2: custom editable marker lane + loop-region badge
+    function frameXFor(fi) {
+      var tt = 0;
+      for (var k = 0; k < fi && k < framesArr.length; k++) tt += ((+framesArr[k].h || 1) / fps);
+      return xForSec(tt);
+    }
+    var wmArr = Array.isArray(s.waveMarkers) ? s.waveMarkers : [];
+    var laneTop = Hc >= 60 ? 52 : Math.max(0, Hc - 12);
+    var laneH = Math.max(0, Hc - laneTop);
+    var lrOn = !!window.__loopRegionMode;
+    if (laneH > 0 && (wmArr.length || lrOn)) {
+      g.globalAlpha = 1;
+      g.fillStyle = 'rgba(8,12,18,.76)';
+      g.fillRect(0, laneTop, Wc, laneH);
+      g.strokeStyle = 'rgba(125,249,255,.14)';
+      g.beginPath(); g.moveTo(0, laneTop + 0.5); g.lineTo(Wc, laneTop + 0.5); g.stroke();
+    }
+    if (laneH > 0) {
+      wmArr.forEach(function (mk, idx) {
+        if (!mk) return;
+        var fi = Math.max(0, Math.min(framesArr.length - 1, Math.round(+mk.f || 0)));
+        var x = frameXFor(fi);
+        var col = /^#[0-9a-fA-F]{6}$/.test(String(mk.color || '')) ? mk.color : '#c792ea';
+        var sel = window.__fwCueSelValue === 'marker:' + idx;
+        g.globalAlpha = sel ? 0.9 : 0.5;
+        g.strokeStyle = col;
+        g.setLineDash([3, 3]);
+        g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, laneTop); g.stroke();
+        g.setLineDash([]);
+        g.globalAlpha = 1;
+        g.fillStyle = col;
+        g.beginPath(); g.moveTo(x, laneTop + 1); g.lineTo(x + 7, laneTop + 4); g.lineTo(x, laneTop + 8); g.closePath(); g.fill();
+        if (sel) { g.strokeStyle = '#ffffff'; g.strokeRect(x - 1.5, laneTop + 0.5, 9, 9); }
+        var lbl = String(mk.label || mk.n || ('M' + (idx + 1))).slice(0, 12);
+        var tx = Math.min(Wc - (lbl.length * 5.4 + 5), x + 9);
+        if (tx >= 0) {
+          g.fillStyle = sel ? 'rgba(38,58,78,.95)' : 'rgba(9,13,18,.8)';
+          g.fillRect(tx, laneTop + 1, lbl.length * 5.4 + 4, 9);
+          g.fillStyle = col;
+          g.fillText(lbl, tx + 2, laneTop + 2);
+        }
+      });
+    }
+    if (laneH > 0 && lrOn) {
+      var rfvEl = document.getElementById('rf'), rtvEl = document.getElementById('rt');
+      var rfa = rfvEl && rfvEl.value ? Math.min(framesArr.length, Math.max(1, Math.round(+rfvEl.value))) - 1 : -1;
+      var rtb = rtvEl && rtvEl.value ? Math.min(framesArr.length, Math.max(1, Math.round(+rtvEl.value))) - 1 : -1;
+      var badge = (rfa >= 0 || rtb >= 0) ? ('LOOP f' + ((rfa >= 0 ? rfa : 0) + 1) + '-f' + ((rtb >= 0 ? rtb : framesArr.length - 1) + 1)) : 'LOOP REGION';
+      var bw = badge.length * 5.4 + 8;
+      var bx = Math.max(0, Wc - bw - 2);
+      g.globalAlpha = 1;
+      g.fillStyle = 'rgba(20,76,96,.92)';
+      g.fillRect(bx, laneTop + 1.5, bw, 9.5);
+      g.strokeStyle = 'rgba(125,249,255,.85)';
+      g.strokeRect(bx + 0.5, laneTop + 2, bw - 1, 8.5);
+      g.fillStyle = '#bff6ff';
+      g.fillText(badge, bx + 4, laneTop + 2.5);
     }
     g.restore();
     try { refreshCueBar(); } catch (e) {}
@@ -1630,6 +1786,7 @@
     }
     bindClick('fwCueApply', applyCueBar);
     bindClick('fwCueDel', deleteCueBar);
+    bindClick('fwWaveMarkerAdd', addWaveMarker);
     ['fwRefX', 'fwRefY', 'fwRefScale', 'fwRefRot', 'fwRefFlip', 'fwRefShow'].forEach(function (id) {
       var el = $(id);
       if (el && el.dataset.fwBound !== '1') {

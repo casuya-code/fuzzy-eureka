@@ -126,6 +126,15 @@
     if (!isObj(s.layerTimeline)) s.layerTimeline = isObj(s.layerTimeline) ? s.layerTimeline : {};
     if (!isArr(s.caps)) s.caps = [];
     if (!isArr(s.flashes)) s.flashes = [];
+    if (!isArr(s.waveMarkers)) s.waveMarkers = [];
+    s.waveMarkers = s.waveMarkers.filter(function (m) { return isObj(m); }).map(function (m) {
+      var c = String(m.color || '');
+      return {
+        f: Math.max(0, Math.round(+m.f || 0)),
+        label: String(m.label != null ? m.label : (m.n != null ? m.n : 'Marker')).slice(0, 60) || 'Marker',
+        color: /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#c792ea'
+      };
+    });
     if (!isObj(s.tk)) s.tk = {};
     if (!isArr(s.fx)) s.fx = [];
     if (!isArr(s.mouth)) s.mouth = [];

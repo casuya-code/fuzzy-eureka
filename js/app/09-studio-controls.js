@@ -137,12 +137,13 @@ $('dp') && ($('dp').oninput=()=>{if(window.__procBlock&&window.__procBlock()){co
 const wave=$('wave');
 function waveFrameFromEvent(e){const r=wave.getBoundingClientRect(),t=((e.clientX-r.left)/Math.max(1,r.width))*frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);let acc=0;for(let i=0;i<frames.length;i++){acc+=frames[i].h/fpsValue();if(t<=acc)return {f:i,t};}return {f:frames.length-1,t}}
 function auditionAt(sec,opts){try{acx().then(()=>{const d1=+$('d1').value||0;if(aud.getAttribute('src')){const t=Math.max(0,sec-d1);const continuous=!!(opts&&opts.continuous);try{if(Math.abs((aud.currentTime||0)-t)>0.03)aud.currentTime=t;}catch(_){ }const p=aud.play&&aud.play(); if(p&&p.catch) p.catch(()=>{}); if(!continuous){ setTimeout(()=>{try{if(!waveScrub)aud.pause()}catch(e){}},160); } }}).catch(()=>{})}catch(e){}}
-function showWaveTime(p){ const el=document.getElementById('waveTime'); if(!el) return; const fps=fpsValue(); const total=frames.reduce((s,f)=>s+f.h,0)/Math.max(1,fps); const t=(p&&Number.isFinite(p.t))?p.t:(frames.slice(0,cur.f).reduce((s,f)=>s+f.h,0)/Math.max(1,fps)); const f=(p&&Number.isFinite(p.f))?p.f:cur.f; el.textContent = `• ${t.toFixed(2)}s / ${total.toFixed(2)}s · frame ${f+1}/${Math.max(1,frames.length)}`; }
+function showWaveTime(p){ const el=document.getElementById('waveTime'); if(!el) return; const fps=fpsValue(); const total=frames.reduce((s,f)=>s+f.h,0)/Math.max(1,fps); const t=(p&&Number.isFinite(p.t))?p.t:(frames.slice(0,cur.f).reduce((s,f)=>s+f.h,0)/Math.max(1,fps)); const f=(p&&Number.isFinite(p.f))?p.f:cur.f; el.textContent = `? ${t.toFixed(2)}s / ${total.toFixed(2)}s ? frame ${f+1}/${Math.max(1,frames.length)}`; }
 let waveScrub=null;
 let waveDragRange=null; // 'in' | 'out' | null
 let waveDragHandle=null; // {k,kind}
 let waveCueDrag=null; // {kind,index,mode,src,baseBeats}
-let waveSel=null; // {startF,startX,moved}
+let waveSel=null; // {startF,startX,moved,base}
+let waveRegionDrag=null; // {a,b,startF,startX,moved,base}
 function waveXForFrame(fi){
   const fps=fpsValue();
   const total=frames.reduce((s,f)=>s+f.h,0)/Math.max(1,fps);
@@ -176,6 +177,75 @@ function waveRangePick(e){
   if(dOut<=8) return 'out';
   return null;
 }
+function waveRangeInfo(){
+  const n=(typeof frames!=='undefined'&&frames)?frames.length:0;
+  if(!n) return null;
+  const rf=document.getElementById('rf'), rt=document.getElementById('rt');
+  if(!((rf&&rf.value)||(rt&&rt.value))) return null;
+  const a=Math.min(n,Math.max(1,Math.round(+((rf&&rf.value)||1))))-1;
+  const b=Math.min(n,Math.max(a+1,Math.round(+((rt&&rt.value)||n))))-1;
+  return {a:Math.min(a,b),b:Math.max(a,b)};
+}
+window.__waveRangeInfo=waveRangeInfo;
+function waveBodyPick(e){
+  const rg=waveRangeInfo(); if(!rg) return null;
+  const r=wave.getBoundingClientRect();
+  const x=e.clientX-r.left;
+  const x0=waveXForFrame(rg.a), x1=waveXForFrame(rg.b+1);
+  if(x < x0 - 2 || x > x1 + 2) return null;
+  return rg;
+}
+function waveRangeHas(){ const rf=document.getElementById('rf'), rt=document.getElementById('rt'); return !!((rf&&rf.value)||(rt&&rt.value)); }
+window.__waveRangeHas=waveRangeHas;
+window.__loopRegionMode=false;
+window.__loopRegionPrevLp=true;
+function syncLoopRegionUI(){
+  const btn=document.getElementById('loopRangeBtn');
+  const pb=document.getElementById('playLoopRegion');
+  const on=!!window.__loopRegionMode;
+  const has=waveRangeHas();
+  if(btn){
+    btn.classList.toggle('on',on);
+    btn.setAttribute('aria-pressed',on?'true':'false');
+    btn.title=on?'Loop-region mode ON: Play loops the From/To range (click to turn off)':'Enable loop-region mode for the From/To range';
+  }
+  if(pb){
+    pb.disabled=!has;
+    pb.classList.toggle('on',on);
+    pb.title=has?'Play the From/To range in loop-region mode':'Set From/To range first';
+  }
+}
+window.__syncLoopRegionUI=syncLoopRegionUI;
+window.__setLoopRegionMode=function(on, silent){
+  on=!!on;
+  if(on && !waveRangeHas()){ if(!silent && typeof flash==='function') flash('Set From/To range first (drag waveform or use Set In/Out)'); return false; }
+  const lp=document.getElementById('lp');
+  if(on){
+    if(!window.__loopRegionMode && lp) window.__loopRegionPrevLp=!!lp.checked;
+    if(lp) lp.checked=true;
+    window.__loopRegionMode=true;
+  } else {
+    if(window.__loopRegionMode && lp && window.__loopRegionPrevLp!=null) lp.checked=!!window.__loopRegionPrevLp;
+    window.__loopRegionMode=false;
+  }
+  syncLoopRegionUI();
+  if(!silent && typeof drawWave==='function'){ try{ drawWave(); }catch(_){} }
+  return true;
+};
+(function(){
+  const lpEl=document.getElementById('lp');
+  if(lpEl && lpEl.dataset.loopRegionBound!=='1'){
+    lpEl.dataset.loopRegionBound='1';
+    lpEl.addEventListener('change',()=>{
+      if(!lpEl.checked && window.__loopRegionMode){
+        window.__loopRegionMode=false; window.__loopRegionPrevLp=false;
+        syncLoopRegionUI();
+        if(typeof drawWave==='function'){ try{ drawWave(); }catch(_){} }
+      } else syncLoopRegionUI();
+    });
+  }
+})();
+syncLoopRegionUI();
 wave.onpointerdown=e=>{
   if(playing)stop();try{wave.setPointerCapture&&wave.setPointerCapture(e.pointerId)}catch(_){ }
   const p=waveFrameFromEvent(e);
@@ -207,12 +277,29 @@ wave.onpointerdown=e=>{
     if(typeof drawWave==='function') drawWave();
     return;
   }
+  // queue 34 pass 2: drag inside an existing From/To region moves the whole region.
+  const body=waveBodyPick(e);
+  if(body){
+    waveRegionDrag={a:body.a,b:body.b,startF:p.f,startX:e.clientX,moved:false,base:(window.__wsBefore?window.__wsBefore():null)};
+    waveScrub=true;go(p.f);auditionAt(p.t,{continuous:!!waveScrub});showWaveTime(p);
+    return;
+  }
   // queue 34 pass 1: drag-select region (click still scrubs if not dragged)
-  waveSel={startF:p.f,startX:e.clientX,moved:false};
+  waveSel={startF:p.f,startX:e.clientX,moved:false,base:(window.__wsBefore?window.__wsBefore():null)};
   waveScrub=true;go(p.f);auditionAt(p.t,{continuous:!!waveScrub});showWaveTime(p);
 };
 wave.onpointermove=e=>{
-  if(!waveScrub)return;const p=waveFrameFromEvent(e);
+  if(!waveScrub){
+    try{
+      let cur='crosshair';
+      if(!e.altKey && !e.shiftKey && (waveHandlePick(e) || (window.__fwWaveCuePick && window.__fwWaveCuePick(e)))) cur='pointer';
+      else if(waveRangePick(e)) cur='ew-resize';
+      else if(!e.altKey && !e.shiftKey && waveBodyPick(e)) cur='grab';
+      wave.style.cursor=cur;
+    }catch(_){ }
+    return;
+  }
+  const p=waveFrameFromEvent(e);
   if(waveDragHandle){
     const sec = waveSecFromEvent(e);
     const s = (typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
@@ -243,6 +330,24 @@ wave.onpointermove=e=>{
     if(el){ el.value=String(p.f+1); el.dispatchEvent(new Event('change',{bubbles:true})); }
     showWaveTime(p); if(typeof drawWave==='function') drawWave(); return;
   }
+  if(waveRegionDrag){
+    const dx=e.clientX-waveRegionDrag.startX;
+    if(!waveRegionDrag.moved && Math.abs(dx)>4) waveRegionDrag.moved=true;
+    if(waveRegionDrag.moved){
+      const len=waveRegionDrag.b-waveRegionDrag.a;
+      let a=waveRegionDrag.a + (p.f-waveRegionDrag.startF);
+      let b=a+len;
+      const last=frames.length-1;
+      if(a<0){ a=0; b=len; }
+      if(b>last){ b=last; a=Math.max(0,last-len); }
+      const rf=document.getElementById('rf'), rt=document.getElementById('rt');
+      if(rf && String(rf.value)!==String(a+1)){ rf.value=String(a+1); rf.dispatchEvent(new Event('change',{bubbles:true})); }
+      if(rt && String(rt.value)!==String(b+1)){ rt.value=String(b+1); rt.dispatchEvent(new Event('change',{bubbles:true})); }
+      wave.style.cursor='grabbing';
+      showWaveTime(p); if(typeof drawWave==='function') drawWave();
+    }
+    return;
+  }
   if(waveSel){
     if(Math.abs(e.clientX-waveSel.startX) > 4) waveSel.moved=true;
     if(waveSel.moved){
@@ -260,7 +365,36 @@ wave.onpointermove=e=>{
     if(typeof drawWave==='function') drawWave();
   }
 };
-wave.onpointerup=wave.onpointercancel=()=>{if(!waveScrub)return; const wasHandle=!!waveDragHandle; const wasCue=waveCueDrag; const wasSel=!!(waveSel&&waveSel.moved); waveScrub=null;waveDragRange=null;waveDragHandle=null;waveCueDrag=null;waveSel=null; if(wasCue){ try{ if(window.__fwWaveCueEnd) window.__fwWaveCueEnd(wasCue); }catch(_){ } } else if(wasHandle||wasSel){ try{ if(typeof save==='function') save(); }catch(_){ } } try{aud.pause()}catch(e){}};
+wave.onpointerup=wave.onpointercancel=(e)=>{
+  if(!waveScrub)return;
+  const wasHandle=!!waveDragHandle;
+  const wasCue=waveCueDrag;
+  const selInfo=waveSel;
+  const regInfo=waveRegionDrag;
+  const wasSel=!!(selInfo&&selInfo.moved);
+  const wasRegion=!!(regInfo&&regInfo.moved);
+  waveScrub=null;waveDragRange=null;waveDragHandle=null;waveCueDrag=null;waveSel=null;waveRegionDrag=null;
+  wave.style.cursor='';
+  try{
+    if(wasCue){ if(window.__fwWaveCueEnd) window.__fwWaveCueEnd(wasCue); }
+    else if(e && e.type==='pointercancel'){
+      if((wasRegion||wasSel) && typeof window.__wsRestore==='function'){
+        if(wasRegion && regInfo.base) window.__wsRestore(regInfo.base);
+        if(wasSel && selInfo.base) window.__wsRestore(selInfo.base);
+      }
+    }
+    else if(wasRegion){
+      if(window.__wsCommit && regInfo.base) window.__wsCommit(regInfo.base,'Move waveform region');
+      if(typeof save==='function') save();
+    } else if(wasSel){
+      if(window.__wsCommit && selInfo.base) window.__wsCommit(selInfo.base,'Select waveform region');
+      if(typeof save==='function') save();
+    } else if(wasHandle){
+      if(typeof save==='function') save();
+    }
+  }catch(_){ }
+  try{aud.pause()}catch(e){}
+};
 function fpsValue(){return +$('fps').value||12}
 
 function sceneData(){
