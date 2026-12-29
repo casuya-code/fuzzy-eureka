@@ -6,7 +6,25 @@ $('hitF').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()
 
 /* frames */
 const go=(i)=>{if(i<0||i>=frames.length)return;cur.f=i;sync()};
-$('plh').onclick=async()=>{if(busy)return;if(playing)stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;window.__viralPrevT=null;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
+$('plh').onclick=async()=>{
+  if(busy)return;if(playing)stop();
+  if(window.__transportMode==='scrub'){
+    if(window.__auditionState&&window.__auditionState.active){ if(window.__stopAudition) window.__stopAudition(); if(typeof flash==='function') flash('Scrub audition stopped'); return; }
+    const loop=!!(document.getElementById('auditionLoop')&&document.getElementById('auditionLoop').checked);
+    const ok=window.__startAudition?await window.__startAudition({mode:'scrub',loop,source:'play-from-here',fromHere:true}):false;
+    if(ok&&typeof flash==='function') flash('Scrub audition '+(loop?'looping':'playing')+' audio only from playhead');
+    return;
+  }
+  try{ if(window.__auditionState&&window.__auditionState.active&&window.__stopAudition) window.__stopAudition(true); }catch(_){ }
+  await ensureAudioReady(SC[si]);
+  if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}
+  if(playing||busy)return;
+  playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');
+  const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;
+  _playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;window.__viralPrevT=null;
+  playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);
+  _playRaf=requestAnimationFrame(tick);
+};
 $('onT').onchange=e=>{ $('on').value = e.target.checked ? Math.max(1,+$('on').value||1) : 0; render(); };
 $('scrub').oninput=e=>{ if(playing)stop(); const i=Math.min(frames.length-1, Math.max(0, (+e.target.value||1)-1)); cur.f=i; sync(); if(window.__audScrubPreview) window.__audScrubPreview(); };
 $('fa').onclick=()=>{if(window._sceneIsProcedural&&window._sceneIsProcedural()){window.__procSceneWarn&&window.__procSceneWarn();return}const _wfB=window.__wsBefore&&window.__wsBefore();frames.splice(cur.f+1,0,newFrame());if(window.__timelineFramesInsert)window.__timelineFramesInsert(cur.f+1,1);hist=[];go(cur.f+1);window.__wsCommit&&window.__wsCommit(_wfB,'New frame')};
@@ -81,7 +99,7 @@ function _absTimeOfFrame(i){ return _timeOfFrame(i,true); }
 window.__setViralSpeed=function(v){ v=+v>0?+v:1; const now=performance.now(); if(typeof playing!=='undefined'&&playing){ const old=window.__viralPlaySpeed||1; const elapsed=Math.max(0,(now-_playStartPerf)/1000)*old; _playStartSec+=elapsed; _playStartPerf=now; window.__viralPrevT=null; } window.__viralPlaySpeed=v; };
 /* jump to a frame while keeping playback running (scene-script dock buttons) */
 window.__viralJumpTo=function(idx){ idx=Math.max(0,Math.min(frames.length-1,Math.round(+idx||0))); if(typeof playing!=='undefined'&&playing){ const r=_playRange(); if(idx>=r.a&&idx<=r.b){ _playStartSec=_timeOfFrame(idx); _playStartPerf=performance.now(); window.__viralPrevT=null; _playLastFrame=-1; cur.f=idx; if(typeof sync==='function')sync(); return; } if(typeof stop==='function')stop(); } if(typeof cur!=='undefined'){ cur.f=idx; if(typeof sync==='function')sync(); } };
-function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();window.__viralPrevT=null;$('pl').textContent='Play';$('pl').classList.add('on');sync()}
+function stop(){playing=false;clearTimeout(timer);if(_playRaf){cancelAnimationFrame(_playRaf);_playRaf=0;}adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();stopFx();try{if(window.__stopAudition)window.__stopAudition(true);}catch(_){}window.__viralPrevT=null;try{if(window.__syncTransportUI)window.__syncTransportUI();else{$('pl').textContent=(window.__transportMode==='scrub'?'Audition':'Play');$('pl').classList.add('on');}}catch(_){}sync()}
 function _stepRigPropForFrame(fi){
   const f=frames[fi]; if(!f) return;
   const rp=f&&f.rig&&f.rig[cur.l]; const pp=rp&&rp.prop;
@@ -125,7 +143,26 @@ function tick(ts){
   if(window.__timelineOnPlaybackTick)window.__timelineOnPlaybackTick();
   _playRaf=requestAnimationFrame(tick);
 }
-$('pl').onclick=async()=>{if(busy)return;if(playing)return stop();await ensureAudioReady(SC[si]);if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}if(playing||busy)return;playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;_playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;window.__viralPrevT=null;playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);_playRaf=requestAnimationFrame(tick)};
+$('pl').onclick=async()=>{
+  if(busy)return;
+  if(playing)return stop();
+  if(window.__transportMode==='scrub'){
+    if(window.__auditionState&&window.__auditionState.active){ if(window.__stopAudition) window.__stopAudition(); if(typeof flash==='function') flash('Scrub audition stopped'); return; }
+    const loop=!!(document.getElementById('auditionLoop')&&document.getElementById('auditionLoop').checked);
+    const ok=window.__startAudition?await window.__startAudition({mode:'scrub',loop,source:'transport'}):false;
+    if(ok&&typeof flash==='function') flash('Scrub audition '+(loop?'looping':'playing')+' audio only (all tracks)');
+    return;
+  }
+  try{ if(window.__auditionState&&window.__auditionState.active&&window.__stopAudition) window.__stopAudition(true); }catch(_){ }
+  await ensureAudioReady(SC[si]);
+  if((SC[si].fx||[]).some(c=>c.d)||(SC[si]._sceneScript&&SC[si]._sceneScript.audioCues&&SC[si]._sceneScript.audioCues.length))try{await acx()}catch(e){}
+  if(playing||busy)return;
+  playing=true;$('pl').textContent='Stop';$('pl').classList.remove('on');
+  const r=_playRange();if(cur.f<r.a||cur.f>r.b)cur.f=r.a;
+  _playStartSec=_timeOfFrame(cur.f);_playStartPerf=performance.now();_playLastFrame=-1;window.__viralPrevT=null;
+  playAud(_absTimeOfFrame(cur.f));playFx(_absTimeOfFrame(cur.f),frames,+$('fps').value||12,SC[si].fx||FX);
+  _playRaf=requestAnimationFrame(tick);
+};
 /* export */
 const modal=$('modal'),mb=$('mb');modal.onclick=e=>{if(e.target==modal){modal.style.display='none';mb.innerHTML=''}};
 function show(el,note,file){mb.innerHTML='';const p=document.createElement('div');p.textContent=note;mb.append(el,p);
@@ -133,7 +170,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-29.186';
+const USER_MANUAL_VERSION='2026-12-29.208';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -177,7 +214,7 @@ const USER_MANUAL_SECTIONS=[
     ['Frame PNG','Exports the current frame as a PNG image using the shared render contract (same frame/camera/layer/caption/flash sampling as playback). If Alpha is checked, background is transparent.'],
     ['Spritesheet','Exports the selected frame range (From/To) into one PNG spritesheet grid using the shared per-frame render contract. A Save JSON metadata button is shown after export (grid/holds/timings). If Alpha is checked, background is transparent.'],
     ['PNG Seq','Exports the selected frame range (From/To) as individual PNG files inside a ZIP using the shared per-frame render contract. ZIP now includes meta.json (holds/timings/labels/files, and alpha ffmpeg hints when Alpha is on). If Alpha is checked, frames are transparent.'],
-    ['Export HTML (playback runtime)','Exports a standalone HTML playback file for the selected range (flattened frames rendered by the shared contract, with simple play/pause/scrub). Not a full interactive/actions runtime.'],
+    ['Export HTML (playback runtime)','Exports a standalone HTML playback file for the selected range (flattened frames rendered by the shared contract, with simple play/pause/scrub). When the scene has audio, the range audio mix is rendered offline through the shared mixdown engine and embedded as a WAV data URI; the runtime audio stays in sync with Play/Pause, frame scrubbing and loop wrap, and the footer notes that audio is included. This remains a simple flattened playback; use Interactive HTML for scene/action/component/preloader playback and the JS API.'],
     ['Alpha checkbox','Affects Frame PNG, Spritesheet, PNG Seq, Export HTML, Animated GIF (1-bit) and APNG (full 8-bit). ON = transparent background (no paper fill). OFF = normal paper/background color. Video export does not use the same transparent-alpha workflow (use the Alpha video button for that).'],
     ['Scene dropdown','Selects the active scene. Switching scenes saves current scene state in memory.'],
     ['+ Scene','Creates a new blank scene (default Color/Lines layers, one frame).'],
@@ -193,7 +230,12 @@ const USER_MANUAL_SECTIONS=[
     ['Canvas label (e.g. 960x540)','Shows current active canvas size.'],
     ['Save project','Downloads a full project JSON file (.flipbook.json) including scenes/frames/layers/rigs/camera/props/audio data where available.'],
     ['Flash/.fla guidance','Opens the guidance modal explaining Adobe Flash / Animate (.fla, .xfl, .swf) format compatibility, why closed .swf binaries or proprietary .fla files are not executed directly, and recommended export alternatives (SVG sequence, Lottie JSON, interactive HTML playback), plus an XFL/vector JSON scene packet importer.'],
-    ['Import file','Top-bar Import file opens a multi-file picker. Images (.png/.jpg/.jpeg/.webp/.svg) are added to Props/Stamps as project-saveable canvases (pick Stamp to place them). Audio (.mp3/.wav/.ogg/.m4a) is decoded and added as an FX clip at the current frame. Fonts (.ttf/.otf/.woff) load through the glyph font loader and are selected in the Font dropdown. PSD/AI/EPS/PDF are best-effort only: the parser reads dimensions/text and creates labelled placeholder preview layer(s) with a compatibility warning (real artwork is not decoded - import a flattened PNG/JPG instead). Video files are rejected with a notice (use Pose Capture > Upload video/image).'],
+    ['Performance pass (queue 53)','`js/app/45-performance.js` (`window.AvaPerf`) adds device profiling (low/mid/high tier from CPU cores, device memory, Save-Data, coarse pointer, reduced motion; html classes `perf-tier-*`, `perf-touch`, `perf-compact`, `perf-reduced-motion`) with adaptive thumbnail budget/cache caps; an LRU thumbnail snapshot cache (`window.__thumbCacheStats`, `__thumbCacheInvalidate`, `__thumbCacheResetStats`) so unchanged timeline thumbnails draw from cache without recomposing, with precise invalidation from `markThumb(i)` and full invalidation from `markAllThumbs()`; a dirty-rect tracker (`window.__perfDirty`) with rect union/intersection/coalescing and full-canvas fallback; and render/thumb timing metrics (`window.__perfMetrics`, `window.__perfReport`) plus `window.__perfBenchmarkRender(iterations)` and `window.__perfReset()`. Thumbnail paint batches are adaptive per profile (3/7/10 ms), pause while the page is hidden, and resume on visibility. Benchmarks `scripts/benchmark_load.py` and `scripts/benchmark_midrange_android.py` now include `perf`/`bench` data. Limits: main stage still performs full frame composition (no partial dirty-rect stage redraw yet); physical mid-range Android device benchmarking remains manual/proxy; GPU offscreen-canvas tuning outside thumbnail snapshots remains future work.'],
+    ['Memory guard (queue 54)','`js/app/46-memory-guard.js` (`window.AvaMemoryGuard`) estimates large-project memory use (canvas pixels, image/audio/font data URLs, buffers, long strings; shared refs counted once, cycles safe) against profile budgets computed from the device profile: low 150 MB, mid 300 MB (400 MB on 6 GB+ devices), high 600 MB. Audio decode now uses a bounded byte-budget LRU cache sized by that budget. Browser hooks: `window.__memoryBudget`, `window.__memoryEstimate(target)`, `window.__memoryReport(target)` (estimate + plan actions + profile + JS heap + thumb/audio cache stats), and `window.__memoryGuardApply({force,keepRatio})` (releases thumbnail cache and trims audio decode cache; warnings when images/canvases/audio are heavy). Large-project benchmark targets (render avg/P95 ms, thumbnail hit rate, open ms, project MB) are checked with `AvaMemoryGuard.evaluateBenchmarkTargets(result)`; `createByteCache` and `createLazyDecoder` provide bounded caches and in-flight-deduped lazy decoding. Limits: estimates are heuristics over live state/JSON (not browser-exact); cache trimming is on-demand (no automatic pressure trigger beyond plan actions) and thumbnails/audio caches are the only caches wired so far.'],
+    ['Extensions, command registry and safe macros (queue 55)','`js/app/47-plugin-registry.js` adds `window.AvaPlugins` (alias `window.AvaCommandRegistry`, Node export) plus global `window.__dispatchCommand(id,args,{dryRun})` and `window.__runMacro(nameOrSteps,{dryRun})`. It is a safe command registry: `registerCommand`/`unregisterCommand`/`listCommands`, aliases, parameter schemas (number/string/boolean/json/enum with defaults, required, min/max), events (`ava:command-*`, `ava:macro-*`, `ava:plugin-*`), stats and `dispatch` with structured errors. Built-in `studio.*` commands cover playback/frame/layer/tool/FPS/flash/save/render/undo/redo; `components.add` and `components.addPreset` add validated runtime components to the current scene. Macros use JSON-only declarative steps (`{action:"command",command,args}`, `{action:"wait",ms}`, `{action:"repeat",count,steps}`) with `{{param}}` substitution and caps (200 steps, repeat nesting depth 2, 10 s per wait/30 s total); no eval or `new Function` is used in JSON macro/plugin paths. Legacy `AvaMacroSuite.start/record/stop/play` bridges to `__dispatchCommand` and can save the recording as a named macro. Plugins are JSON manifests (`format:"flipbook-plugin"`, `id`, `commands` with params+macro, `macros`, `componentPresets`) registered/unregistered with rollback on error; function-based command handlers work at runtime but are never exported or persisted. Reusable component presets (`button.play/stop/next`, `slider.value`, `draggable.target` plus plugin presets) are registered, instantiated and added to the scene, so they round-trip in project JSON as normal `components`. Side panel > Extensions & Macros runs commands, adds a chosen reusable component preset to the scene, records/runs/deletes/exports macros, imports/exports JSON and copies API help; plugins/macros/presets persist in browser `localStorage` (`fb.plugins.v1`) separately from project files (added scene components do save with the project). Limits: declarative macro/plugin commands cannot call arbitrary JS; the separate dev-modal JS runner is not part of this safe path; waits/repeats are capped and macros are sequential (no branching/parallel steps); presets are data templates, not scripts.'],
+    ['App shell, PWA install, workspace documents and crash backups (queue 56)','`js/app/48-pwa-shell.js` (`window.AvaShell` v1; shared cache rules in `js/shell-cache-policy.js`) plus `manifest.webmanifest`, `sw.js` and icons in `assets/icons/` add an installable offline app shell and a workspace/recovery panel. The Side panel **App, Workspace & Recovery** section shows mode/display-mode, network, service worker, offline cache entries and file-handler support. **Install app / Add to Home Screen** uses the browser install prompt when offered, otherwise explains the browser menu path; **Prepare offline cache** asks the service worker to cache the current app-shell files and **Reload for update** appears when a new worker is waiting. `sw.js` precaches the shell discovered from index.html, serves navigations network-first with the cached shell fallback, serves static assets stale-while-revalidate, and leaves API/non-GET/range requests network-only. Service worker registration and offline caching require http(s) (HTTPS or localhost); opening index.html from file:// works but runs local-only without a service worker. The manifest declares standalone display, icons, shortcuts (`?shellAction=new|open|workspace`) and `.flipbook.json` file handlers; when the browser/OS launches an associated file, `window.launchQueue` opens it through the normal project loader. **Workspace documents** live in browser IndexedDB (`flipbook-shell`, separate from `.flipbook.json` project files): Save current (update active doc), Save copy (new doc from current project), New doc (keeps the outgoing project as a document, clears to a blank project and makes a new doc active), Open (loads a saved document into the editor, auto-saving dirty current edits first), Delete and a document selector. Dirty active documents auto-sync to the workspace about every 15 seconds and on tab hide. **Export workspace** downloads a `flipbook-workspace` JSON archive (documents + backups, up to 40 docs) and **Import workspace** adds valid docs with unique names/ids and validates the format before changing anything. **Crash backups** keep the newest 3 snapshots (manual Backup now with optional note; auto snapshot roughly every 30 seconds while edits are dirty); Restore backup loads the selected snapshot into the editor. A browser-local session marker (`fb.shell.session.v1`) marks the session clean on normal pagehide; after an unexpected exit the panel reports crash recovery and offers the latest backup (normal IndexedDB autosave and Versions snapshots still operate independently). Browser hooks: `window.__shellStatus()`, `__shellInstall()`, `__shellPrepareOffline()`, `__shellCacheStatus()`, `__shellApplyUpdate()`, `__shellOpenText(text,name)`, `__shellOpenFile(file)`, `__shellWorkspace()`, `__shellSaveDoc(opts)`, `__shellNewDoc(name)`, `__shellSwitchDoc(id)`, `__shellDeleteDoc(id)`, `__shellBackupNow(opts)`, `__shellBackups()`, `__shellRestoreBackup(id)`, `__shellRecoveryInfo()`, `__shellExportWorkspace()`, `__shellImportWorkspace(obj)`, `__shellRefresh()`, `__shellAutoTick()`. The optional Electron desktop shell in `desktop/electron/` (staged by `scripts/stage_desktop.js`) loads the same offline app with context isolation, adds native `.flipbook.json` file associations, File > Open Project and File > New Window, and forwards opened files through `window.__desktopShell.onOpenProject`; the Tauri-vs-Electron decision is recorded in `docs/DESKTOP_SHELL_DECISION.md`. Limits: install prompts are browser-controlled; workspace documents/backups are per-origin browser storage (export the workspace archive or save project files for portable backups; clearing site data removes them); backup/session handling is best-effort across multiple tabs; Electron installers are not built or signed by this repo/CI and package signing/auto-update remain manual.'],
+    ['Test/manual closure and coverage audit (queue 57)','Queue 57 closes the roadmap with an auditable, honest coverage pass rather than a new feature. `scripts/closure_audit.js` (run with `node scripts/closure_audit.js`, optional `--run-node` / `--write-report`) maps every shipped feature area to its modules, exact manual section markers, AI KB/master keywords, Node tests and Playwright/Python tests; it also checks that every active `js/app` module is loaded by `index.html`, every manifest icon exists, every `scripts/test_*` and `scripts/smoke_*` script is mapped, and that the queue 57 closure docs are present. Its generated report is `docs/QUEUE57_CLOSURE_REPORT.md` (feature coverage matrix, item-by-item Definition checklist and residual-limits backlog). `scripts/smoke_closure_manual_ai.py` covers the closure surfaces not exercised elsewhere: the manual opens at the current version and searches the queue 57 entry, the AI panel answers the PWA/workspace/desktop-shell question from the local KB fallback, Director Coach loads its offline sample plan, and a minimal procedural scene-script JSON opens as a read-only preview with dock/strip before New clears the guard. The final `Definition of top-level / Animate-class` checklist is verified item by item: the interactive runtime/export/import scope and manual/test closure are marked verified in their documented scoped form; vector/symbol/timeline/rigging/text/camera/audio and benchmark/native-packaging items remain partial with explicit limits rather than parity claims. Post-57 residual work is recorded as a separate backlog in `docs/ANIMATE_PARITY_NEXT_PLAN.md`. Verification at closure: `npm run check`, all `scripts/test_*.js`, all `scripts/test_*.py`, all `scripts/smoke_*.py` (the two HTTP performance tests use a local server on port 8123 for the closure run), and the closure audit. Limits: automated coverage is intentionally grouped by feature area and includes pure Node tests, DOM/Playwright smokes over `file://` and localhost, and mocked/offline paths for external AI/Pose Capture/Electron; it is not an exhaustive UI permutation suite, and physical Android benchmarking, signed native installers and live online AI calls remain outside CI.'],
+    ['Import file','Top-bar Import file opens a multi-file picker. Images (.png/.jpg/.jpeg/.webp/.svg) become Props/Stamps canvases. Audio (.mp3/.wav/.ogg/.m4a/.aac/.flac) adds an FX clip + audio library entry with decoded duration. Fonts (.ttf/.otf/.woff/.woff2) load in the glyph font loader. Video (.mp4/.webm/.mov/.avi/.mkv) opens in Pose Capture as reference. PSD/PSB imports decode real 8/16/32-bit layers in RGB, grayscale, CMYK and Lab modes (raw/RLE channels, PSD + PSB v2 layer trees, bounds, opacity, visibility, blend, Unicode names, layer masks, clipping groups, hidden layers skipped, merged composite fallback) into scene layers. AI/EPS/PDF extract text (Tj/TJ, hex/escaped literals, FlateDecode streams, ToUnicode CMaps for embedded font codes), fonts, path/image counts, MediaBox and text objects; AI/EPS vector paths become editable vector shapes (fills/strokes/colors/widths) on a new layer. Solution for non-pixel PSD features: Photoshop adjustment/fill layers and linked smart-object sources have no raster pixels or external files in the PSD, so flatten those layers (or copy-paste them into the PSD as pixels) before import; PSD masks with offset bounds are skipped with a warning - crop/apply the mask in Photoshop.'],
     ['Open project','Loads a .flipbook.json project file from your device. It also accepts external scene-script JSON and rig-spec JSON files (static or animated); those open as read-only procedural previews with their own dock below the timeline (see "Scene scripts, rig specs and procedural scenes").'],
     ['New','Starts a new blank project at current size. Double-click confirm because it clears current project.'],
     ['Theme','Toggles light/dark theme.'],
@@ -214,14 +256,15 @@ const USER_MANUAL_SECTIONS=[
     ['Ellipse (O)','Click-drag to draw an ellipse outline.'],
     ['Text (X)','Places editable text objects (not burned pixels). Set text/font/size/outline/align/line-height/opacity/fill/stroke plus Dynamic, Spacing, and Path (None/Arc up/Arc down/Wave) in side panel, then click canvas to place. Click an existing text object with Text tool to select it; drag a selected text object to move it, or use arrow keys (Shift = 10px) to nudge it; edit fields then press Apply text (or Enter in the Text field). Delete/Duplicate/Front/Back manage the selected object. Rasterize text bakes the selected text object (honoring dynamic tokens, spacing and path) into the active raster layer (removes the editable object). Text to vectors traces the text bitmap into editable vector outline shapes (bitmap contour trace). Glyph outlines converts text to true font glyph outline vector shapes using a loaded font file (.ttf/.otf/.woff) via OpenType.js (load a font file first; counters become true transparent holes via even-odd hole rings; spacing, dynamic tokens and arc/wave path are honored). Text SVG exports the selected text as an SVG vector text element (per-character transforms for path, letter-spacing, dynamic values resolved at the current frame, and @font-face embedding when the loaded font is used). Text center X/Y aligns the selected text object to the canvas center. With Text tool active, Delete key removes the selected text object. Text objects save/load with the project and render in preview/export.'],
     ['Dynamic, spacing, path text + font embedding (partial)','Dynamic: tick Dynamic to resolve tokens per rendered frame: {frame} (0-based), {frameNo}/{frame1} (1-based), {total}/{frames}, {fps}, {scene}, {time} (seconds), {timecode} (mm:ss.ss). Static text leaves braces untouched. Spacing sets letter spacing in pixels (clamped; negative tightens) and LH controls line height; canvas kerning/metrics and OpenType glyph advances are used. Path: Arc up / Arc down / Wave lays each line along a generated path; line-height offsets multi-line path text. Load font loads a .ttf/.otf/.woff for glyph outlines, registers a FontFace so canvas/SVG can use it, adds an Embedded option to the Font dropdown, updates the selected text object font, and embeds @font-face data URLs in frame/single Text SVG output. Limits: token-based dynamic text only (no runtime input fields/forms or per-character animation); text-on-path uses generated arc/wave presets (not arbitrary selected vector stroke attachment); spacing uses canvas advances without full OpenType ligature/contextual/bidi shaping; font embedding applies for the current session/SVG export (project files store text font names, not font binary data, so reload the font after reopening to glyph-convert/embed); bitmap Text to vectors keeps a simple background-fill hole heuristic while Glyph outlines uses true hole rings.'],
-    ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform.'],
+    ['Move (M)','Moves/transforms active layer content for the current frame (raster transform). After separating an object to its own layer (Lasso cut or put it on another layer), select that layer and use Move to reposition only that object. Use Reset transform to undo transform. Move/Rotate/Scale show an on-canvas selection transform box (8 resize handles + rotation handle) and a draggable pivot crosshair; Shift snaps rotation to 15-degree steps, corner handles scale uniformly and edge handles scale on one axis.'],
     ['Rotate (T)','Drag on the canvas to rotate the active layer around the pivot (clockwise or anticlockwise). For exact rotation, use the Rotate°, CW and CCW controls in the top tool-options bar. X-Spin° / Y-Spin° there do a full 360-degree plane spin (2D projection). Works on raster and rig layers. Reset transform removes it.'],
-    ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel.'],
-    ['Tool options bar (top, under the header)','Colour, Brush size, Smooth, Pressure/Taper/Preset, Beam length, colour swatches (+Color saves current color, Clear removes saved swatches), plus Rotate° with CW / CCW buttons and X-Spin° / Y-Spin° with Apply spin. These apply to the active layer on the current frame (raster or rig).'],
+    ['Scale (S)','Scales active layer content around pivot. Pivot uses Pivot X/Y controls in the side panel and can be dragged directly on the canvas with Move/Rotate/Scale (nearby 0/25/50/75/100% anchors snap unless Shift is held). Corners of the selection box scale uniformly; edge handles scale one axis.'],
+    ['Tool options bar (top, under the header)','Colour, Brush size, Smooth, Pressure/Taper/Preset, Beam length, colour swatches (+Color saves current color, Clear removes saved swatches), Recent colors, named Palettes (Save palette / Del palette / load), Export/Import palette bundle, saved Styles (apply / Save style / Del style), plus Rotate° with CW / CCW buttons and X-Spin° / Y-Spin° with Apply spin. These apply to the active layer on the current frame (raster or rig).'],
     ['Lasso (A)','Draw a freeform selection around an object. When you release, the selected pixels are CUT from the active layer and moved onto a new layer (then tool switches to Move). Use this to separate one object so you can animate it independently. Also used for Shape Tween source selection (Set Shape A).'],
     ['Stamp (P)','Stamps selected prop/UI stamp onto active layer. Click to place, or drag to place while moving. Uses prop size/rotate/flip/silhouette settings.'],
     ['Beam (Y)','Draws a glowing beam line between two points. Beam length slider affects beam behavior/length setting.'],
-    ['Colour','Sets current drawing/stamp silhouette color. Swatches below give quick preset colors. Recent shows recently used colors; Save palette stores named palettes (project JSON) and load applies them. Limits: no brush/style presets beyond palettes and no cross-project palette import/export file.'],
+    ['Colour','Sets current drawing/stamp silhouette color. Swatches below give quick preset colors: click a base or saved swatch to apply it, +Color saves the current color, Clear removes saved colors, right-click a saved swatch removes just that color. Recent shows recently used colors (updated from the color picker, text Fill/Stroke and swatch clicks; localStorage). Limits: recent colors are browser-local rather than embedded in project JSON.'],
+    ['Palette/swatches + saved styles (queue 38 pass 1)','Named palettes: pick a built-in or saved palette in the Palette select to load its colors into swatches; Save palette stores the current saved + recent colors as a named palette (prompt), Del palette deletes it. Named palettes live in project JSON (colorPalettes) and travel with Save/Open project. Export downloads flipbook-palettes.json containing palettes, recent colors, swatches and styles; Import merges those (palettes/swatches/recent/styles) into the project. Saved styles: Style select lists named tool-style snapshots; Save style captures the current color, brush size/smoothing/pressure/taper, draw/erase mode, and Text tool settings (font, size, outline, align, line height, opacity, dynamic, spacing, fill, stroke); applying a style restores all captured values across brush, vector and text tools. Saving with an existing name overwrites it; Del style removes the selected style. Styles are stored in project JSON (styles), sanitised by the project schema, and included in pack/packAsync/unpack. Limits: styles capture the listed tool/text options only (not layer FX, rig poses or timeline settings); palettes/styles are project-level, not per-character presets.'],
     ['Size slider','Sets brush/stroke size (also shown as number).'],
     ['Smoothing slider','Smooths brush strokes (higher = smoother/slower response).'],
     ['Pressure / Taper / Preset','Brush toolbar Pressure controls pen-pressure response (Off/Size/Opacity/Size+Opacity). Taper applies a simple taper-in at stroke start. Preset applies a small brush setup (Ink/Pencil/Marker/Soft); choosing a preset updates size/smoothing/pressure/taper (color stays unchanged). Mouse uses a stable pressure value; pen/tablet uses PointerEvent pressure when available.'],
@@ -246,7 +289,7 @@ const USER_MANUAL_SECTIONS=[
     ['Duplicate','Duplicates current frame (including drawing/layer content and rig data) after current frame. Timeline and camera keys at the duplicated frame are copied to the new frame; later keys shift forward.'],
     ['Delete frame','Deletes current frame (keeps at least one frame). Timeline and camera keys on the deleted frame are removed; later keys shift back.'],
     ['Copy / Paste','Copy current frame to clipboard buffer, then paste as new frame after current frame. Frame paste requires same layer count.'],
-    ['Dialogue / Music / Fx track','Import audio files for dialogue, music, and persistent FX track.'],
+    ['Dialogue / Music / Fx track','Import audio files for dialogue, music, and persistent FX track. Record row: choose a target (Dialogue / Music / Fx track / Effect clip at current frame), click Record to capture from the microphone (browser getUserMedia + MediaRecorder), click Stop; the recording is decoded, normalised to WAV when possible, added to the audio asset library and placed into the chosen target. If the browser lacks microphone recording support or permission is denied, a clear status message is shown. Imported/music/fx files also record name, duration, id and are added to the Audio asset library automatically.'],
     ['+ Effect here','Adds a sound-effect clip starting at current frame (can add multiple).'],
     ['- Effect','Removes effect clips that start at current frame.'],
     ['Fx vol / Music vol','Volume sliders for FX and music tracks (saved per scene).'],
@@ -278,6 +321,7 @@ const USER_MANUAL_SECTIONS=[
     ['Merge down','Merges active raster layer into the one below it (raster workflow).'],
     ['Copy to range','Copies active layer content/settings across a frame range (useful for repeated elements).'],
     ['Show all / Hide all','Shows all layers, or hides others while keeping the active layer visible.'],
+    ['Align / Distribute (layers)','Layers panel Align/Distribute row: Align to Canvas or Selection; Left, H Center, Right, Top, V Middle, Bottom align all selected layers (Ctrl/Shift-click layers, or active layer only). Even H / Even V distribute 3+ selected layers evenly by their bounds centers. Works on raster, vector, rig and text layer content on the current frame; all align/distribute edits are undoable and persist through project pack/unpack.'],
     ['Reset transform','Clears move/rotate/scale transform for active layer on current frame.'],
     ['Flip H / Flip V','Flips the active raster/hold layer horizontally or vertically on the current frame (undoable). For rig layers use Flip pose.'],
     ['Layer opacity','Adjust active layer opacity (0-100%). Applied in stage preview and export rendering.'],
@@ -285,7 +329,7 @@ const USER_MANUAL_SECTIONS=[
     ['Blend','Sets blend mode for active layer (Normal, Multiply, Screen, Add/Glow, Overlay, Darken, Lighten).'],
     ['Onion prev / Next','Set how many previous onion ghosts to show and whether Next uses the same count or a separate count (0-3).'],
     ['Onion mode','Choose All layers or Active layer only for onion-skin ghosts.'],
-    ['Onion % / Tint / Keyframes only','Onion % controls ghost opacity. Tint colors previous/next ghosts. Keyframes only shows only rig/timeline-key frames (useful for pose timing).'],
+    ['Onion % / Tint / Prev-Next colors / Keyframes only','Onion % controls ghost opacity. Tint colors previous and next ghosts with separate Prev/Next color pickers (default blue #2b8cff for previous, red #ff4d4d for next; tint off uses neutral grey). Keyframes only shows only rig/timeline-key frames (useful for pose timing). Onion settings including custom colors persist in browser localStorage.'],
     ['Grid / Snap grid / Snap center / Snap nodes / Snap objects / Rulers / Grid px','Show a grid overlay on the stage and optionally snap pointer/tool coordinates. Snap grid snaps to the grid size. Snap center pulls to canvas center/edges when close (works with grid snap, or on its own). Snap nodes snaps to nearby vector shape node points/text anchors. Snap objects snaps to vector shape bounds/edges and transformed visible-layer bounds (basic object-to-object snap). Rulers shows top/left pixel rulers with tick marks. Grid px sets grid spacing.'],
     ['Guides','Shows center crosshair and safe-area guide rectangles on the stage.'],
     ['Wireframe','Toggles wireframe preview for vector shapes (outlines only, no fills) while editing.'],
@@ -300,7 +344,7 @@ const USER_MANUAL_SECTIONS=[
     ['Update frames','Re-captures the current From/To range into the selected library symbol (updates source frames/layers/timeline and fallback frames).'],
     ['Symbol select / Name / Rename / Type','Choose a library symbol, rename it, set its type (Graphic, Movie Clip, Button), and see frame count/type/info.'],
     ['Library management panel','The symbol list shows symbols grouped by folder with type, frame count, and instance-use count. Click a symbol in the list to select it. Set folder assigns the selected symbol to a folder (blank = root). Move up/down reorders symbols in the library. Usage shows which scene/layer instances use the selected symbol. Delete is still blocked while the symbol is used by instance layers.'],
-    ['Assets / Library panel (unified)','Assets panel is a one-place hub for Symbols, Props, Audio, Fonts, and Poses. Pick a category tab to see items. Use Insert/Use to place/select/apply the selected asset (symbols place instance, props select + stamp tool, audio opens import/use action, fonts selects font, poses apply pose). Import/Add creates/imports assets. Replace updates the selected asset (symbol frames update, prop image replace, pose replaced from current rig pose, fonts/audio use import flow). Remove deletes/clears the selected asset (symbol delete still blocked when instances use it). Existing detailed controls below remain available.'],
+    ['Assets / Library panel (unified)','Assets panel is a one-place hub for Symbols, Props, Audio, Fonts, and Poses. Pick a category tab to see items. Use Insert/Use to place/select/apply the selected asset (symbols place instance, props select + stamp tool, audio: library items use the target selector to place the clip into Dialogue/Music/Fx track/Effect clip; existing track rows open import, fonts selects font, poses apply pose). Import/Add creates/imports assets (Audio tab imports reusable library assets). Replace updates the selected asset (symbol frames update, prop image replace, pose replaced from current rig pose, fonts/audio use import flow; library audio replaces and updates all scene copies). Remove deletes/clears the selected asset (symbol delete still blocked when instances use it; library audio is removed from the library only). Existing detailed controls below remain available.'],
     ['Symbol type behavior (foundation)','Graphic syncs to main timeline time (tFloat). Movie Clip is typed for independent looping semantics (same deterministic timebase in editor/export for now; runtime independence/actions come later). Button uses state frames instead of timeline autoplay.'],
     ['Button state','For a selected button-symbol instance, choose Up/Over/Down/Hit state. Button instances show the mapped state frame (Up/Over/Down/Hit = frames 0-3 by default, or `buttonMap` when present) instead of auto-playing timeline frames.'],
     ['Place instance','Places the selected library symbol as a symbol-instance layer (reusable instance with transform/timing/state).'],
@@ -311,6 +355,11 @@ const USER_MANUAL_SECTIONS=[
     ['Play/Duplicate/Remove','Play/pause, duplicate, or remove the selected library symbol.'],
     ['Edit symbol / nested timeline','Edit symbol opens a library symbol (or selected symbol-instance layer\'s symbol) in an isolated edit context; breadcrumb shows the symbol being edited. Save symbol applies edits back to the symbol definition (source frames/layers/timeline + refreshed raster fallback) and instances update. Exit symbol edit cancels. Legacy nested-overlay symbols (from older projects) still render and their nested key controls (Frame/Length/Set key/Play/Loop) still edit that legacy overlay data.'],
     ['Symbol source data (foundation)','Captured/updated symbols store source frames/layers/layerTimeline metadata and rendered fallback frames. Instance layers reference symbols by ID and render from source when available.'],
+    ['Runtime player model (queue 43 pass 2)','Safe declarative JSON timeline actions (whitelisted goto/gotoAndPlay/gotoAndStop/play/stop/pause/label/gotolabel/nextFrame/prevFrame/setSymbolState/setVariable) validated and sanitized by window.AvaRuntimePlayer; unknown, eval/script/javascript types and actions with code/script fields are rejected; no arbitrary JS eval is executed. Frame actions are stored on frames (f.actions), preserved by frame clone and pack/packAsync/unpack, and sanitized by the project schema. createRuntimeState builds per-scene label maps (frame labels) plus symbol states (idle/play/hover/down; legacy custom labels still accepted by direct setSymbolState, action states canonicalized). createPlayer adds deterministic tick/loop/stop/goto action dispatch (runFrameActions fires once per frame entry unless force), label seeking, scene switching, symbol state clocks (advanceSymbols advances only play states modulo symbol frame count), runtime variables/history and snapshot diagnostics. Limits: this is the model/API layer only (no action editor UI yet; queue 44), playback integration into the editor timeline/Export HTML is not wired beyond the model, and async/wait actions are not supported.'],
+    ['Runtime Action Editor (queue 44 pass 2)','Motion > Runtime Actions card is the safe action editor UI. Action type is a fixed whitelist (play, stop, pause, goto/gotoframe/gotoandplay/gotoandstop, label/gotolabel, nextframe, prevframe, setsymbolstate/symbolstate, setvariable/setvar), with contextual target / symbol / variable inputs; there is no arbitrary script field and actions with code/script/eval fields or unsafe types are rejected. + Add action validates and appends to the current frame (f.actions); rows show Up/Down reorder and Remove. Clear frame removes all actions on the current frame. Frame labels: Current frame label edits and displays the frame label (synced with the timeline Label field and timeline tags), and label chips jump to labeled frames; labels also populate target suggestions. Validate scene reports checked/invalid actions plus duplicate-label warnings; Clean invalid removes only invalid actions. Playback preview creates a fresh AvaRuntimePlayer from live scenes/actions/labels and can Play (runs current frame actions and follows same-scene goto jumps into the target frame actions, ticks FPS/loop), Step one frame, Stop or Reset; with Drive timeline enabled it moves the editor canvas/frame highlight to the preview frame, and diagnostics show scene/frame/playing state, variables, symbol states and recent action log. All edits (add/remove/reorder/clear/label/clean) are undoable via workspace history and persist through pack/packAsync/unpack and schema sanitization. API: window.__actionEditor. Limits: command list only (no raw JSON script editor), per-action scene property is not exposed in UI, preview drives the current scene only when action jumps stay in the same scene, and preview is a lightweight editor preview (not full Export HTML runtime wiring, queue 46).'],
+    ['Runtime components, preloader and JS API (queue 45 pass 2)','Motion > Components & Preloader card adds interactive scene components and a project preloader. Component types: button (label + on-click whitelisted action), slider (min/max/step/value, optional bound runtime variable, optional on-change action) and draggable (x/y/w/h, optional bounds and on-release action). Components are validated by window.AvaRuntimePlayer.validateComponent/sanitizeComponents: no scripts/code, no eval or unsafe types, unique ids per scene, safe numeric clamping and slider snapping. Add/Update via the form, Edit/Remove rows, Validate reports invalid entries, Clean invalid removes only invalid components; edits are undoable through workspace history and persist in scene.components through pack/packAsync/unpack and schema normalization. Interaction preview stages live controls for the current scene: clicking a staged button runs its action, moving a slider snaps its value and updates its bound variable/action, dragging a draggable moves it within bounds and runs its release action; diagnostics show runtime frame/vars/components and recent component events. Project preloader settings (enabled, style bar/spinner/dots/text/none, label, colors, minimum duration) apply to window.__preloaderSetting, persist in project.preloader, and Preview preloader resolves the project assets via AvaRuntimePlayer.preloadProjectAssets with monotonic progress overlay and min-duration support. Runtime JS API: window.AvaRuntimePlayer.createRuntimeAPI(runtimeState, timelineController) documents and exposes play/pause/stop, goto(frame or label), nextFrame/prevFrame, getFrame, setVar/getVar/getVars, setSymbolState/getSymbolState, trigger(action), getComponents/getComponentState, clickComponent/setSlider/dragComponent/releaseComponent/interact, getState, getPreloader, on/off events and help. The interaction preview exposes a ready API instance as window.AvaRuntimePreviewAPI (also window.__componentsUI.getRuntimeAPI()) until preview reset. API reference is shown in the card. Limits: component controls are runtime/preview overlays (not baked into canvas frames, exports or Export HTML yet, queue 46); preloader preview is editor-side only (not injected into exported HTML yet); basic control widgets and JSON-safe variables only, no arbitrary JS or custom styling. API: window.__componentsUI (alias window.__componentsPreloader).'],
+    ['Interactive HTML5 export bundle (queue 46 pass 2)','Export menu > Interactive HTML (`#exinteractive`; existing Export HTML standalone playback is unchanged) builds a self-contained HTML5 bundle via `window.__exportInteractiveHTML` / `window.AvaInteractiveExport`. The bundle embeds a small player JS runtime, rendered frame image assets for every scene (plus per-scene audio mix when audio exists), sanitized project scene/symbol JSON (frame holds/labels/whitelisted actions, components, preloader, symbol metadata) and exposes `window.AvaInteractive` plus `window.AvaRuntimeAPI` (alias `window.AvaInteractivePlayer`). The exported page shows the project preloader overlay while assets load, then provides canvas playback, Play/Pause, Stop, scene dropdown, frame scrubber, web component controls (button click, slider input, draggable pointer drag), frame action execution with goto chaining, frame holds and an API with play/pause/stop, goto/gotoScene/nextFrame/prevFrame/getFrame, setVar/getVar/getVars, setSymbolState/getSymbolState, trigger (whitelisted only), getComponents/getComponentState, clickComponent/setSlider/dragComponent/releaseComponent/interact, getState, getPreloader, on/off and help. Unsafe actions/types/fields, non-data asset URLs and script-closing title text are sanitized/escaped during building; no eval/new Function is used. Limits: frame visuals are pre-rendered flattened images (not live editable layer rendering, and captured frame canvas layers are stripped from JSON), no external asset files (bundle is self-contained), preloader/audio loading is basic browser media loading, and pointer/key event mapping beyond built-in component controls remains queue 47. API: window.AvaInteractiveExport (`buildInteractiveHTML`, `sanitizeInteractiveProject`, `sanitizeAssets`, `interactiveRuntimeFactory`).'],
+    ['Input events (queue 47 pass 2)','Motion > Input Events card maps pointer/click and keyboard events to whitelisted runtime actions per scene. Pointer triggers support click, dblclick, pointerdown, pointerup, pointermove, pointerenter, pointerleave and contextmenu with an optional target id (default stage, wildcard when stage); key triggers support keydown/keyup with canonical key names and modifier combos (e.g. space, enter, ctrl+k, shift+ctrl+arrowleft, meta+enter). Every trigger is validated by window.AvaRuntimePlayer.validateInputTrigger/sanitizeInputTriggers: action types must be in the runtime whitelist (play/stop/pause/goto/gotoframe/gotoandplay/gotoandstop/label/gotolabel/nextframe/prevframe/setsymbolstate/setvariable), unsafe fields such as code/script/eval/onclick/listener and unsafe action types are rejected, duplicate ids are ignored and inputs are capped at 200 per scene. The card form adds/updates triggers, rows offer Edit/Remove, Validate reports invalid entries and Clean invalid removes them; edits are undoable via workspace history and persist in scene.inputs through pack/packAsync/unpack, schema finalize and workspace snapshots. Trigger preview dispatches pointer or key events through a fresh runtime API and shows runtime variables/input log. Runtime helpers handlePointerEvent/handleKeyEvent/handleInputEvent/handleRuntimeInput keep legacy event-map compatibility while accepting trigger arrays or compiled maps; createRuntimeState tracks inputsByScene/inputLog, and createRuntimeAPI adds triggerInput, getInputLog, getInputTriggers plus input events and state snapshot fields. Export interactive HTML includes sanitized scene.inputs, wires real DOM pointer and key listeners on exported pages and exposes triggerInput/getInputLog/getInputTriggers in the exported API. Limits: no arbitrary JS/script actions, no touch gesture recognition beyond pointer events, no key-code layout remapping beyond key/combo normalization, no trigger conditions/guards or sequence macros, and editor preview dispatches synthetic events rather than capturing global OS hotkeys. API: window.__inputEventsUI (alias window.__inputsUI).'],
     ['Limits (current)','Foundation step: vector-preserving symbol source definitions (frames/layers/timeline) with raster fallback, Graphic/Movie Clip/Button type field, button-state instance model, instance layers, and basic edit-in-place save-back exist. Not yet full Animate-style symbol library management, live movie-clip runtime independence/actions, button hit-testing/runtime events, or full nested timeline parity.']
   ]},
   {t:'Right panel: camera and motion',items:[
@@ -330,7 +379,7 @@ const USER_MANUAL_SECTIONS=[
   {t:'Right panel: rigging, poses, and VFX',items:[
     ['Stickman Rig note','Rig tools work on a Rig layer. Select rig layer first. Drag joints directly on canvas. Hand/foot drags use IK. Double-click a joint to pin pivot.'],
     ['Rig Stroke / Width / Head / Scale','Controls rig appearance (color/thickness, head style, body scale). Humanoid rigs draw as a filled silhouette: crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle), torso from shoulders to hips, detailed hands and feet, and a head sized by Scale. SVG export mirrors the same geometry.'],
-    ['Pivot X / Y','Pivot point for rotate/scale transforms (also useful for non-rig transforms). Pivot is saved per layer (project JSON), used by Rotate/Scale tool actions, and shown as a crosshair when Move/Rotate/Scale tool is active. Limits: pivot is set via inputs (not a draggable on-canvas handle yet).'],
+    ['Pivot X / Y','Pivot point for rotate/scale and selection transform handles. Pivot is saved per layer (project JSON), used by Rotate/Scale tool actions, shown as a draggable crosshair when Move/Rotate/Scale is active, and snaps near 0/25/50/75/100% anchors (hold Shift for free placement). Center button resets to 0.5/0.5; pivot edits are undoable. Limits: pivot coordinates remain normalized 0-1 of the canvas, no per-frame pivot keys.'],
     ['Keyframe pose','Saves current rig pose as an explicit key at current frame.'],
     ['Clear pose key','Removes the explicit pose key at the current frame so the rig falls back to the previous keyed pose or the layer default pose.'],
     ['Reset pose','Resets the rig to a default pose and stores it as the current pose/default for the layer.'],
@@ -339,17 +388,17 @@ const USER_MANUAL_SECTIONS=[
     ['Flip pose / Duplicate rig','Mirrors pose or duplicates rig setup for faster animation.'],
     ['Attach prop to R/L hand / Detach / Throw Prop','Attach selected prop to a rig hand, detach it, or throw it (basic throw/arc behavior).'],
     ['Pose Presets + Save/Delete/Import/Copy/Paste/Export','Store and reuse rig poses. Built-in presets include Idle, Walk Contact / Walk Pass / Walk Contact B / Walk Pass B (a 4-key side-view walk cycle facing right), Run, Run Pass, Guard, Crouch, Wind-Up, Punch, Uppercut, Flying Kick, Knockback, Neutral, Tucked Flip, Landing Crouch and Hover Guard. Presets are authored as dynamic side / three-quarter profile poses facing right (Walk/Run B or Flip mirror them): planted weight-bearing leg plus an angled contrapposto leg, sharp straight two-bone limbs with distinct knee/elbow angles, and limbs pushed into negative space so silhouettes stay readable. Wind-Up leans back with a dropped lead shoulder and bent guard arm in anticipation (no early jab), Punch drives the chest and shoulder forward with full arm extension, Flying Kick leads with a clean diagonal leg and counter-balanced arms, Tucked Flip curls into a compact ball lifted high off the ground with the head circle kept clear of the limbs (head reads cleanly during spins), Hover Guard hovers in a side-profile guard with knees angled forward, and Walk Pass / Walk Pass B swing arms naturally along the side plane (one slightly forward, one slightly back) and Neutral relaxes the arms the same way (back arm slightly behind the hip, front arm slightly forward) like Idle. Every preset is solved to the default humanoid spine, arm and leg bone lengths (no stretched limbs); the shoulder span is narrowed for profile foreshortening. \"Import poses\" loads a pose-library JSON (Gemini/exported pose libraries), maps flat source presets to this app\'s rig joints, or preserves full exported rig poses including template/custom bones/pole targets. It also auto-adds any pose names referenced by beats/keyframes that are missing from the library. Imported poses are scaled to match the app rig size. Copy pose / Paste pose copies the current rig pose (including template and custom bones) to reuse on any rig layer (session/local clipboard). Export poses downloads a pose-library JSON containing the full rig pose data for sharing. Scoped: no live cloud/real-time collaboration or external symbol-asset remapping beyond full pose/rig data carried in the library.'],
-    ['Pose Capture (AI, MVP)','Capture Pose (AI) in the Rig panel opens a lazy-loaded on-device pose capture modal. Click Load AI only when needed (MediaPipe model downloads on first use), then use webcam or upload a video/image, preview the mapped rig pose, Apply frame, or Record sampled keyframes to the current rig/scene. Frames stay on-device (not sent to Groq/server). Prototype page: pose-lab.html. Validate on target Android/device before production use.'],
+    ['Pose Capture (AI, QA)','Capture Pose (AI) in the Rig panel opens a lazy-loaded on-device pose capture modal. Click Load AI only when needed (MediaPipe model downloads on first use; AI assets Auto/Local/CDN lets offline runs use the bundled js/vendor/mediapipe files), then use webcam or upload a video/image. Mapping (js/app/44-pose-capture-qa.js) handles 14 joints with confidence scoring, occlusion hold of previous joints, heel/foot ankle fallback and collapsed-pose rejection. Framing controls: Full body/Upper body/Head/Recenter preset, Center/Feet/Top/Left/Right anchor and Scale %, plus Apply fit/recenter. Sampling: FPS, max seconds (clamped to 20s and 300 samples with warnings), range start/end, frame step (effective FPS) and preview seek with live sample estimate. Record shows progress and a warning-aware status, keys samples with an undoable labeled capture (Key every sample off keys only the final sample), and Apply frame/Apply+Next writes the current pose; Copy/Download JSON export the pose. QA checklist panel lists runtime checks plus the manual real-device checklist (camera permission, long takes, low light, occlusion, orientation/perf). Frames stay on-device (not sent to Groq/server). Prototype page: pose-lab.html. Real-device QA remains a manual checklist.'],
     ['VFX buttons','Impact shake, Impact flash, Debris burst, Add window, Add popup. Some effects are frame-based and preview in canvas.'],
     ['VFX physics polish (Live Shatter / Bloom / Velocity blur)','Live Shatter uses material presets (Glass/Wood/Stone) and Gravity/Bounce/Spin/Shards inputs, fractures along detected layer bounds, and animates deterministic 2D pieces with floor/side bounce and rotation. Bloom toggle adds bloom to compose/render; its threshold slider (0-90%) drops darker pixels before bloom and Quality selects Low/Med/High passes. Rig velocity blur has a Limbs-only checkbox (skips torso/neck).'],
     ['Angle / Spread','Controls debris burst direction/spread.'],
     ['Glow intensity / Glow color','Adds glow styling (especially useful on rigs/layers that support glow settings).'],
     ['Backdrop / UI Stamps','Quick background helpers on a bottom BG raster layer for the current frame: Desktop, Box and Grid draw preset backdrops; BG Img imports an image file scaled to cover the frame onto that bottom BG layer (replacing the current frame BG) so character layers draw on top. Use Multi-frame Edit > Apply to selected to copy the BG layer to other frames, or import a different image on each frame for per-frame backgrounds. Built-in UI stamp selection is below.'],
-    ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes (replace current project). Walk cycle and Stickman fight starters added (queue 40 pass 1).'],
-    ['Version history / recovery snapshots (queue 40 pass 2)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Snapshot now stores a snapshot without downloading a file. Click Versions to open the history panel: each row shows version, scene, time, frame/scene counts, size and an optional note. Select a row to Recover (the current project is first saved as a labeled pre-recover safety snapshot, so recovery is reversible), click the ? on a row to delete just that snapshot, or Clear all history. If browser storage is full, snapshots prune the oldest entries to make room and report a clear status/error; if even the new snapshot cannot fit, existing snapshots are restored and the failure is shown. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
-    ['Keyboard shortcuts (queue 41 pass 1)','Click Shortcuts to open the shortcut map. Click a shortcut button, press a new key/combo to rebind, Esc cancels. Bindings are saved in browser localStorage; Reset defaults restores them. Tool-key shortcuts are shown but fixed in this pass.'],
+    ['Starter templates','Desktop fight (AvA), Popup smash, and Dialogue scene create ready-made starter scenes; Walk Cycle and Stickman Fight create loop-ready/action-ready starters (each asks for a second click before replacing the project). Walk Cycle: 8 frames at 12 FPS with a held path/sky backdrop and a rig Walker cycling through Walk Contact / Walk Pass / Walk Contact B / Walk Pass B twice, feet landing on the path. Stickman Fight: 16 frames at 12 FPS with a held rooftop-night backdrop, Fighter Blue and Fighter Red rigs exchanging guard, wind-up, punch, knockback, crouch and flying kick, plus an Impact FX layer on contact frames 4, 9 and 14. Starters reset stale captions/FX/audio and expose __starterTemplates.build(name) for scripts. Limits: built-in templates only (no custom template editor or user-saved templates), and frames are pre-posed keys rather than tweened tracks.'],
+    ['Version history / recovery snapshots (queue 40 pass 2)','Save project stores a local recovery snapshot (last 10 kept automatically; older ones pruned). Snapshot now stores a snapshot without downloading a file. Click Versions to open the history panel: each row shows version, scene, time, frame/scene counts, size and an optional note. Select a row, type in the note field and click Save note (or press Enter) to label/describe that snapshot; notes are stored in fb.vmN metadata and the snapshot payload. Select a row to Recover (the current project is first saved as a labeled pre-recover safety snapshot, so recovery is reversible), click the ? on a row to delete just that snapshot, or Clear all history. Export selected downloads flipbook-snapshot-vN.json (format flipbook-snapshots, includes project data + note); Import loads such an archive (one or many snapshots) as fresh version numbers, preserving notes, and reports invalid files or skipped entries. If browser storage is full, snapshots prune the oldest entries to make room and report a clear status/error; if even the new snapshot cannot fit, existing snapshots are restored and the failure is shown. Snapshots are stored in browser localStorage (not in the .flipbook.json file).'],
+    ['Keyboard shortcuts (queue 41 pass 2)','Click Shortcuts to open the shortcut map. Action shortcuts and every tool shortcut are rebindable: click a shortcut button, then press a new key or modifier combo (Esc cancels; modifier-only keys wait for a real key). Tool-rail letters update to the bound keys. Conflicts (two shortcuts sharing the same key/combo) are listed in a warning banner and marked on affected rows as soon as you render, rebind, or import. Export downloads flipbook-shortcuts.json (format flipbook-shortcuts, version 1, actions + tools + effective map); Import accepts that profile, applies valid action/tool bindings while skipping invalid ones, reports skipped entries and any conflicts, and persists to browser localStorage. Reset defaults restores all action and tool bindings. Limits: no sequential multi-key chords (e.g. G then X), no per-app/profile slots, and Escape stays reserved for cancelling a rebind.'],
     ['Web Tools (helper links)','Top-bar Web Tools opens quick external links for asset prep: AI Frame Grabber video-to-PNG (https://aiframegrabber.com/video-to-png), Ezgif video-to-PNG (https://ezgif.com/video-to-png), VocalRemover audio cutter (https://vocalremover.org), Ezgif audio cutter (https://ezgif.com), Rendley audio trimmer (https://rendley.com).'],
-    ['Workspace layout & onboarding (queue 42 pass 1)','Side panel visibility is remembered in this browser. Use Reset layout to restore default panel layout. A dismissible first-run tip appears once; key controls include basic aria labels/roles. Limits: no named layout presets, no localization, no full tutorials.'],
+    ['Workspace layout, tour, language & accessibility (queue 42 pass 1+2)','Workspace button opens a panel with named layout presets (built-ins: Default, Animation, Assets, FX / Publish, Canvas Focus) plus Save current (stores panel visibility, active phase tab and card open/closed states in fb.layout.presets), Apply, Delete (user presets only), Reset to Default and Reset layout. The last layout state is remembered in fb.layout.state; panel visibility is also stored in fb.layout.panelHidden. A first-run tip offers Take tour (or top-bar Tour); the guided tour walks through canvas/stage, tools, layers, timeline, phase tabs and help, highlights each target, and has Back/Next/Skip stored in fb.tour.done. Language selector switches core chrome labels and tour text between English and Español (fb.locale; window.__i18n). Accessibility: added a skip-to-canvas link, visible :focus-visible outlines, tool-rail aria-labels, tablist/tab/tabpanel roles and aria-controls, status-bar aria-live, and Run accessibility check (window.__a11yAudit) reporting checked controls, landmarks/passes and any unlabeled controls. Limits: layout presets store panel/phase/card open state only (not canvas zoom or panel widths); localization covers core chrome and tour only; accessibility check is a targeted label/landmark audit rather than a full WCAG audit; tour is a 6-step highlight walkthrough.'],
     ['Right panel phase tabs (Rig / Assets / Motion / FX)','The Layers list stays pinned at the top of the right panel, followed by four phase tabs ordered like a production pipeline (cf. OpenToonz rooms: drawing -> libraries -> timing -> rig -> movement -> special FX). Each tab lists the cards needed for that phase in workflow order (all cards open by default): Rig = Stickman IK & Joints, Sockets/Masks/Binding, Pose Presets, Reference Image, Onion Skin/Grid/Paper; Assets = Assets Library, Vector Path & Strokes, Text/Captions & Shapes, Shape Tween, Props/Backdrop/UI Stamps, Symbols/Nested Cycles, Reference Image, Onion Skin/Grid/Paper, Pose Presets, Starter Templates; Motion = Camera Rig, Action Polish & Timing, Transform Keyframes & Tweening (incl. Motion Path and Tween active layer), Shape Tween, Text/Captions & Shapes, Onion Skin/Grid/Paper, Audio Mixer & Lip-sync, Reference Image; FX = Layer FX & Color, Filter Stack & 2.5D Depth, VFX/Light/Camera FX, Camera Rig, Transform Keyframes & Tweening. Inside each card the controls run top-to-bottom: source/create controls first, then settings, then apply/remove actions last. The Eraser mode (Normal / Fills only / Lines only) lives in the Tool Options bar under More, next to the other tool-specific options. Cards shared between phases are the same controls (same values and undo history); switching tabs simply re-files them. Card headers show an icon + short title and controls use compact labels, keeping the right panel narrow so the canvas stays large. Collapse/expand any card with its header. The zoom HUD at the bottom-right of the stage (\u2212 / % / + / Fit) or the mouse wheel zooms the canvas; Alt-drag or middle-drag pans. Workspace panel visibility and the Header menu popovers (Project/Scene/Export) are unchanged in behavior.'],
     ['Action polish: Smear / Motion trail / Hit-freeze','Smear blends toward next frame; Trail adds fading ghost frames; Hit-freeze inserts hold frames for impact timing.'],
     ['Pose step 12/24 + Track mode','Toggles a pose-step workflow: switches to 24 FPS render and turns global on-twos off so rig pose keys can be placed on 12 FPS (twos), marks even timeline frames, and shows the current mode in the Track readout. Toggling off restores the previous FPS and global on-twos setting and clears the marks.']
@@ -362,7 +411,9 @@ const USER_MANUAL_SECTIONS=[
     ['Saved FX presets (queue 32 pass 2)','Save FX preset stores the active layer FX/blend/tint/stack/3D/depth as a named preset in the project. Pick a saved preset (or click its thumbnail) to apply it to the active layer; Del removes it. Apply mode chooses All (full look), FX only (color/FX+tint fields; updates matching stack items), Blend only, 3D + depth, or Merge stack (appends preset filters and updates same-type filters without clearing existing ones). Saved presets show generated effect thumbnails rendered through the same filter stack. Export downloads flipbook-fx-presets.json (sanitized/normalized); Import loads a presets JSON file (merges same-name presets, skips invalid entries, clamps values). To shared / Del shared keep a browser-local shared preset library reused across projects, and the Shared FX dropdown applies one with the selected apply mode. Presets and project data round-trip in project JSON; shared library is stored in browser localStorage. Limits: shared library is local to this browser (use Export/Import to move presets), thumbnails are generated sample previews (not per-layer captures), and apply modes cover FX/blend/3D/depth/stack fields (symbol/timeline animation is not part of presets).'],
     ['VFX physics polish (queue 33 pass 2)','Camera Follow has a Spring option with Stiffness and Damping inputs: spring follow deterministically integrates the follow target from frame 0 so the camera lags/settles smoothly instead of snapping each frame. Velocity blur has a Limbs checkbox that restricts rig velocity blur to arm/leg segments (skips torso/neck). Bloom adds a threshold slider (0-90%, removes darker pixels before bloom) and Low/Med/High quality passes. Live Shatter adds material presets (Glass/Wood/Stone) plus Gravity, Bounce, Spin and Shards count controls; pieces use deterministic 2D physics with floor/side bounce and rotation. Glow stack Passes (1-3) and UI Shatter 8-frame physics from pass 1 remain. Camera spring, bloom settings, live shatter material/physics and limb-only flags round-trip in project JSON/scene data. Limits: spring follow only offsets camera position toward the follow target (no spring rotation/zoom), limb-only blur is an all-limbs toggle rather than per-bone selection, bloom is screen-space downsample threshold/quality (no HDR/glow-channel mask), and live shatter is deterministic 2D piece motion without inter-shard collision or a full material editor.'],
     ['Waveform region/loop (queue 34 pass 2)','Drag on the waveform to select a From/To frame range (click still scrubs; Alt sets In, Shift sets Out, and edge/handle drags still resize a range endpoint). Drag inside an existing From/To region to move the whole region (both endpoints shift together, snapped to frames, clamped to the timeline while keeping duration). Loop range toggles a dedicated loop-region mode (active button and waveform badge/time indicator); Play wraps inside the From/To range and the Range play button jumps to range start and loops it. Turning loop-region mode off restores the previous Loop checkbox state, and clearing the range exits the mode. Custom markers can be added at the current frame (+ Marker), dragged along the marker lane with frame snapping, and edited/renamed/recolored/deleted in the Cue bar; marker edits are undoable and saved in project JSON. Limits: loop-region mode is a Loop+From/To transport shortcut rather than an independent playback engine, and markers are per-scene point markers (no ranges, snapping to beats, or marker keyframes).'],
-    ['Waveform scrub audition (queue 35 pass 1)','Waveform scrubbing auditions continuously while dragging (seeks as you move, pauses on release) instead of short fixed bursts. Limits: dialogue-path scrub audition only; no full DAW dual-mode transport.'],
+    ['Dual-mode scrub/audition transport (queue 35 pass 2)','Timeline Mode button toggles Play (normal timeline playback) and Scrub (audio-only audition) modes; in Scrub mode Play/Audition starts or stops a looping audio-only audition. Audition plays all tracks: dialogue, music and FX clips; with a From/To range it auditions that range, otherwise from the current frame to the end of the scene, and loops restart from the auditioned segment start (Loop audition checkbox). Audition range (More timeline controls) starts/stops range-only audition without moving the timeline; it is disabled until a From/To range exists. While auditioning, the waveform range is highlighted amber, the time label shows AUDITION fN-fM [loop], and decorateWave draws an AUDITION RANGE or SCRUB AUDITION badge in the bottom lane. Waveform scrubbing auditions all tracks continuously while dragging (pauses on release) and stops any active audition on pointer down. Limits: audition is audio-only (timeline frames do not advance), FX clips restart per segment, and there is no sample-accurate DAW engine or per-track audition exclusion beyond Solo/Mute.'],
+['Audio asset library + recording (queue 37 pass 2)','The Assets panel Audio tab now lists reusable project audio assets (imported or recorded), with name, kind, duration, size and usage count. Import accepts browser-decodable audio files (.wav/.mp3/.ogg/.m4a/.webm/.flac/.aac) and stores a data URI plus metadata in project JSON (`audioAssets`), autosave and Open project. For a selected library item: Use places it into the chosen target from the Use-for selector (Dialogue, Music, Fx track, or an Effect clip at the current frame) and assigns the asset id; Replace swaps the audio content and updates every scene/FX copy that references the same asset; Rename updates the asset and scene/FX clip labels; Del removes the asset from the library while scene audio copies stay intact. Clicking an existing Dialogue/Music/FX row keeps the original import/replace/remove flows.'],
+        ['Shared offline audio mixdown + export alignment (queue 36 pass 2)','Exports now share one offline mixdown engine (`AvaAudioMix.renderOfflineMix`) used by fast MP4 export, WAV range sidecar export (GIF/APNG/alpha-video bundles) and Export HTML playback. It schedules dialogue/music/FX tracks with the same Solo/Mute/volume/pan/delay/trim/fade/Scene Fade envelopes as preview, applies FX clip trim/gain/fade via clipPlan, and mixes procedural scene-script audio cues through the FX bus. FX clip and frame-range placement is hold-aware (frames with holds start at their real scene time, matching preview), source start/stop/offset are sample-quantized to the 48 kHz output grid, and multiple scenes/ranges concatenate without seams. Export HTML now embeds the rendered range audio as a base64 WAV data URI in a hidden audio element and the standalone runtime keeps it in sync with Play/Pause, frame scrubbing and frame-loop wrap. Per-track Sync modes now follow the same shared rules in preview and offline export (Stream timeline-locked with mid-clip pickup; Event/Start trigger-only; Stop marker silent in the one-clip-per-track model - see "Per-track sync modes (queue 14 pass 2)"). Limits: real-time MediaRecorder film recording still uses the live audio graph rather than the offline engine, alpha WebM uses the shared WAV sidecar via the bundled ffmpeg script, and HTML playback embeds uncompressed WAV (file size grows with range duration).'],
     ['Layer Depth (camera parallax)','Per-layer Depth (0-200%, default 100%) controls simple camera parallax during camera playback/export/preview: lower than 100% moves less (farther background), higher moves more (closer foreground). Editor view stays un-cammed; depth is saved/loaded with the project.'],
     ['Layer 2.5D transforms (queue 31 pass 2)','Layer panel 3D controls: RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px). When active, the rendered layer is projected as a 2.5D quad (perspective) in compose/preview/export. Saved/loaded with project. 3D props are timeline-keyframable (`rotX`,`rotY`,`rotZ3d`,`zPos`,`persp3d` keys beside transform props): each 3D control has a diamond key button (add/remove key at current frame); with Auto-key on or on a keyed frame, editing a control writes/updates the key. 3D keys store a complete 3D set, interpolate/ease with spans like other props, and appear in the Motion editor Property list with value add/update + graph. Preview, thumbnails and export sample the animated 3D values in compose. Limits: no true 3D camera-plane tilt rendering in camDraw (camera rx/ry/persp are interpolated/stored only), no keyed camera-layer UI, no z-depth sorting, and vector/rig layers are projected as rendered bitmaps when 3D is active.'],
     ['Shape tween (basic/raster)','Workflow: draw a shape -> select with Lasso -> Set Shape A -> modify/draw target shape on same layer -> Shape Tween (generate frames). Bakes raster frames (simple point morph). Best for simple shapes.'],
@@ -370,8 +421,9 @@ const USER_MANUAL_SECTIONS=[
     ['Props Import/Remove/Stamp tool','Import images as props (PNG/JPG/SVG), select in grid, stamp onto canvas. Remove deletes selected prop.'],
     ['Prop Size / Rotate / Flip / Silhouette','Controls how the next stamp is placed. Silhouette fills prop with current color.'],
     ['Effect clips list','Shows frame-placed sound effects. Use + Effect here / - Effect in timeline.'],
-    ['Lip-sync shapes (8 slots)','On a mouth layer/frame, capture up to 8 mouth/viseme shapes (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile); then Apply to range using dialogue audio and sensitivity. Clear shapes resets saved mouth shapes. Limits: threshold-based mapping (not phoneme recognition), and shapes are session-only (not saved in project JSON).'],
-    ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead. Click to scrub; the waveform shows current time/frame. Alt+click sets From frame, Shift+click sets To frame (range highlight updates). Drag near the From/To range edge on the waveform to move that range endpoint, or drag inside the From/To region to move the whole range. The bottom marker lane shows editable custom markers (add with + Marker, drag to move, edit name/color in Cue bar). Use Set In / Set Out to set range endpoints at the current frame, or Clear range. The From/To frame range is highlighted on the waveform when set. Dialogue fade in/out markers are shown as dashed lines when set. Loop range toggles loop-region mode (range badge/time indicator, Play loops the From/To range, Range button plays from range start). Caption ranges, flash frame ticks, and camera keyframe ticks are shown as read-only markers. Per-track Sync modes (Event/Start/Stop/Stream) are saved per scene; Stream locks playback to timeline time and is used for scrub/audition. Enable "Scrub/audition audio (stream tracks)" to hear a short preview when scrubbing frames (while stopped).'],
+    ['Lip-sync shapes (8 slots)','On a mouth layer/frame, capture up to 8 mouth/viseme shapes (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile); then Apply to range using dialogue audio and sensitivity. Apply now runs the viseme-v2 analyzer: each hold-aware frame is scored from loudness, low/mid/high spectral balance, zero-crossing rate and energy slope into an acoustic viseme, then mapped to your saved slots with a fallback order (so missing shapes still work) and previous-viseme hysteresis. Saved shapes and the last lipSync metadata are stored in project JSON (pack/packAsync/unpack) and restored on open. Clear shapes resets saved mouth shapes. Limits: acoustic viseme heuristic, not speech recognition or phoneme alignment; review/trim by hand for difficult dialogue.'],
+    ['Per-track sync modes (queue 14 pass 2)','Each Dialogue/Music/FX mixer row has a Sync select (Event/Start/Stop/Stream), saved per scene and packed/unpacked with the project. Stream is timeline-locked: playback/export that starts inside the clip enters at the matching source offset and is clamped to the scene/range end. Event and Start are trigger-only one-shots: they sound only when playback/export reaches the clip start (starting playback/export after the trigger does not pick up mid-clip); Start restarts from the trimmed clip head on replay/loop. Stop is a stop marker and emits no audio in the current one-clip-per-track model. The same rules apply in preview, FX clips (FX Sync), shared offline mixdown, WAV sidecar, fast MP4 and Export HTML playback. Limits: one clip per track means a Stop marker cannot stop an earlier separate cue on the same track, Event/Start share the same deterministic one-shot window in single-pass export, and there is no continuous DAW drag-scrub or per-clip waveform/properties editor.'],
+    ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead. Click to scrub; the waveform shows current time/frame. Alt+click sets From frame, Shift+click sets To frame (range highlight updates). Drag near the From/To range edge on the waveform to move that range endpoint, or drag inside the From/To region to move the whole range. The bottom marker lane shows editable custom markers (add with + Marker, drag to move, edit name/color in Cue bar). Use Set In / Set Out to set range endpoints at the current frame, or Clear range. The From/To frame range is highlighted on the waveform when set. Dialogue fade in/out markers are shown as dashed lines when set. Loop range toggles loop-region mode (range badge/time indicator, Play loops the From/To range, Range button plays from range start). Caption ranges, flash frame ticks, and camera keyframe ticks are shown as read-only markers. Per-track Sync modes (Event/Start/Stop/Stream) are saved per scene and shown in the waveform time label; see "Per-track sync modes (queue 14 pass 2)" for playback and export behavior. Enable "Scrub/audition audio (stream tracks)" to hear a short preview when scrubbing frames (while stopped).'],
     ['Per-track audio mixer (Solo / Fade / Trim)','Audio Waveform panel has a mixer row for each track (D = Dialogue, M = Music, FX). Solo plays only soloed tracks (when any Solo is on, non-soloed tracks are silent; a Mute checkbox on a track still silences it). Fade in/out (seconds) ramps that track clip up from silence at its start and down at its end. Trim in/out (seconds) cuts that much audio from the start/end of the track file (delays still shift the trimmed clip in the scene). Values are saved per scene, copied with Duplicate scene, and applied in live playback and fast export. Fade/Trim apply to each track audio file; FX timeline clips follow FX Solo/Mute/volume and scene-wide Fade in/out. Waveform also shows draggable per-track trim/fade handle markers (basic).'],
     ['Mute / pan / scene fade','Mute checkboxes mute Dialogue/Music/FX. Pan sliders set stereo pan per track. Scene-wide Fade in/out (s) applies to the whole mix in playback and fast export; per-track fade/trim lives in the mixer rows above.']
   ]},
@@ -640,19 +692,121 @@ $('exseq').onclick=async()=>{
   } finally { busy=false; $('exseq').disabled=false; sync(); }
 };
 const exhtmlBtn=document.getElementById('exhtml');
-window.__exportInteractiveHTML = function(){
-  const proj = { v: 3, format: 'flipbook', si: si, scenes: SC, library: (typeof window.UP !== 'undefined' && window.UP.syms) ? window.UP.syms : [] };
-  const title = (SC[si]?.n || 'Flipbook Interactive').replace(/[<>&"]/g,'');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title} - Interactive Runtime</title>
-<style>body{margin:0;background:#111;color:#eee;font:14px system-ui,sans-serif;padding:20px}.wrap{max-width:960px;margin:0 auto}button{padding:8px 14px;background:#333;color:#fff;border:none;border-radius:6px;cursor:pointer}</style></head>
-<body><div class="wrap"><h1>${title}</h1><button id="p">Play Runtime</button><div id="info">Runtime ready</div></div>
-<script>
-const proj = ${JSON.stringify(proj)};
-document.getElementById('p').onclick = () => { alert('Interactive runtime loaded for project: ' + proj.scenes.length + ' scene(s)'); };
-<\/script></body></html>`;
-  const blob = new Blob([html], { type: 'text/html' });
-  const im = document.createElement('div'); im.textContent = 'Interactive HTML export ready.';
-  show(im, `Interactive HTML bundle exported.`, { b: blob, n: 'interactive-' + (si + 1) + '.html' });
+const exinteractiveBtn=document.getElementById('exinteractive');
+window.__exportInteractiveHTML = async function(options){
+  options = options || {};
+  if(busy) return null;
+  if(playing) stop();
+  commit();
+  const IE = window.AvaInteractiveExport;
+  const R = window.AvaRuntimePlayer;
+  if(!IE || typeof IE.buildInteractiveHTML !== 'function'){
+    if($('info')) $('info').textContent='Interactive HTML export module unavailable.';
+    return null;
+  }
+  busy = true; if(exinteractiveBtn) exinteractiveBtn.disabled = true;
+  try{
+    const alpha = options.alpha != null ? !!options.alpha : !!($('expAlpha') && $('expAlpha').checked);
+    const fpsDefault = +(SC[si] && SC[si].fps) || +$('fps').value || 12;
+    const project = {
+      v: 3, format: 'flipbook',
+      title: (SC[si] && SC[si].n) || 'Flipbook Interactive',
+      si: si, width: W, height: H, fps: fpsDefault,
+      preloader: (window.__getPreloaderSetting ? window.__getPreloaderSetting()
+        : (R && R.normalizePreloader ? R.normalizePreloader(window.__preloaderSetting) : (window.__preloaderSetting || null))),
+      scenes: SC.map(function(s){
+        return {
+          n: s.n, fps: +s.fps || fpsDefault, bg: s.bg || bg,
+          components: Array.isArray(s.components) ? s.components : [],
+          inputs: (R && R.sanitizeInputTriggers) ? R.sanitizeInputTriggers(s.inputs || []) : (Array.isArray(s.inputs) ? s.inputs : []),
+          frames: (s.frames || []).map(function(f){
+            return { h: f.h || 1, label: f.label || '', actions: Array.isArray(f.actions) ? f.actions : [] };
+          })
+        };
+      }),
+      library: (window.UP && Array.isArray(window.UP.syms)) ? window.UP.syms
+        : (typeof UP !== 'undefined' && Array.isArray(UP) ? UP : [])
+    };
+    const temp = mk(), tx = temp.getContext('2d');
+    const sceneAssets = [];
+    let renderedFrames = 0;
+    for(let sci = 0; sci < SC.length; sci++){
+      const s = SC[sci];
+      const frs = s.frames || [];
+      const frameAssets = [];
+      $('info').textContent = `Exporting interactive HTML scene ${sci + 1}/${SC.length}...`;
+      for(let fi = 0; fi < frs.length; fi++){
+        tx.setTransform(1, 0, 0, 1, 0, 0);
+        tx.clearRect(0, 0, W, H);
+        if(window.AvaRender && window.AvaRender.renderFrame){
+          window.AvaRender.renderFrame(tx, s, frs, fi, {
+            alpha: alpha, bg: s.bg || bg,
+            cameras: s.cam || s.cameraTimeline || [],
+            caps: s.caps || [], flashes: s.flashes || [],
+            mode: 'interactive-html'
+          });
+        } else if(sci === si){
+          camDraw(tx, frs[fi], alpha ? 'transparent' : bg, camAt(fi), CAPS, fi, s.flashes || FLASHES);
+        }
+        frameAssets.push(temp.toDataURL(alpha ? 'image/png' : 'image/jpeg', alpha ? undefined : 0.88));
+        renderedFrames++;
+        if(fi % 4 === 0){
+          $('info').textContent = `Exporting interactive HTML ${fi + 1}/${frs.length} frames in scene ${sci + 1}...`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+      let audio = '';
+      try{
+        const AM = window.AvaAudioMix;
+        if(AM && AM.hasSceneAudio && AM.hasSceneAudio(s) && AM.renderOfflineMix && AM.audioBufferToWav && frs.length){
+          $('info').textContent = `Rendering interactive audio for scene ${sci + 1}...`;
+          try{ if(typeof ensureAudioReady === 'function') await ensureAudioReady(s); }catch(e){}
+          const mix = await AM.renderOfflineMix([{ s: s, a: 0, b: frs.length - 1 }], { sampleRate: 48000 });
+          if(mix && mix.length){
+            const wb = AM.audioBufferToWav(mix);
+            audio = await new Promise((res, rej) => {
+              const rd = new FileReader();
+              rd.onload = () => res(String(rd.result || ''));
+              rd.onerror = () => rej(rd.error);
+              rd.readAsDataURL(wb);
+            });
+          }
+        }
+      }catch(e){ console.warn('Interactive HTML audio skipped', e); audio = ''; }
+      sceneAssets.push({ frames: frameAssets, audio: audio });
+      await new Promise(r => setTimeout(r, 0));
+    }
+    const html = IE.buildInteractiveHTML(project, { scenes: sceneAssets }, {
+      title: project.title, width: W, height: H, alpha: alpha,
+      sceneIdx: si, autoplay: !!options.autoplay
+    });
+    const filename = 'interactive-' + (si + 1) + '.html';
+    const result = {
+      html: html, filename: filename, project: project,
+      sceneCount: SC.length, frameCount: renderedFrames, bytes: html.length
+    };
+    window.__lastInteractiveExport = result;
+    if(options.download !== false){
+      const blob = new Blob([html], { type: 'text/html' });
+      const im = document.createElement('div'); im.textContent = 'Interactive HTML bundle ready.';
+      show(im, `Interactive HTML5 bundle exported (${result.sceneCount} scenes, ${result.frameCount} frames; player JS + assets + scene/symbol JSON).`, { b: blob, n: filename });
+    }
+    $('info').textContent = `Interactive HTML bundle exported (${result.sceneCount} scenes, ${result.frameCount} frames).`;
+    if(typeof flash === 'function') flash('Interactive HTML bundle exported');
+    return result;
+  }catch(e){
+    console.error(e);
+    $('info').textContent = 'Interactive HTML export failed: ' + ((e && e.message) || e);
+    if(typeof flash === 'function') flash('Interactive HTML export failed');
+    return null;
+  }finally{
+    busy = false;
+    if(exinteractiveBtn) exinteractiveBtn.disabled = false;
+    sync();
+  }
+};
+if(exinteractiveBtn) exinteractiveBtn.onclick = () => {
+  if(window.__exportInteractiveHTML) window.__exportInteractiveHTML();
 };
 if(exhtmlBtn) exhtmlBtn.onclick=async()=>{
   if(busy) return; if(playing)stop(); commit(); busy=true; exhtmlBtn.disabled=true;
@@ -671,27 +825,43 @@ if(exhtmlBtn) exhtmlBtn.onclick=async()=>{
       holds.push(Math.max(1, +fr.h||1));
       if(i%5===0){ $('info').textContent=`Exporting HTML playback ${i+1}/${count}...`; await new Promise(r=>setTimeout(r,0)); }
     }
+    let audioDataUri='';
+    try{
+      const AM=window.AvaAudioMix;
+      if(AM&&AM.hasSceneAudio&&AM.hasSceneAudio(SC[si])&&AM.renderOfflineMix&&AM.audioBufferToWav){
+        $('info').textContent='Rendering HTML audio mix...';
+        try{ if(typeof ensureAudioReady==='function') await ensureAudioReady(SC[si]); }catch(e){}
+        const mix=await AM.renderOfflineMix([{s:SC[si],a:a,b:b}],{sampleRate:48000});
+        if(mix&&mix.length){
+          const wb=AM.audioBufferToWav(mix);
+          audioDataUri=await new Promise((res,rej)=>{const rd=new FileReader();rd.onload=()=>res(String(rd.result||''));rd.onerror=()=>rej(rd.error);rd.readAsDataURL(wb);});
+        }
+      }
+    }catch(e){ console.warn('HTML audio export skipped',e); audioDataUri=''; }
     const title = (SC[si]?.n || 'Flipbook export').replace(/[<>&"]/g,'');
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="render-contract" content="${(window.AvaRender&&window.AvaRender.CONTRACT)||'ava-render/1'}"><title>${title} - Playback</title>
 <style>body{margin:0;background:#111;color:#eee;font:14px system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}.wrap{max-width:min(96vw,1100px);width:100%;padding:16px}canvas{width:100%;height:auto;background:#000;border-radius:8px;display:block}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}button{padding:8px 12px}input[type=range]{flex:1}.muted{color:#aaa;font-size:12px}</style></head>
-<body><div class="wrap"><canvas id="c" width="${W}" height="${H}"></canvas>
+<body><div class="wrap"><canvas id="c" width="${W}" height="${H}"></canvas>${audioDataUri?`<audio id="au" preload="auto" src="${audioDataUri}" style="display:none"></audio>`:''}
 <div class="row"><button id="p">Play</button><label>Frame <input id="s" type="range" min="0" max="${Math.max(0,imgs.length-1)}" value="0"></label><span id="i" class="muted"></span></div>
-<div class="muted">Standalone playback export (flattened frames). FPS ${fps}. Frames ${imgs.length}.</div></div>
+<div class="muted">Standalone playback export (flattened frames). FPS ${fps}. Frames ${imgs.length}.${audioDataUri?' Audio mix included.':''}</div></div>
 <script>
 const imgs=${JSON.stringify(imgs)}; const holds=${JSON.stringify(holds)}; const fps=${fps};
 const c=document.getElementById('c'), x=c.getContext('2d'), p=document.getElementById('p'), s=document.getElementById('s'), info=document.getElementById('i');
+const au=document.getElementById('au'); const fstart=[]; let totalDur=0; for(let k=0;k<holds.length;k++){ fstart.push(totalDur); totalDur+=(holds[k]||1)/fps; }
 let i=0, play=false, holdLeft=holds[0]||1, last=0, acc=0;
 const im=imgs.map(src=>{const m=new Image(); m.src=src; return m;});
+function syncAu(restart){ if(!au||!au.getAttribute('src')) return; const t=Math.min(Math.max(0,fstart[i]||0),Math.max(0,totalDur-0.01)); try{ if(play){ if(restart||au.paused||Math.abs((au.currentTime||0)-t)>0.15){ au.currentTime=t; const pr=au.play(); if(pr&&pr.catch) pr.catch(()=>{}); } } else { au.pause(); au.currentTime=t; } }catch(e){} }
 function draw(){const m=im[i]; x.clearRect(0,0,c.width,c.height); if(m&&m.complete) x.drawImage(m,0,0,c.width,c.height); s.value=String(i); info.textContent=(i+1)+'/'+imgs.length+' (hold '+(holds[i]||1)+')';}
-function step(ts){ if(!play){ last=ts; requestAnimationFrame(step); return; } if(!last) last=ts; acc += (ts-last)/1000; last=ts; const dt=1/Math.max(1,fps); while(acc>=dt){ acc-=dt; holdLeft--; if(holdLeft<=0){ i=(i+1)%imgs.length; holdLeft=holds[i]||1; } } draw(); requestAnimationFrame(step); }
-p.onclick=()=>{ play=!play; p.textContent=play?'Pause':'Play'; };
-s.oninput=()=>{ i=Math.max(0,Math.min(imgs.length-1,+s.value||0)); holdLeft=holds[i]||1; draw(); };
+function step(ts){ if(!play){ last=ts; requestAnimationFrame(step); return; } if(!last) last=ts; acc += (ts-last)/1000; last=ts; const dt=1/Math.max(1,fps); let wrapped=false; while(acc>=dt){ acc-=dt; holdLeft--; if(holdLeft<=0){ i=(i+1)%imgs.length; holdLeft=holds[i]||1; if(i===0) wrapped=true; } } if(wrapped) syncAu(true); draw(); requestAnimationFrame(step); }
+p.onclick=()=>{ play=!play; p.textContent=play?'Pause':'Play'; syncAu(false); };
+s.oninput=()=>{ i=Math.max(0,Math.min(imgs.length-1,+s.value||0)); holdLeft=holds[i]||1; syncAu(false); draw(); };
+if(au) au.onended=()=>{ if(play){ i=0; holdLeft=holds[0]||1; acc=0; syncAu(true); draw(); } };
 Promise.all(im.map(m=>m.complete?Promise.resolve():new Promise(r=>{m.onload=m.onerror=r;}))).then(()=>{ draw(); requestAnimationFrame(step); });
 <\/script></body></html>`;
     const blob=new Blob([html],{type:'text/html'});
     const im=document.createElement('div'); im.textContent='HTML playback export ready.';
-    show(im,`Standalone HTML playback exported (${count} flattened frames).`,{b:blob,n:'playback-'+(si+1)+'.html'});
-    $('info').textContent=`HTML playback exported (${count} frames).`;
+    show(im,`Standalone HTML playback exported (${count} flattened frames${audioDataUri?', audio mix':''}).`,{b:blob,n:'playback-'+(si+1)+'.html'});
+    $('info').textContent=`HTML playback exported (${count} frames${audioDataUri?', with audio':''}).`;
   } finally { busy=false; exhtmlBtn.disabled=false; sync(); }
 };
 $('exp').onclick=()=>{const c=mk(),x=c.getContext('2d'); const alpha=$('expAlpha')&&$('expAlpha').checked; if(window.AvaRender&&window.AvaRender.renderFrame)window.AvaRender.renderFrame(x,SC[si],frames,cur.f,{alpha:alpha,bg:bg,cameras:CAM,caps:CAPS,flashes:SC[si].flashes||FLASHES,mode:'png-frame'});else camDraw(x,frames[cur.f],alpha?'transparent':bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES); const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,(alpha?'Transparent ':'')+'Frame PNG exported. Use Save file, or right-click/long-press the image.',{b,n:'frame-'+(cur.f+1)+(alpha?'-alpha':'')+'.png'}))};
@@ -784,7 +954,7 @@ function applySpin(){
 if($('trotCW'))$('trotCW').onclick=()=>{const i=$('trot'),v=Math.abs(+i.value||90);i.value=String(v);applySpin()};
 if($('trotCCW'))$('trotCCW').onclick=()=>{const i=$('trot'),v=Math.abs(+i.value||90);i.value=String(-v);applySpin()};
 if($('trotApply'))$('trotApply').onclick=()=>applySpin();
-/* keys + shortcuts (queue 41 pass 1) */
+/* keys + shortcuts (queue 41 pass 1 + pass 2) */
 const SHORTCUT_DEFAULTS = [
   {id:'playPause', label:'Play / Pause', key:' ', ctrl:false, shift:false},
   {id:'prevFrame', label:'Previous frame', key:'arrowleft', ctrl:false, shift:false},
@@ -799,24 +969,173 @@ const SHORTCUT_DEFAULTS = [
   {id:'paste', label:'Paste frame', key:'v', ctrl:true, shift:false},
   {id:'delete', label:'Delete / clear', key:'delete', ctrl:false, shift:false},
 ];
+const SHORTCUT_TOOL_PREFIX='tool:';
 function _scLoad(){ try{ const raw=localStorage.getItem('fb.shortcuts'); const o=raw?JSON.parse(raw):{}; return (o&&typeof o==='object')?o:{}; }catch(_){ return {}; } }
-function _scSave(map){ try{ localStorage.setItem('fb.shortcuts', JSON.stringify(map||{})); }catch(_){} }
-function _scGet(id){ const defs=SHORTCUT_DEFAULTS.find(x=>x.id===id); if(!defs) return null; const ov=_scLoad()[id]; if(ov && typeof ov==='object' && typeof ov.key==='string') return {id, label:defs.label, key:String(ov.key).toLowerCase(), ctrl:!!ov.ctrl, shift:!!ov.shift}; return {...defs}; }
-function _scMatch(id,e){ const s=_scGet(id); if(!s) return false; const k=(e.key||'').toLowerCase(); const key = s.key==='space' ? ' ' : String(s.key).toLowerCase(); const ek = k==='spacebar' ? ' ' : k; const ctrl=!!(e.ctrlKey||e.metaKey); return ek===key && ctrl===!!s.ctrl && !!e.shiftKey===!!s.shift; }
-function _scLabel(s){ const parts=[]; if(s.ctrl) parts.push('Ctrl'); if(s.shift) parts.push('Shift'); let k=s.key; if(k===' ') k='Space'; if(k==='arrowleft') k='Left'; if(k==='arrowright') k='Right'; if(k==='arrowup') k='Up'; if(k==='arrowdown') k='Down'; parts.push(k.length===1?k.toUpperCase():k); return parts.join('+'); }
+function _scSave(map){ try{ localStorage.setItem('fb.shortcuts', JSON.stringify(map||{})); }catch(_){} try{ if(typeof window.__refreshShortcutToolLabels==='function') window.__refreshShortcutToolLabels(); }catch(_){} }
+function _scNormKey(raw){
+  let k=String(raw==null?'':raw).toLowerCase().trim();
+  if(k==='space'||k==='spacebar') k=' ';
+  if(k==='esc') k='escape';
+  if(k==='del') k='delete';
+  if(k==='left') k='arrowleft'; if(k==='right') k='arrowright'; if(k==='up') k='arrowup'; if(k==='down') k='arrowdown';
+  return k;
+}
+function _scValidKey(k){
+  if(!k) return false;
+  if(k.length===1) return true;
+  return ['arrowleft','arrowright','arrowup','arrowdown','delete','backspace','enter','tab','home','end','pageup','pagedown','insert'].indexOf(k)>=0;
+}
+function _scSanitize(raw){
+  if(!raw||typeof raw!=='object') return null;
+  const k=_scNormKey(raw.key);
+  if(!_scValidKey(k)) return null;
+  return {key:k, ctrl:!!raw.ctrl, shift:!!raw.shift};
+}
+function _scToolDefs(){
+  return (typeof TOOLS!=='undefined'?TOOLS:[]).map(t=>({id:SHORTCUT_TOOL_PREFIX+t[0], toolId:t[0], label:'Tool: '+t[1], key:_scNormKey(t[2]), ctrl:false, shift:false, tool:true}));
+}
+function _scDefaultsAll(){ return SHORTCUT_DEFAULTS.concat(_scToolDefs()); }
+function _scGet(id){
+  const def=_scDefaultsAll().find(x=>x.id===id); if(!def) return null;
+  const ov=_scLoad()[id];
+  if(ov && typeof ov==='object' && typeof ov.key==='string'){
+    const b=_scSanitize(ov);
+    if(b) return {id:id, label:def.label, key:b.key, ctrl:b.ctrl, shift:b.shift, tool:!!def.tool, toolId:def.toolId};
+  }
+  return {id:id, label:def.label, key:def.key, ctrl:!!def.ctrl, shift:!!def.shift, tool:!!def.tool, toolId:def.toolId};
+}
+function _scMatch(id,e){
+  const s=_scGet(id); if(!s) return false;
+  const ek=_scNormKey(e.key);
+  const ctrl=!!(e.ctrlKey||e.metaKey);
+  return ek===s.key && ctrl===!!s.ctrl && !!e.shiftKey===!!s.shift && !e.altKey;
+}
+function _scLabel(s){
+  const parts=[]; if(s.ctrl) parts.push('Ctrl'); if(s.shift) parts.push('Shift');
+  let k=s.key;
+  if(k===' ') k='Space';
+  else if(k.indexOf('arrow')===0) k=k.slice(5,6).toUpperCase()+k.slice(6);
+  else if(k.length===1) k=k.toUpperCase();
+  else k=k.charAt(0).toUpperCase()+k.slice(1);
+  parts.push(k); return parts.join('+');
+}
+function _scSig(s){ return (s.ctrl?'C':'')+(s.shift?'S':'')+'|'+(s.key===' '?'space':s.key); }
+function _scEffective(){ return _scDefaultsAll().map(d=>_scGet(d.id)).filter(Boolean); }
+window.__shortcutConflicts=function(){
+  const map={}; _scEffective().forEach(s=>{ const sig=_scSig(s); (map[sig]=map[sig]||[]).push(s); });
+  const out=[];
+  Object.keys(map).forEach(sig=>{ const arr=map[sig]; if(arr.length>1) out.push({sig:sig, combo:_scLabel(arr[0]), ids:arr.map(x=>x.id), labels:arr.map(x=>x.label)}); });
+  return out;
+};
+function _scStatus(msg,isErr){
+  try{ const el=document.getElementById('shortcutsStatus'); if(!el) return; el.textContent=msg||''; el.style.color=isErr?'#ffb4a8':'#9fd3ff'; el.setAttribute('data-err', isErr?'1':'0'); }catch(_){ }
+}
+window.__refreshShortcutToolLabels=function(){
+  try{
+    (typeof TOOLS!=='undefined'?TOOLS:[]).forEach(t=>{
+      const s=_scGet(SHORTCUT_TOOL_PREFIX+t[0]); const b=document.querySelector('.tb[data-t="'+t[0]+'"] i');
+      if(s && b) b.textContent=_scLabel(s);
+      const btn=document.querySelector('.tb[data-t="'+t[0]+'"]');
+      if(s && btn) btn.title=(btn.title?btn.title.replace(/\s*\(shortcut:.*?\)$/,''):'')+' (shortcut: '+_scLabel(s)+')';
+    });
+  }catch(_){ }
+};
 window.__renderShortcutsPanel=function(){
   const list=document.getElementById('shortcutsList'); if(!list) return;
-  const rows=SHORTCUT_DEFAULTS.map(d=>{ const s=_scGet(d.id); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #263341"><span>${s.label}</span><button type="button" class="scBind" data-id="${d.id}" style="min-width:110px">${_scLabel(s)}</button></div>`; }).join('');
-  const toolRows = (typeof TOOLS!=='undefined'?TOOLS:[]).map(t=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #263341;color:#9aa4af"><span>Tool: ${t[1]}</span><span style="min-width:110px;text-align:center">${String(t[2]).toUpperCase()}</span></div>`).join('');
-  list.innerHTML = rows + `<div style="margin:10px 0 6px;color:#9aa4af;font-size:12px">Tool shortcuts (fixed in this pass)</div>` + toolRows;
+  const conflicts=window.__shortcutConflicts();
+  const confIds={}; conflicts.forEach(c=>c.ids.forEach(id=>{ confIds[id]=true; }));
+  const conflictHtml = conflicts.length
+    ? '<div id="shortcutsConflict" role="alert" data-count="'+conflicts.length+'" style="font-size:11px;color:#ffb4a8;background:#3a1d1d;border:1px solid #a33;border-radius:6px;padding:6px 8px;margin-bottom:8px">'
+      + conflicts.map(c=>'<div>Conflict: '+c.labels.join(' / ')+' all use '+c.combo+'</div>').join('') + '</div>'
+    : '<div id="shortcutsConflict" style="display:none"></div>';
+  const rowHtml = s => '<div class="scRow'+(confIds[s.id]?' scConflict':'')+'" data-id="'+s.id+'" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #263341'+(confIds[s.id]?';background:#3a1d1d':'')+'">'
+    + '<span>'+s.label+(confIds[s.id]?' <em style="color:#ffb4a8;font-style:normal;font-size:11px">(conflict)</em>':'')+'</span>'
+    + '<button type="button" class="scBind" data-id="'+s.id+'" style="min-width:120px'+(confIds[s.id]?';border-color:#a33':'')+'">'+_scLabel(s)+'</button></div>';
+  const actionRows=SHORTCUT_DEFAULTS.map(d=>rowHtml(_scGet(d.id))).join('');
+  const toolRows=_scToolDefs().map(d=>rowHtml(_scGet(d.id))).join('');
+  list.innerHTML = conflictHtml
+    + '<div style="margin:2px 0 6px;color:#9aa4af;font-size:12px">Actions</div>' + actionRows
+    + '<div style="margin:10px 0 6px;color:#9aa4af;font-size:12px">Tools (rebindable; click and press a new key or combo)</div>' + toolRows;
   list.querySelectorAll('.scBind').forEach(btn=>{
     btn.addEventListener('click',()=>{
       const id=btn.dataset.id; btn.textContent='Press key...';
-      const onKey=(ev)=>{ ev.preventDefault(); ev.stopPropagation(); window.removeEventListener('keydown', onKey, true); if(ev.key==='Escape'){ window.__renderShortcutsPanel(); return; } const ov=_scLoad(); ov[id]={key:(ev.key||'').toLowerCase(), ctrl:!!(ev.ctrlKey||ev.metaKey), shift:!!ev.shiftKey}; _scSave(ov); window.__renderShortcutsPanel(); if(typeof flash==='function') flash('Shortcut updated'); };
+      const onKey=(ev)=>{
+        ev.preventDefault(); ev.stopPropagation();
+        if(ev.key==='Escape'){ window.removeEventListener('keydown', onKey, true); window.__renderShortcutsPanel(); _scStatus('Rebinding cancelled'); return; }
+        const mod=_scNormKey(ev.key);
+        if(['control','shift','alt','meta','os'].indexOf(mod)>=0) return;
+        window.removeEventListener('keydown', onKey, true);
+        const b=_scSanitize({key:ev.key, ctrl:!!(ev.ctrlKey||ev.metaKey), shift:!!ev.shiftKey});
+        if(!b){ window.__renderShortcutsPanel(); _scStatus('That key cannot be used for a shortcut', true); return; }
+        const ov=_scLoad(); const def=_scDefaultsAll().find(d=>d.id===id);
+        if(def && b.key===def.key && b.ctrl===!!def.ctrl && b.shift===!!def.shift) delete ov[id];
+        else ov[id]={key:b.key, ctrl:b.ctrl, shift:b.shift};
+        _scSave(ov); window.__renderShortcutsPanel();
+        const cs=window.__shortcutConflicts();
+        _scStatus(cs.length ? 'Shortcut updated with conflict warning ('+cs.length+')' : 'Shortcut updated', false);
+        if(typeof flash==='function') flash(cs.length?'Shortcut updated (conflict warning)':'Shortcut updated');
+      };
       window.addEventListener('keydown', onKey, true);
     });
   });
 };
+window.__exportShortcutProfile=function(){
+  try{
+    const actions={}, tools={}, shortcuts={};
+    SHORTCUT_DEFAULTS.forEach(d=>{ const s=_scGet(d.id); actions[d.id]={key:s.key, ctrl:!!s.ctrl, shift:!!s.shift}; shortcuts[d.id]={key:s.key, ctrl:!!s.ctrl, shift:!!s.shift}; });
+    _scToolDefs().forEach(d=>{ const s=_scGet(d.id); tools[d.toolId]={key:s.key, ctrl:!!s.ctrl, shift:!!s.shift}; shortcuts[d.id]={key:s.key, ctrl:!!s.ctrl, shift:!!s.shift}; });
+    const profile={format:'flipbook-shortcuts', version:1, exportedAt:Date.now(), actions:actions, tools:tools, shortcuts:shortcuts, overrides:_scLoad()};
+    return {ok:true, filename:'flipbook-shortcuts.json', profile:profile};
+  }catch(e){ return {ok:false, error:String((e&&e.message)||e)}; }
+};
+window.__importShortcutProfile=function(input){
+  try{
+    let obj=input;
+    if(typeof input==='string'){
+      try{ obj=JSON.parse(input); }catch(_){ _scStatus('Import failed: not valid JSON', true); return {ok:false, error:'invalid-json'}; }
+    }
+    if(!obj||typeof obj!=='object'||obj.format!=='flipbook-shortcuts'){
+      _scStatus('Import failed: not a Flipbook shortcut profile', true);
+      return {ok:false, error:'invalid-profile'};
+    }
+    if(obj.version!=null && Number(obj.version)!==1){
+      _scStatus('Import failed: unsupported shortcut profile version', true);
+      return {ok:false, error:'unsupported-version'};
+    }
+    const srcShortcuts=(obj.shortcuts&&typeof obj.shortcuts==='object')?obj.shortcuts:{};
+    const srcActions=(obj.actions&&typeof obj.actions==='object')?obj.actions:{};
+    const srcTools=(obj.tools&&typeof obj.tools==='object')?obj.tools:{};
+    const srcOverrides=(obj.overrides&&typeof obj.overrides==='object')?obj.overrides:{};
+    const out={}; let accepted=0, changed=0, skipped=0;
+    _scDefaultsAll().forEach(def=>{
+      let raw=srcShortcuts[def.id];
+      if(raw==null){
+        if(def.tool && srcTools[def.toolId]!=null) raw=srcTools[def.toolId];
+        else if(!def.tool && srcActions[def.id]!=null) raw=srcActions[def.id];
+        else if(srcOverrides[def.id]!=null) raw=srcOverrides[def.id];
+      }
+      if(raw==null) return;
+      const b=_scSanitize(raw);
+      if(!b){ skipped++; return; }
+      accepted++;
+      if(b.key===def.key && b.ctrl===!!def.ctrl && b.shift===!!def.shift) return;
+      out[def.id]={key:b.key, ctrl:b.ctrl, shift:b.shift}; changed++;
+    });
+    if(!accepted && skipped){
+      _scStatus('Import failed: no valid shortcut bindings in profile', true);
+      return {ok:false, error:'no-valid-bindings', accepted:accepted, changed:changed, skipped:skipped};
+    }
+    _scSave(out); window.__renderShortcutsPanel();
+    const cs=window.__shortcutConflicts();
+    _scStatus('Imported shortcut profile ('+changed+' changed'+(skipped?', '+skipped+' skipped':'')+')'+(cs.length?' - conflict warning ('+cs.length+')':''), false);
+    if(typeof flash==='function') flash('Shortcut profile imported'+(cs.length?' (conflict warning)':''));
+    return {ok:true, imported:changed, accepted:accepted, changed:changed, skipped:skipped, conflicts:cs.length};
+  }catch(e){
+    _scStatus('Import failed: '+((e&&e.message)||e), true);
+    return {ok:false, error:String((e&&e.message)||e)};
+  }
+};
+try{ window.__refreshShortcutToolLabels(); }catch(_){ }
 (function(){
   // queue 42 pass 1: onboarding tip
   try{
@@ -838,7 +1157,13 @@ window.__renderShortcutsPanel=function(){
   const webBtn=document.getElementById('webToolsBtn'); const webPanel=document.getElementById('webToolsPanel'); const webClose=document.getElementById('webToolsClose');
   if(btn&&panel){ btn.addEventListener('click',()=>{ const open=(panel.style.display==='none'||!panel.style.display); panel.style.display=open?'block':'none'; if(open&&webPanel) webPanel.style.display='none'; if(open) window.__renderShortcutsPanel(); }); }
   if(close&&panel){ close.addEventListener('click',()=>{ panel.style.display='none'; }); }
-  if(reset){ reset.addEventListener('click',()=>{ _scSave({}); window.__renderShortcutsPanel(); if(typeof flash==='function') flash('Shortcuts reset to defaults'); }); }
+  if(reset){ reset.addEventListener('click',()=>{ _scSave({}); window.__renderShortcutsPanel(); _scStatus('Shortcuts reset to defaults'); if(typeof flash==='function') flash('Shortcuts reset to defaults'); }); }
+  const expBtn=document.getElementById('shortcutsExport');
+  if(expBtn && !expBtn.dataset.boundV){ expBtn.dataset.boundV='1'; expBtn.addEventListener('click',()=>{ const r=window.__exportShortcutProfile(); if(!r||!r.ok){ _scStatus('Could not export shortcut profile', true); return; } try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(r.profile,null,2)],{type:'application/json'})); a.download=r.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); _scStatus('Exported shortcut profile'); }catch(e){ _scStatus('Could not export shortcut profile', true); } }); }
+  const impBtn=document.getElementById('shortcutsImportBtn'); const impFile=document.getElementById('shortcutsImportFile');
+  if(impBtn && !impBtn.dataset.boundV){ impBtn.dataset.boundV='1'; impBtn.addEventListener('click',()=>{ if(impFile) impFile.click(); }); }
+  if(impFile && !impFile.dataset.boundV){ impFile.dataset.boundV='1'; impFile.addEventListener('change',async()=>{ const f=impFile.files&&impFile.files[0]; if(!f) return; try{ const txt=await f.text(); window.__importShortcutProfile(txt); }catch(e){ _scStatus('Import failed: could not read file', true); } finally{ impFile.value=''; } }); }
+  if(btn&&panel&&!btn.dataset.boundV){ btn.dataset.boundV='1'; }
   if(webBtn&&webPanel){ webBtn.addEventListener('click',()=>{ const open=(webPanel.style.display==='none'||!webPanel.style.display); webPanel.style.display=open?'block':'none'; if(open&&panel) panel.style.display='none'; }); }
   if(webClose&&webPanel){ webClose.addEventListener('click',()=>{ webPanel.style.display='none'; }); }
 })();
@@ -853,7 +1178,8 @@ if(_scMatch('playPause',e)){e.preventDefault();$('pl').click()}else if((k=='arro
   if(t){ e.preventDefault(); const step=e.shiftKey?10:1; if(k=='arrowleft') t.x=(+t.x||0)-step; if(k=='arrowright') t.x=(+t.x||0)+step; if(k=='arrowup') t.y=(+t.y||0)-step; if(k=='arrowdown') t.y=(+t.y||0)+step; render(); thumb(cur.f); save(); return; }
 }
 else if(_scMatch('prevFrame',e))go(cur.f-1);else if(_scMatch('nextFrame',e))go(cur.f+1);else if(_scMatch('newFrame',e))$('fa').click();else if(_scMatch('dupFrame',e)&&!e.ctrlKey&&!e.metaKey){$('fd').click()}else if(_scMatch('onionToggle',e)&&!e.ctrlKey&&!e.metaKey){const ot=$('onT'); if(ot){ ot.checked=!ot.checked; ot.dispatchEvent(new Event('change',{bubbles:true})); } return}
-const tTool=TOOLS.find(q=>q[2].toLowerCase()==k);if(tTool&&!e.ctrlKey&&!e.metaKey){setTool(tTool[0]);return}});
+else { const tTool=_scToolDefs().find(td=>_scMatch(td.id,e)); if(tTool){ setTool(tTool.toolId); return; } }
+});
 window.addEventListener('paste',async e=>{const tag=(e.target.tagName||'').toLowerCase(); if((tag==='input'&&e.target.type!='range'&&e.target.type!='checkbox')||tag==='select'||tag==='textarea'||e.target.isContentEditable) return; const items=[...(e.clipboardData&&e.clipboardData.items||[])]; const imgs=items.filter(it=>it.kind==='file'&&/^image\//.test(it.type)).map(it=>it.getAsFile()).filter(Boolean); if(!imgs.length) return; e.preventDefault(); if(typeof _importPropFiles==='function'){ const n=await _importPropFiles(imgs); if(n) $('info').textContent='Pasted image imported as prop/stamp'; }});
 
 function fitWrap(){const st=$('stage'),cs=getComputedStyle(st),aw=Math.max(50,st.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)),ah=Math.max(50,st.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom));let w=aw,h=aw*H/W;if(h>ah){h=ah;w=ah*W/H}const wr=$('wrap');wr.style.aspectRatio=W+'/'+H;wr.style.width=Math.max(50,Math.floor(w))+'px';wr.style.height=Math.max(50,Math.floor(h))+'px'}
@@ -1264,6 +1590,8 @@ window.__flipbookBooted=true;fillSC();render();buildTL();buildLY();load();
     let hidden = window.innerWidth <= 900 ? true : false;
     try{ const saved=localStorage.getItem('fb.layout.panelHidden'); if(saved==='1') hidden=true; else if(saved==='0') hidden=false; }catch(_){ }
     apply(hidden);
+    window.__panelLayoutGet=()=>hidden;
+    window.__panelLayoutSet=(h)=>{ hidden=!!h; apply(hidden); try{ localStorage.setItem('fb.layout.panelHidden', hidden?'1':'0'); }catch(_){} };
     btn.addEventListener('click',()=>{ hidden=!hidden; apply(hidden); try{ localStorage.setItem('fb.layout.panelHidden', hidden?'1':'0'); }catch(_){} });
     window.addEventListener('resize',()=>{
       // keep user choice, but ensure layout sane
@@ -1440,7 +1768,7 @@ function setupFrameMeta(){
     });
   }
   function setupGrid(){
-    ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); try{ if(['onMode','on','onNext','onAlpha','onTint','onKeys'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.onion')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.onion', JSON.stringify(p)); } if(['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.view')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.view', JSON.stringify(p)); } }catch(_){} }); });
+    ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn','onMode','on','onNext','onAlpha','onTint','onKeys','onPrevC','onNextC'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.bound==='1') return; el.dataset.bound='1'; const ev=(id==='gridSize'||id==='onAlpha'||id==='onPrevC'||id==='onNextC')?'input':'change'; el.addEventListener(ev,()=>{ window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); if(typeof render==='function') render(); try{ if(['onMode','on','onNext','onAlpha','onTint','onKeys','onPrevC','onNextC'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.onion')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.onion', JSON.stringify(p)); } if(['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].includes(id)){ const p=JSON.parse(localStorage.getItem('fb.view')||'{}')||{}; const e2=document.getElementById(id); p[id]=e2?(e2.type==='checkbox'?e2.checked:e2.value):p[id]; localStorage.setItem('fb.view', JSON.stringify(p)); } }catch(_){} }); });
     ;['apx','apy'].forEach(id=>{ const el=document.getElementById(id); if(!el||el.dataset.boundPivot) return; el.dataset.boundPivot='1'; const fn=()=>{ const L=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!L) return; L.px=Math.max(0,Math.min(1,+(document.getElementById('apx')?.value ?? 0.5))); L.py=Math.max(0,Math.min(1,+(document.getElementById('apy')?.value ?? 0.5))); if(window.render) window.render(); if(typeof save==='function') save(); }; el.addEventListener('input',fn); el.addEventListener('change',fn); });
 
     // queue 40 pass 2: recovery snapshot / version history UI
@@ -1458,7 +1786,7 @@ function setupFrameMeta(){
           if(vi.scenes) meta.push(vi.scenes+' scene'+(vi.scenes===1?'':'s'));
           if(vi.bytes) meta.push((vi.bytes>=1048576?(vi.bytes/1048576).toFixed(1)+' MB':Math.max(1,Math.round(vi.bytes/1024))+' KB'));
           const sel=(Number(vi.v)===Number(window.__selectedVersion));
-          html+='<div class="svItem" data-v="'+esc(vi.v)+'" style="padding:4px;margin:2px 0;border-bottom:1px solid #3e9fe8;cursor:pointer;font-size:11px;display:flex;gap:4px;align-items:flex-start'+(sel?';background:#1f3a4a':'')+'">'
+          html+='<div class="svItem" data-v="'+esc(vi.v)+'" data-note="'+esc(vi.note||'')+'" style="padding:4px;margin:2px 0;border-bottom:1px solid #3e9fe8;cursor:pointer;font-size:11px;display:flex;gap:4px;align-items:flex-start'+(sel?';background:#1f3a4a':'')+'">'
             +'<div style="flex:1;min-width:0;overflow:hidden">'
             +'<b>V'+esc(vi.v)+'</b> <span style="color:#ddd">'+esc(vi.n||'')+'</span>'
             +'<div style="color:#888">'+esc(d.toLocaleString())+'</div>'
@@ -1469,8 +1797,10 @@ function setupFrameMeta(){
             +'</div>';
         }
         ls.innerHTML=html;
-        ls.querySelectorAll('.svItem').forEach(el=>{ el.addEventListener('click',(ev)=>{ if(ev.target&&ev.target.classList&&ev.target.classList.contains('svDel')) return; ls.querySelectorAll('.svItem').forEach(x=>x.style.background=''); el.style.background='#1f3a4a'; window.__selectedVersion=Number(el.dataset.v); }); });
+        ls.querySelectorAll('.svItem').forEach(el=>{ el.addEventListener('click',(ev)=>{ if(ev.target&&ev.target.classList&&ev.target.classList.contains('svDel')) return; ls.querySelectorAll('.svItem').forEach(x=>x.style.background=''); el.style.background='#1f3a4a'; window.__selectedVersion=Number(el.dataset.v); const ni=document.getElementById('svNote'); if(ni) ni.value=el.dataset.note||''; }); });
         ls.querySelectorAll('.svDel').forEach(btn=>{ btn.addEventListener('click',(ev)=>{ ev.stopPropagation(); const v=Number(btn.dataset.v); if(typeof window.__deleteVersion==='function') window.__deleteVersion(v); }); });
+        const ni=document.getElementById('svNote');
+        if(ni){ const selVi=list.find(x=>Number(x.v)===Number(window.__selectedVersion)); if(selVi) ni.value=selVi.note||''; else if(!window.__selectedVersion) ni.value=''; }
       }catch(_){ }
     };
     window.__refreshVersionHistory();
@@ -1478,12 +1808,21 @@ function setupFrameMeta(){
     if(svRecover && !svRecover.dataset.boundV){ svRecover.dataset.boundV='1'; svRecover.addEventListener('click',()=>{ const v=window.__selectedVersion; if(!v){ flash('Select a version first'); return; } if(window.__recoverVersion) window.__recoverVersion(v); }); }
     const svNow=document.getElementById('svNow');
     if(svNow && !svNow.dataset.boundV){ svNow.dataset.boundV='1'; svNow.addEventListener('click',async()=>{ if(svNow.disabled) return; svNow.disabled=true; try{ if(window.__snapshotNow) await window.__snapshotNow(''); }finally{ svNow.disabled=false; } }); }
+    const svNoteSave=document.getElementById('svNoteSave');
+    if(svNoteSave && !svNoteSave.dataset.boundV){ svNoteSave.dataset.boundV='1'; svNoteSave.addEventListener('click',()=>{ const v=window.__selectedVersion; if(!v){ flash('Select a snapshot first'); return; } const ni=document.getElementById('svNote'); if(typeof window.__renameVersion==='function') window.__renameVersion(v, ni?ni.value:''); }); }
+    const svNote=document.getElementById('svNote');
+    if(svNote && !svNote.dataset.boundV){ svNote.dataset.boundV='1'; svNote.addEventListener('keydown',(ev)=>{ if(ev.key==='Enter'){ ev.preventDefault(); if(svNoteSave) svNoteSave.click(); } }); }
+    const svExport=document.getElementById('svExport');
+    if(svExport && !svExport.dataset.boundV){ svExport.dataset.boundV='1'; svExport.addEventListener('click',()=>{ const v=window.__selectedVersion; if(!v){ flash('Select a snapshot first'); return; } const r=(typeof window.__exportVersion==='function')?window.__exportVersion(v):null; if(!r||!r.ok){ if(r&&r.error==='not-found') flash('Snapshot payload not found'); return; } try{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(r.archive)],{type:'application/json'})); a.download=r.filename||('flipbook-snapshot-v'+v+'.json'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); }catch(e){ if(window.__versionStatus) window.__versionStatus('Could not export snapshot', true); } }); }
+    const svImportBtn=document.getElementById('svImportBtn'), svImportFile=document.getElementById('svImportFile');
+    if(svImportBtn && !svImportBtn.dataset.boundV){ svImportBtn.dataset.boundV='1'; svImportBtn.addEventListener('click',()=>{ if(svImportFile) svImportFile.click(); }); }
+    if(svImportFile && !svImportFile.dataset.boundV){ svImportFile.dataset.boundV='1'; svImportFile.addEventListener('change',async()=>{ const f=svImportFile.files&&svImportFile.files[0]; if(!f) return; try{ const txt=await f.text(); if(typeof window.__importVersionArchive==='function') window.__importVersionArchive(txt); }catch(e){ if(window.__versionStatus) window.__versionStatus('Import failed: could not read file', true); } finally{ svImportFile.value=''; } }); }
     const svClearAll=document.getElementById('svClearAll');
     if(svClearAll && !svClearAll.dataset.boundV){ svClearAll.dataset.boundV='1'; svClearAll.addEventListener('click',()=>{ if(window.__clearVersionHistory) window.__clearVersionHistory(); }); }
     const svToggle=document.getElementById('svToggle');
     if(svToggle && !svToggle.dataset.boundV){ svToggle.dataset.boundV='1'; svToggle.addEventListener('click',()=>{ const p=document.getElementById('svPanel'); if(!p) return; p.style.display=(p.style.display==='none'||!p.style.display)?'block':'none'; window.__refreshVersionHistory(); if(p.style.display==='block'&&typeof window.__versionStatus==='function'){ const st=document.getElementById('svStatus'); if(st&&!st.textContent) window.__versionStatus('Snapshots stay in this browser (last 10 kept).'); } }); }
 
-    try{ const p=JSON.parse(localStorage.getItem('fb.onion')||'null'); if(p&&typeof p==='object'){ ['onMode','on','onNext','onAlpha','onTint','onKeys'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); } }catch(_){}
+    try{ const p=JSON.parse(localStorage.getItem('fb.onion')||'null'); if(p&&typeof p==='object'){ ['onMode','on','onNext','onAlpha','onTint','onKeys','onPrevC','onNextC'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); } }catch(_){}
     try{ const p=JSON.parse(localStorage.getItem('fb.view')||'null'); if(p&&typeof p==='object'){ ['gridOn','snapOn','snapCenter','snapPoint','gridSize','wireframeOn','guidesOn'].forEach(id=>{ const el=document.getElementById(id); if(!el||!(id in p)) return; if(el.type==='checkbox') el.checked=!!p[id]; else el.value=String(p[id]); }); window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked); } }catch(_){}
     window.__wireframeMode = !!(document.getElementById('wireframeOn')&&document.getElementById('wireframeOn').checked);
   }
@@ -1906,6 +2245,25 @@ function setupFrameMeta(){
       if(typeof drawWave==='function') drawWave();
       if(typeof flash==='function') flash(rng?('Playing loop region frames '+(rng.a+1)+'-'+(rng.b+1)):'Playing loop region');
     });
+    bindRange('transportModeBtn',()=>{ if(window.__toggleTransportMode) window.__toggleTransportMode(); });
+    bindRange('auditionRange',async ()=>{
+      if(typeof playing!=='undefined' && playing && typeof stop==='function') stop();
+      const rng=(typeof window.__waveRangeInfo==='function')?window.__waveRangeInfo():null;
+      if(!rng){ if(typeof flash==='function') flash('Set From/To range first (drag waveform or use Set In/Out)'); return; }
+      const st=window.__auditionState||{};
+      if(st.active && st.mode==='range'){
+        if(window.__stopAudition) window.__stopAudition();
+        if(typeof flash==='function') flash('Range audition stopped');
+        return;
+      }
+      try{ if(window.__auditionState && window.__auditionState.active && window.__stopAudition) window.__stopAudition(true); }catch(_){ }
+      const loop=!!(document.getElementById('auditionLoop') && document.getElementById('auditionLoop').checked);
+      const ok=(window.__startAudition)?await window.__startAudition({mode:'range',loop,source:'range'}):false;
+      if(ok && typeof flash==='function') flash('Auditioning range f'+(rng.a+1)+'-f'+(rng.b+1)+(loop?' (loop)':'')+' audio only');
+    });
+    const _al=document.getElementById('auditionLoop');
+    if(_al && _al.dataset.bound!=='1'){ _al.dataset.bound='1'; _al.addEventListener('change',()=>{ const st=window.__auditionState; if(st&&st.active&&st.mode==='range'){ st.loop=!!_al.checked; if(typeof drawWave==='function') drawWave(); } }); }
+    try{ if(window.__syncTransportUI) window.__syncTransportUI(); }catch(_){ }
     ['rf','rt'].forEach(id=>{
       const el=document.getElementById(id);
       if(el && el.dataset.rbound!=='1'){

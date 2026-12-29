@@ -1,0 +1,71 @@
+{
+  "id": "./",
+  "name": "Flipbook Studio",
+  "short_name": "Flipbook",
+  "description": "Browser 2D animation studio: frame-by-frame drawing, layers, symbols, camera, interactive components, runtime playback and export.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#16202b",
+  "theme_color": "#1b2026",
+  "categories": ["graphics", "productivity", "entertainment"],
+  "lang": "en",
+  "dir": "ltr",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New project",
+      "short_name": "New",
+      "description": "Start a blank Flipbook project",
+      "url": "./index.html?shellAction=new",
+      "icons": [{ "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Open project",
+      "short_name": "Open",
+      "description": "Open a .flipbook.json project file",
+      "url": "./index.html?shellAction=open",
+      "icons": [{ "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "App & Workspace",
+      "short_name": "Workspace",
+      "description": "Open the workspace, backup and install controls",
+      "url": "./index.html?shellAction=workspace",
+      "icons": [{ "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./index.html?open=project",
+      "accept": {
+        "application/json": [".flipbook.json", ".json"],
+        "application/x-flipbook-project": [".flipbook.json"]
+      },
+      "icons": [{ "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }],
+      "launch_type": "single-client"
+    }
+  ]
+}

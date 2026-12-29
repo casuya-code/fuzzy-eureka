@@ -382,6 +382,21 @@ header #csi{font:11px var(--mono);color:#9ec8ff;padding:0 6px}
 .posecap-progress{height:8px;border-radius:999px;background:#0b1017;border:1px solid var(--line,#2a3442);overflow:hidden}
 .posecap-progress-bar{height:100%;width:0%;background:linear-gradient(90deg,#2f8cff,#63d2ff);transition:width .12s linear}
 .posecap-modal .posecap-row button:disabled{opacity:.55;cursor:default}
+.posecap-estimate{margin-top:8px;font:11px/1.4 var(--tech,monospace);color:var(--mu,#9aa7b5)}
+.posecap-estimate.warn{color:#ffd58a}
+.posecap-qa{margin-top:10px;border:1px solid var(--line,#2a3442);border-radius:10px;padding:8px 10px;background:rgba(255,255,255,.03);font-size:11px;color:var(--ink,#eef3f8)}
+.posecap-qa summary{cursor:pointer;font-weight:600;color:var(--mu,#9aa7b5)}
+.posecap-qa-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.posecap-qa-head button{min-height:28px;font-size:11px}
+#poseCapQaSummary{font:11px/1.3 var(--tech,monospace);color:var(--mu,#9aa7b5)}
+.posecap-qa-list{display:flex;flex-direction:column;gap:3px}
+.posecap-qa-row{padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.03);line-height:1.35}
+.posecap-qa-row.pass{border-left:3px solid #2f8f5b}
+.posecap-qa-row.warn{border-left:3px solid #c98a2f;color:#ffe2b8}
+.posecap-qa-row.skip{border-left:3px solid #5b6775;color:var(--mu,#9aa7b5)}
+.posecap-device-list{display:flex;flex-direction:column;gap:3px;max-height:140px;overflow:auto}
+.posecap-device-row{display:flex;flex-direction:row;align-items:flex-start;gap:6px;font-size:11px;line-height:1.35;color:var(--mu,#9aa7b5)}
+.posecap-device-row input{margin-top:2px}
 
 /* Production workflow UI (35-production-workflows.js) */
 #app:not(.tl-expanded) #fwExposureBar{display:none}
@@ -396,3 +411,8 @@ header #csi{font:11px var(--mono);color:#9ec8ff;padding:0 6px}
 .fr.hasbeat{position:relative}
 .fbeat{display:none;font-size:8px;font-weight:700;padding:0 2px;border-radius:2px;line-height:10px;margin-left:2px;vertical-align:middle}
 #fwPreflightOut table td{word-break:break-word}
+
+/* Queue 53 performance profile hooks (45-performance.js adds html classes) */
+html.perf-reduced-motion *, html.perf-reduced-motion *::before, html.perf-reduced-motion *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+html.perf-tier-low #tl canvas { image-rendering: auto; }
+html.perf-touch .card { scrollbar-width: thin; }

@@ -4,6 +4,7 @@
   "scripts": {
     "check": "npm run check:js && npm run check:html-sync",
     "check:js": "node scripts/check-js.js",
-    "check:html-sync": "node scripts/check-html-sync.js"
+    "check:html-sync": "node scripts/check-html-sync.js",
+    "audit": "node scripts/closure_audit.js"
   }
 }

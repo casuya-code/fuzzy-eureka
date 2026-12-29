@@ -25,6 +25,7 @@ timing = page.evaluate("""() => {
     cssInHead: !!document.head.querySelector('link[rel=stylesheet]'),
     muxerPreloaded: res.some(r => r.name.includes('vendor-mp4muxer')),
     aiPreloaded: res.some(r => r.name.includes('ai-assistant')),
+    perf: window.__perfReport ? window.__perfReport() : null,
     resources: res
   };
 }""")

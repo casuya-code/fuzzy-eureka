@@ -57,6 +57,8 @@ def main():
             out.camera={follow:UP.follow,shake:UP.shake,finite:Number.isFinite(cam.x)&&Number.isFinite(cam.y),offset:Math.abs(cam.x-hip.x)>1};
             check('camFollow',false);check('shakeSync',false);FLASHES=[];
 
+            const audioCard=document.querySelector('details.card[data-card="audio"]');
+            if(audioCard){ audioCard.open=true; const ap=audioCard.closest?audioCard.closest('.phase-pane'):null; if(ap&&ap.id){ const at=document.querySelector('.phase-tabs button[data-phase="'+ap.id+'"]'); if(at) at.click(); } }
             const wr=wave.getBoundingClientRect();
             wave.dispatchEvent(new PointerEvent('pointerdown',{clientX:wr.left+wr.width*0.8,clientY:wr.top+10,bubbles:true}));
             out.wave={frame:cur.f};

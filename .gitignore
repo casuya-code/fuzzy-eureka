@@ -47,6 +47,9 @@ test-results/
 
 # Local generated previews / scratch outputs
 pose-previews/
+desktop/electron/web/
+desktop/electron/dist/
+desktop/electron/node_modules/
 tmp_*.py
 *.tmp.json
 

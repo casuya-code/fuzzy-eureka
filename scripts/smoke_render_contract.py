@@ -135,8 +135,8 @@ play_note = page.evaluate("() => window.__lastRenderContract")
 ok('preview playback reports shared contract mode', play_note and play_note.get('contract') == 'ava-render/1' and play_note.get('mode') == 'preview-playback', play_note)
 
 # --- Frame PNG (integer current frame) matches direct contract render ---
-page.evaluate("""() => { window.__captureShow(); cur.f = 1; window.__lastRenderContract = null; }""")
-page.click('#exp')
+page.evaluate("""() => { window.__captureShow(); cur.f = 1; window.__lastRenderContract = null; document.getElementById('exportMenu').classList.add('open'); }""")
+page.evaluate("() => document.getElementById('exp').click()")
 page.wait_for_function("() => !!window.__captured", timeout=5000)
 png_shot = page.evaluate("() => ({ src: window.__captured.src, n: window.__captured.n, note: window.__lastRenderContract })")
 expected_png = page.evaluate("() => window.__render(1).data")
@@ -148,8 +148,9 @@ page.evaluate("""() => {
   window.__captureShow();
   const rf = document.getElementById('rf'), rt = document.getElementById('rt');
   rf.value = '1'; rt.value = '4'; rf.dispatchEvent(new Event('change', { bubbles: true })); rt.dispatchEvent(new Event('change', { bubbles: true }));
+  document.getElementById('exportMenu').classList.add('open');
 }""")
-page.click('#exs')
+page.evaluate("() => document.getElementById('exs').click()")
 page.wait_for_function("() => window.__captured && /^spritesheet-/.test(window.__captured.n || '')", timeout=15000)
 sheet = page.evaluate("""async () => {
   const b64 = await window.__blobURL(window.__captured.b);
@@ -171,8 +172,8 @@ ok('Spritesheet cells equal per-frame contract renders', sheet['hashes'] == expe
 ok('Spritesheet reports spritesheet contract', sheet['note'] and sheet['note'].get('mode') == 'spritesheet' and sheet['note'].get('tFloat') == 3, sheet['note'])
 
 # --- HTML playback embeds contract-rendered PNG frames (alpha mode => lossless) ---
-page.evaluate("""() => { window.__captureShow(); const a = document.getElementById('expAlpha'); a.checked = true; }""")
-page.click('#exhtml')
+page.evaluate("""() => { window.__captureShow(); const a = document.getElementById('expAlpha'); a.checked = true; document.getElementById('exportMenu').classList.add('open'); }""")
+page.evaluate("() => document.getElementById('exhtml').click()")
 page.wait_for_function("() => window.__captured && /^playback-/.test(window.__captured.n || '')", timeout=20000)
 html_export = page.evaluate("""async () => ({
   text: await window.__captured.b.text(),
@@ -194,8 +195,8 @@ if m:
 ok('HTML export reports html-playback contract', html_export['note'] and html_export['note'].get('mode') == 'html-playback', html_export['note'])
 
 # --- PNG sequence ZIP pixels equal per-frame contract renders ---
-page.evaluate("""() => { window.__captureShow(); const a = document.getElementById('expAlpha'); a.checked = false; }""")
-page.click('#exseq')
+page.evaluate("""() => { window.__captureShow(); const a = document.getElementById('expAlpha'); a.checked = false; document.getElementById('exportMenu').classList.add('open'); }""")
+page.evaluate("() => document.getElementById('exseq').click()")
 page.wait_for_function("() => window.__captured && /^frames-seq-/.test(window.__captured.n || '')", timeout=20000)
 seq = page.evaluate("""async () => ({
   b64: await window.__blobURL(window.__captured.b),
@@ -205,13 +206,15 @@ seq = page.evaluate("""async () => ({
 raw = base64.b64decode(seq['b64'].split(',', 1)[1])
 z = zipfile.ZipFile(io.BytesIO(raw))
 names = sorted(z.namelist())
+png_names = [n for n in names if n.lower().endswith('.png')]
 seq_hashes = []
-for nm in names:
+for nm in png_names:
     data = z.read(nm)
     src = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
     seq_hashes.append(page.evaluate("async (s) => await window.__imgHash(s)", src))
 expected_seq = page.evaluate("() => [0, 1, 2, 3].map(f => window.__render(f).hash)")
-ok('PNG sequence ZIP has one PNG per selected frame', names == ['frame_001.png', 'frame_002.png', 'frame_003.png', 'frame_004.png'], names)
+ok('PNG sequence ZIP has one PNG per selected frame plus meta.json',
+   names == ['frame_001.png', 'frame_002.png', 'frame_003.png', 'frame_004.png', 'meta.json'], names)
 ok('PNG sequence pixels equal per-frame contract renders', seq_hashes == expected_seq, (seq_hashes, expected_seq))
 ok('PNG sequence reports png-seq contract', seq['note'] and seq['note'].get('mode') == 'png-seq', seq['note'])
 

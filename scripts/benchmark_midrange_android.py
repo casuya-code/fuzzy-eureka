@@ -25,6 +25,7 @@ def main():
 
         result = page.evaluate("""async () => {
           const sleep = ms => new Promise(r => setTimeout(r, ms));
+          if (window.__perfReset) window.__perfReset();
           const frameTimes = [];
           let last = performance.now();
           for (let i = 0; i < 40; i++) {
@@ -43,7 +44,9 @@ def main():
           fxOff(); render();
           const lightStart = performance.now(); for(let i=0;i<20;i++){ render(); }
           const lightMs = performance.now()-lightStart;
-          return {avgMs:+avg.toFixed(2), p95Ms:+p95.toFixed(2), heavy20Ms:+heavyMs.toFixed(1), light20Ms:+lightMs.toFixed(1), frames:frames.length, fps:+$('fps').value||12};
+          const perf = window.__perfReport ? window.__perfReport() : null;
+          const bench = (window.__perfBenchmarkRender ? window.__perfBenchmarkRender(7) : null);
+          return {avgMs:+avg.toFixed(2), p95Ms:+p95.toFixed(2), heavy20Ms:+heavyMs.toFixed(1), light20Ms:+lightMs.toFixed(1), frames:frames.length, fps:+$('fps').value||12, perf, bench};
         }""")
 
         result['bootMs'] = boot_ms

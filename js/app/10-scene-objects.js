@@ -499,6 +499,8 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
   let filter='';
   function byId(id){return document.getElementById(id)}
   function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+  function fmtDur(v){v=+v||0; return v>=10?v.toFixed(1)+'s':v.toFixed(2)+'s'}
+  function fmtBytes(v){v=+v||0; return v>=1048576?(v/1048576).toFixed(1)+' MB':(v>=1024?(v/1024).toFixed(0)+' KB':v+' B')}
   function assetThumb(it){
     if(tab==='props' && it && it.src && it.src.c && it.src.c.toDataURL){
       try{ return '<img src="'+esc(it.src.c.toDataURL())+'" alt="" style="width:28px;height:28px;object-fit:contain;flex:0 0 28px;border-radius:4px;background:rgba(255,255,255,.04);border:1px solid var(--ln,#2a3340)"/>'; }catch(_){ }
@@ -512,6 +514,7 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
       const b=byId('assetTab'+n.charAt(0).toUpperCase()+n.slice(1));
       if(b){ b.classList.toggle('on', n===tab); b.style.outline = n===tab ? '2px solid var(--ac,#5aa2ff)' : 'none'; b.style.opacity = n===tab ? '1' : '.75'; }
     });
+    const aw=byId('assetAudioTargetWrap'); if(aw) aw.style.display = tab==='audio' ? 'flex' : 'none';
     render();
   }
   function getList(){
@@ -520,11 +523,14 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     if(tab==='audio'){
       const out=[];
       const sc=(typeof SC!=='undefined'&&SC&&SC[typeof si!=='undefined'?si:0])?SC[typeof si!=='undefined'?si:0]:null;
-      out.push({i:0, kind:'dialogue', name:'Dialogue', meta:(sc&&sc.au)?((sc.auName||'loaded')):'empty', active:sel.audio===0});
-      out.push({i:1, kind:'music', name:'Music', meta:(typeof UP!=='undefined'&&UP&&UP.music)?((UP.musicName||'loaded')):'empty', active:sel.audio===1});
+      out.push({i:0, kind:'dialogue', name:'Dialogue', meta:(sc&&sc.auD)?((sc.auName||'loaded')+(sc.auDur?(' · '+fmtDur(sc.auDur)):'')):'empty', active:sel.audio===0});
+      out.push({i:1, kind:'music', name:'Music', meta:(sc&&sc.au2D)?((sc.au2Name||'loaded')+(sc.au2Dur?(' · '+fmtDur(sc.au2Dur)):'')):'empty', active:sel.audio===1});
+      let idx=2;
+      const libs=(typeof window.__audioLibList==='function')?window.__audioLibList():[];
+      libs.forEach(a=>{ const used=(typeof window.__audioLibUsage==='function')?window.__audioLibUsage(a.id):0; out.push({i:idx, kind:'lib', assetId:a.id, name:(a.n||'Audio'), meta:(a.kind==='recording'?'recording':(a.kind||'import'))+' · '+(a.dur?fmtDur(a.dur):'?s')+' · '+fmtBytes(a.size)+(used?' · used '+used:''), active:sel.audio===idx}); idx++; });
       const fxs=(typeof FX!=='undefined'&&Array.isArray(FX)?FX:[]);
-      if(!fxs.length) out.push({i:2, kind:'fxnone', name:'FX clips', meta:'no clips (use + Effect here)', active:sel.audio===2});
-      fxs.forEach((fx,i)=> out.push({i:2+i, kind:'fx', fxIndex:i, name:(fx.n||('FX '+(i+1))), meta:'frame '+(((+fx.f||0)+1)) + ((fx.dur!=null)?(' ? '+(+fx.dur).toFixed(2)+'s'):'') , active:sel.audio===2+i}));
+      if(!fxs.length) out.push({i:idx++, kind:'fxnone', name:'FX clips', meta:'no clips (use + Effect here)', active:sel.audio===idx-1});
+      fxs.forEach((fx,i)=> { out.push({i:idx, kind:'fx', fxIndex:i, name:(fx.n||('FX '+(i+1))), meta:'frame '+(((+fx.f||0)+1)) + ((fx.dur!=null)?(' ? '+(+fx.dur).toFixed(2)+'s'):'') , active:sel.audio===idx}); idx++; });
       return out;
     }
     if(tab==='fonts'){
@@ -583,6 +589,14 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     else if(tab==='props'){ if(it){ if(typeof PSEL!=='undefined') PSEL=it.i; if(typeof propUI==='function') propUI(); const b=byId('stB'); if(b) b.click(); flash('Stamp tool ready (prop selected)'); } else flash('Select a prop first'); }
     else if(tab==='audio'){
       if(!it) return flash('Select an audio item');
+      if(it.kind==='lib'){
+        const tsel=byId('assetAudioTarget'); const target=tsel?tsel.value:'dialogue';
+        if(typeof window.__audioLibUse==='function'){
+          flash('Applying audio asset...');
+          window.__audioLibUse(it.assetId,target).then(ok=>{ if(ok) flash('Audio asset used: '+(it.name||'audio')); else flash('Could not use audio asset'); render(); }).catch(()=>flash('Could not use audio asset'));
+        } else flash('Audio library unavailable');
+        return;
+      }
       if(it.kind==='dialogue'){ const b=byId('ab'); if(b) b.click(); }
       else if(it.kind==='music'){ const b=byId('ab2'); if(b) b.click(); }
       else { const b=byId('fxa'); if(b) b.click(); }
@@ -594,10 +608,10 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     if(tab==='symbols'){ const b=byId('symAdd'); if(b) b.click(); }
     else if(tab==='props'){ const b=byId('stI'); if(b) b.click(); }
     else if(tab==='audio'){
-      const it=currentItem();
-      if(it && it.kind==='music'){ const b=byId('ab2'); if(b) b.click(); }
-      else if(it && (it.kind==='fx' || it.kind==='fxnone')){ const b=byId('fxa'); if(b) b.click(); }
-      else { const b=byId('ab'); if(b) b.click(); }
+      const inp=byId('assetFile'); if(!inp) return flash('Import unavailable');
+      inp.accept='audio/*,.wav,.mp3,.ogg,.m4a,.webm,.flac,.aac'; inp.value='';
+      inp.onchange=async e=>{ const f=e.target.files&&e.target.files[0]; inp.value=''; if(!f) return; if(typeof window.__audioLibImportFile!=='function'){ flash('Audio library unavailable'); return; } flash('Importing audio asset...'); const a=await window.__audioLibImportFile(f); if(a) flash('Audio asset added: '+a.n); else flash('Could not read audio file'); render(); };
+      inp.click();
     }
     else if(tab==='fonts'){ const b=byId('txtFontLoad'); if(b) b.click(); }
     else if(tab==='poses'){ const b=byId('pimPose'); if(b) b.click(); }
@@ -622,8 +636,13 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     }
     else if(tab==='audio'){
       if(!it) return flash('Select an audio item to replace');
-      if(it.kind==='fx'){ flash('Remove the FX clip then add a new one at the desired frame.'); return; }
-      doImport();
+      if(it.kind==='lib'){
+        const inp=byId('assetFile'); if(!inp) return flash('Replace unavailable');
+        inp.accept='audio/*,.wav,.mp3,.ogg,.m4a,.webm,.flac,.aac'; inp.value='';
+        inp.onchange=async e=>{ const f=e.target.files&&e.target.files[0]; inp.value=''; if(!f) return; const a=await window.__audioLibReplaceFile(it.assetId,f); if(a) flash('Audio asset replaced: '+a.n); else flash('Could not replace audio asset'); render(); };
+        inp.click();
+      } else if(it.kind==='fx'){ flash('Remove the FX clip then add a new one at the desired frame.'); return; }
+      else doImport();
     }
     else if(tab==='fonts'){ doImport(); }
     else if(tab==='poses'){
@@ -638,11 +657,17 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     else if(tab==='props'){ const b=byId('stD'); if(b) b.click(); setTimeout(render,0); }
     else if(tab==='audio'){
       if(!it) return flash('Select an audio item');
-      if(it.kind==='dialogue'){
+      if(it.kind==='lib'){
+        if(typeof window.__audioLibRemove==='function' && window.__audioLibRemove(it.assetId)){ flash('Audio asset removed from library (scene copies stay unless replaced)'); sel.audio=0; }
+        else flash('Could not remove audio asset');
+      } else if(it.kind==='dialogue'){
         const sc=(typeof SC!=='undefined'&&SC&&SC[typeof si!=='undefined'?si:0])?SC[typeof si!=='undefined'?si:0]:null;
-        if(sc){ sc.au=''; sc.auName=''; sc.auDur=0; if(typeof auSetDur==='function') auSetDur(0,sc); if(typeof syncUI==='function') syncUI(); if(typeof save==='function') save(); flash('Dialogue removed'); }
+        if(sc){ sc.au=''; sc.auD=''; sc.auName=''; sc.auId=''; sc.auDur=0; sc.lipSync=null; if(typeof setAud==='function') setAud(''); if(typeof auSetDur==='function') auSetDur(0,sc); if(typeof syncUI==='function') syncUI(); if(typeof save==='function') save(); flash('Dialogue removed'); }
       } else if(it.kind==='music'){
-        if(typeof UP!=='undefined'&&UP){ UP.music=''; UP.musicName=''; UP.musicDur=0; UP.musicTrimIn=0; UP.musicTrimOut=0; if(typeof muSetDur==='function') muSetDur(0); if(typeof syncUI==='function') syncUI(); if(typeof save==='function') save(); flash('Music removed'); }
+        const sc=(typeof SC!=='undefined'&&SC&&SC[typeof si!=='undefined'?si:0])?SC[typeof si!=='undefined'?si:0]:null;
+        if(sc){ sc.au2=''; sc.au2D=''; sc.au2Name=''; sc.au2Id=''; sc.au2Dur=0; if(typeof setAud2==='function') setAud2(''); try{ if(typeof aud2!=='undefined') aud2.pause(); }catch(e){} if(typeof muSetDur==='function') muSetDur(0); }
+        if(typeof UP!=='undefined'&&UP){ UP.music=''; UP.musicName=''; UP.musicDur=0; UP.musicTrimIn=0; UP.musicTrimOut=0; }
+        if(typeof syncUI==='function') syncUI(); if(typeof save==='function') save(); flash('Music removed');
       } else if(it.kind==='fx' && typeof FX!=='undefined' && FX[it.fxIndex]){
         FX.splice(it.fxIndex,1); if(typeof fxUI==='function') fxUI(); if(typeof save==='function') save(); flash('FX clip removed');
       } else { flash('No FX clip selected'); }
@@ -668,7 +693,14 @@ $('symFindInst') && ($('symFindInst').onclick=()=>{
     const im=byId('assetImport'); if(im) im.onclick=doImport;
     const rp=byId('assetReplace'); if(rp) rp.onclick=doReplace;
     const rm=byId('assetRemove'); if(rm) rm.onclick=doRemove;
+    const rn=byId('assetRename'); if(rn) rn.onclick=()=>{
+      if(tab!=='audio') return flash('Rename applies to audio library assets');
+      const it=currentItem(); if(!it || it.kind!=='lib') return flash('Select a library audio asset to rename');
+      const nn=(typeof prompt==='function')?prompt('Audio asset name',it.name):null; if(nn==null) return;
+      if(typeof window.__audioLibRename==='function' && window.__audioLibRename(it.assetId,nn)){ render(); flash('Audio asset renamed: '+String(nn).slice(0,120)); } else flash('Could not rename audio asset');
+    };
     const rf=byId('assetRefresh'); if(rf) rf.onclick=render;
+    window.__assetRefresh=render; window.__assetCurrentTab=()=>tab;
     const stageEl = byId('stage') || byId('cv');
     if(stageEl && !stageEl.__assetDropBound){
       stageEl.__assetDropBound = true;

@@ -9,6 +9,39 @@
   function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
   function isArr(v) { return Array.isArray(v); }
   function str(v) { return typeof v === 'string' ? v : (v == null ? '' : String(v)); }
+  function safeActions(raw) {
+    const list = isArr(raw) ? raw : [];
+    const RP = root.AvaRuntimePlayer;
+    if (RP && typeof RP.sanitizeActions === 'function') return RP.sanitizeActions(list);
+    const out = [];
+    list.forEach(function (a) {
+      if (!isObj(a)) return;
+      if (a.code != null || a.script != null || a.eval != null) return;
+      const t = String(a.type != null ? a.type : (a.action != null ? a.action : '')).toLowerCase();
+      if (!t || /(eval|script|javascript|function|code)/.test(t)) return;
+      try { out.push(JSON.parse(JSON.stringify(a))); } catch (_) { }
+    });
+    return out;
+  }
+
+  function safeComponents(raw) {
+    const RP = root.AvaRuntimePlayer;
+    if (RP && typeof RP.sanitizeComponents === 'function') return RP.sanitizeComponents(Array.isArray(raw) ? raw : []);
+    return Array.isArray(raw) ? raw.filter(isObj) : [];
+  }
+  function safePreloader(raw) {
+    const RP = root.AvaRuntimePlayer;
+    if (RP && typeof RP.normalizePreloader === 'function') return RP.normalizePreloader(raw);
+    return isObj(raw) ? raw : {};
+  }
+  function safeInputs(raw) {
+    const RP = root.AvaRuntimePlayer;
+    if (RP && typeof RP.sanitizeInputTriggers === 'function') return RP.sanitizeInputTriggers(Array.isArray(raw) ? raw : []);
+    return Array.isArray(raw) ? raw.filter(function (t) {
+      if (!isObj(t) || (t.kind !== 'pointer' && t.kind !== 'key')) return false;
+      return isObj(t.action) && t.action.code == null && t.action.script == null;
+    }) : [];
+  }
 
   function classify(raw) {
     if (!isObj(raw)) return 'unknown';
@@ -46,7 +79,7 @@
     if (!['graphic', 'movieclip', 'button'].includes(String(out.type))) out.type = 'graphic';
     if (out.ver == null) out.ver = 1;
     if (!isArr(out.buttonStates)) out.buttonStates = ['up', 'over', 'down', 'hit'];
-    if (!isArr(out.actions)) out.actions = [];
+    out.actions = safeActions(out.actions);
     if (typeof out.folder !== 'string') out.folder = out.folder == null ? '' : String(out.folder);
     return out;
   }
@@ -119,7 +152,7 @@
       }
       if (!isObj(f.rig)) f.rig = isObj(f.rig) ? f.rig : {};
       if (!isObj(f.v)) f.v = isObj(f.v) ? f.v : {};
-      if (!isArr(f.actions)) f.actions = [];
+      f.actions = safeActions(f.actions);
     });
     if (!isArr(s.cam)) s.cam = [];
     if (!isArr(s.cameraTimeline)) s.cameraTimeline = s.cam.slice();
@@ -138,8 +171,12 @@
     if (!isObj(s.tk)) s.tk = {};
     if (!isArr(s.fx)) s.fx = [];
     if (!isArr(s.mouth)) s.mouth = [];
+    while (s.mouth.length < 8) s.mouth.push('');
+    if (s.mouth.length > 8) s.mouth.length = 8;
     if (!isFinite(+s.fps) || +s.fps <= 0) s.fps = 12;
     if (!isObj(s.up)) s.up = {};
+    s.components = safeComponents(s.components);
+    s.inputs = safeInputs(s.inputs);
     return s;
   }
 
@@ -239,6 +276,19 @@
       if (r.syms !== undefined) delete r.syms;
     }
     if (isArr(r.library) && r.library.length) seedLibraryIntoScenes(r, warnings);
+    // Audio asset library (queue 37 pass 2): reusable imported/recorded clips.
+    if (!isArr(r.audioAssets)) r.audioAssets = [];
+    else r.audioAssets = r.audioAssets.filter(isObj).map(function (a, i) {
+      return {
+        id: String(a.id || ('aud_' + (i + 1))),
+        n: String(a.n || ('Audio ' + (i + 1))).slice(0, 120),
+        d: typeof a.d === 'string' ? a.d : '',
+        mime: typeof a.mime === 'string' ? a.mime : '',
+        dur: isFinite(+a.dur) ? Math.max(0, +a.dur) : 0,
+        size: isFinite(+a.size) ? Math.max(0, +a.size) : 0,
+        kind: String(a.kind || 'import')
+      };
+    }).filter(function (a) { return /^data:audio\//.test(a.d); });
 
     // Normalize dimensions / index before scene work.
     // Missing dimensions get defaults; explicit invalid values are left for validation to report.
@@ -249,6 +299,21 @@
     if (!isArr(r.poses)) r.poses = [];
     if (!isArr(r.props)) r.props = [];
     if (!isArr(r.flashes)) r.flashes = [];
+    r.preloader = safePreloader(r.preloader);
+    // Saved style presets (queue 38 pass 1): named tool style snapshots.
+    if (!isArr(r.styles)) r.styles = [];
+    else r.styles = r.styles.filter(isObj).map(function (st, i) {
+      var settings = {};
+      if (isObj(st.settings)) {
+        Object.keys(st.settings).slice(0, 40).forEach(function (k) {
+          var v = st.settings[k];
+          if (typeof v === 'string') settings[k] = v.slice(0, 80);
+          else if (typeof v === 'boolean') settings[k] = v;
+          else if (typeof v === 'number' && isFinite(v)) settings[k] = v;
+        });
+      }
+      return { name: String(st.name || ('Style ' + (i + 1))).trim().slice(0, 40), settings: settings };
+    }).filter(function (st) { return !!st.name; }).slice(0, 60);
     if (r.assets !== undefined && !isObj(r.assets)) {
       errors.push('Project assets section is damaged (expected an object).');
     }
@@ -317,6 +382,8 @@
     if (p.props !== undefined && !isArr(p.props)) errors.push('Project props section is damaged (expected a list).');
     if (p.poses !== undefined && !isArr(p.poses)) errors.push('Project poses section is damaged (expected a list).');
     if (p.library !== undefined && !isArr(p.library)) errors.push('Project symbol library is damaged (expected a list).');
+    if (p.audioAssets !== undefined && !isArr(p.audioAssets)) errors.push('Project audio asset library is damaged (expected a list).');
+    if (p.styles !== undefined && !isArr(p.styles)) errors.push('Project saved styles section is damaged (expected a list).');
     if (p.assets !== undefined && !isObj(p.assets)) errors.push('Project assets section is damaged (expected an object).');
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
@@ -337,7 +404,11 @@
     project.v = VERSION;
     project.format = FORMAT;
     project.tlv = 1;
+    if (!isArr(project.audioAssets)) project.audioAssets = [];
+    if (!isArr(project.styles)) project.styles = [];
+    project.preloader = safePreloader(project.preloader);
     if (isArr(project.scenes)) {
+      project.scenes.forEach(function (s) { if (isObj(s)) { s.components = safeComponents(s.components); s.inputs = safeInputs(s.inputs); } });
       const lib = collectLibrary(project.scenes);
       const existing = isArr(project.library) ? project.library : [];
       const ids = Object.create(null);

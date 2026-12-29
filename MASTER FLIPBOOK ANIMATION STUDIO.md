@@ -1,4 +1,4 @@
-# MASTER FLIPBOOK ANIMATION STUDIO
+﻿# MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
 Version basis: in-app manual `2026-12-28.182` (Flipbook Studio) + AI Assistant/Director UI refresh
@@ -397,7 +397,8 @@ This chapter explains every tool in the left tools panel.
 ### 5.10 Scale (S)
 - **What it does:** scales active layer content around pivot.
 - **Pivot:** uses Pivot X/Y controls in the side panel.
-- **How to use:** select Scale (`S`), drag on canvas. Adjust Pivot X/Y first if needed.
+- **How to use:** select Scale (`S`), drag on canvas. Adjust Pivot X/Y first if needed, or drag the pivot crosshair directly.
+- **Transform box (queue 39 pass 2):** Move/Rotate/Scale also show a selection transform box around the active layer content with 8 resize handles (corners scale uniformly, edge handles scale one axis) and a rotation handle above the box. Shift snaps rotation to 15-degree steps. Handle drags are undoable via `ergo` history.
 
 ### 5.11 Lasso (A)
 - **What it does:** draw a freeform selection around an object.
@@ -474,9 +475,13 @@ The tool options bar is under the header. It gives quick settings for the select
 - **Apply spin:** applies X/Y plane spin to the active layer.
 - **Note:** does a full 360-degree plane spin (2D projection).
 
-### 6.9 Color swatches
-- **What they do:** quick preset colors.
-- **How to use:** click a swatch to select that color.
+### 6.9 Color swatches, recent colors, palettes and saved styles (queue 38 pass 1)
+- **Quick swatches:** click a base or saved swatch to select that color. **+Color** saves the current color, **Clear** removes all saved swatches, and right-clicking a saved swatch removes just that color (base presets stay).
+- **Recent colors:** the Recent row updates from the color picker, Text Fill/Stroke inputs and swatch clicks; stored in browser localStorage.
+- **Named palettes:** the Palette select loads a saved palette's colors into the swatch strip. **Save palette** stores the current saved + recent colors as a named palette; **Del palette** deletes the selected one. Palettes live in project JSON (`colorPalettes`) and travel with Save/Open project.
+- **Export / Import:** Export downloads `flipbook-palettes.json` containing palettes, recent colors, swatches and styles; Import merges palettes, swatches, recent colors and styles into the project (invalid entries are skipped/sanitised).
+- **Saved styles:** the Style select applies a named style snapshot; **Save style** captures the current color, brush size/smoothing/pressure/taper, draw/erase mode, and Text settings (font, size, outline, align, line height, opacity, dynamic, spacing, fill, stroke); **Del style** removes the selected style. Saving with an existing name overwrites it. Styles are stored in project JSON (`styles`), validated/normalised by the schema, and round-trip through `pack()`/`packAsync()`/`unpack()`.
+- **Limits:** styles capture the listed tool/text options only (not layer FX, rig poses or timeline settings); palettes/styles are project-level, not per-character presets; Recent is browser-local.
 
 ---
 
@@ -723,6 +728,13 @@ Each row selects a layer and gives controls:
 - **Show all:** shows all layers.
 - **Hide all:** hides others while keeping the active layer visible.
 
+### 8.10b Align / Distribute layers (queue 39 pass 2)
+- **Location:** Layers panel Align/Distribute row (`Align to`: Canvas or Selection).
+- **Align:** Left, H Center, Right, Top, V Middle, Bottom align bounds of selected layers (Ctrl/Shift-click layers, or active layer only) to the canvas bounds or to the combined selection bounds.
+- **Distribute:** Even H / Even V evenly spaces 3+ selected layers by their bounds centers between the outermost two.
+- **Scope:** raster (including transformed), vector (moves through layer matrix only), rig pose and text objects on the current frame; hidden/folder/locked layers are skipped. All edits are undoable and align edits persist in project pack/unpack.
+- **Limits:** current frame only (no range-wide align); text objects translate/scale but rotation handles do not rotate text glyphs; no numeric transform box fields.
+
 ### 8.11 Reset transform
 - **What it does:** clears move/rotate/scale transform for active layer on current frame.
 
@@ -775,8 +787,12 @@ Each row selects a layer and gives controls:
 ### 9.3 Onion %
 - **What it does:** controls onion-skin opacity.
 
-### 9.4 Onion tint
+### 9.4 Onion tint + prev/next colors (queue 39 pass 2)
 - **What it does:** tints onion ghosts (helps distinguish previous/next).
+- **Prev / Next color pickers:** choose separate tint colors for previous (default blue `#2b8cff`) and next (default red `#ff4d4d`) ghosts.
+- **Tint off:** ghosts render in neutral grey instead of tinted colors.
+- **Persistence:** prev count, next count, mode, %, tint, keys-only and both custom colors are saved together in browser localStorage (`fb.onion`).
+- **Keys only:** filters ghosts to rig pose keys / active layer timeline keyframes; prev/next/tint/alpha controls all remain available.
 
 ### 9.5 Onion quick toggle (timeline)
 - **Onion checkbox in timeline bar:** quick on/off. If turned on and onion frames were 0, it switches to 1.
@@ -810,7 +826,7 @@ How to use:
 - **Opacity:** controls visibility of reference image overlay.
 - **Off X / Off Y:** shifts the overlay in stage pixels from the stage center.
 - **Scale %:** scales the overlay from 10% to 400%.
-- **Rot°:** rotates the overlay from -180 to 180 degrees.
+- **RotÂ°:** rotates the overlay from -180 to 180 degrees.
 - **Flip H:** mirrors the overlay horizontally.
 - **Show:** temporarily hides or shows the overlay without clearing the imported image.
 - **Reset:** restores centered, 100% scale, no rotation, no flip and visible.
@@ -820,7 +836,7 @@ How to use:
   1. Click **Import** in Reference image section.
   2. Choose an image.
   3. Adjust opacity so you can trace/compare.
-  4. Use Off X, Off Y, Scale %, Rot°, Flip H and Show to line the reference up with your drawing; use Reset to start over.
+  4. Use Off X, Off Y, Scale %, RotÂ°, Flip H and Show to line the reference up with your drawing; use Reset to start over.
   5. Draw on your real layers.
   6. Click **Remove** when done.
 
@@ -991,10 +1007,13 @@ Rig tools work on a Rig layer. Select rig layer first.
 - **Width:** limb and silhouette thickness (drives limb taper, hands and feet proportions).
 - **Head:** Solid or Hollow ring.
 - **Scale %:** body scale (head size follows it).
-- **Humanoid silhouette:** humanoid rigs render as a filled character silhouette — legs under the torso, crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle, thicker at hip/shoulder and thinner at ankle/wrist), a torso shape from shoulders to hips whose width follows the shoulder span, curved spine, detailed hands and feet. SVGs exported through `rigPoseToSVG` use the same geometry; quadruped/custom bone rigs keep their bone-chain rendering. Rig props stay raster in SVG export.
+- **Humanoid silhouette:** humanoid rigs render as a filled character silhouette â€” legs under the torso, crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle, thicker at hip/shoulder and thinner at ankle/wrist), a torso shape from shoulders to hips whose width follows the shoulder span, curved spine, detailed hands and feet. SVGs exported through `rigPoseToSVG` use the same geometry; quadruped/custom bone rigs keep their bone-chain rendering. Rig props stay raster in SVG export.
 
-### 14.5 Pivot X / Y
-- Pivot point for rotate/scale transforms (also useful for non-rig transforms).
+### 14.5 Pivot X / Y (queue 39 pass 2)
+- Pivot point for rotate/scale transforms and selection transform handles (normalized 0-1 of canvas width/height, stored per layer as `px/py` in project JSON and used by Rotate/Scale tool actions).
+- **Draggable crosshair:** with Move, Rotate or Scale active, drag the pivot crosshair directly on the canvas; it snaps near 0/25/50/75/100% anchors within 7 px (hold Shift for free placement) and updates the Pivot X/Y inputs.
+- **Center:** resets the active layer pivot to 0.5 / 0.5.
+- **Undo:** pivot drags and Center use an `ergoPivot` history command.
 
 ### 14.6 Rig keyframe controls
 - **Keyframe pose:** saves current rig pose as an explicit key at current frame.
@@ -1037,7 +1056,7 @@ Rig tools work on a Rig layer. Select rig layer first.
 ### 15.1 Pose presets grid
 - Shows saved/available poses as buttons.
 - Built-in presets: Idle, Walk Contact, Walk Pass, Walk Contact B, Walk Pass B, Run, Run Pass, Guard, Crouch, Wind-Up, Punch, Uppercut, Flying Kick, Knockback, Neutral, Tucked Flip, Landing Crouch, Hover Guard. Presets are authored as dynamic side / three-quarter profile poses facing right, with shoulders oriented perpendicular to the spine, a planted weight-bearing leg plus an angled contrapposto leg, sharp straight two-bone limbs with distinct knee/elbow angles, and limbs pushed into negative space so silhouettes read cleanly. Every preset is solved to the default humanoid spine, arm and leg bone lengths (no stretched limbs); the shoulder span is narrowed for profile foreshortening. Wind-Up coils back with a dropped lead shoulder and bent guard arm (no early jab), Punch drives the chest and shoulder forward with full arm extension, Flying Kick leads with a clean diagonal leg plus counter-balanced arms, Tucked Flip is a compact ball lifted high off the ground line with the head circle kept clear of the limbs so it pops cleanly during spins, Hover Guard hovers in a side-profile guard with knees angled forward, and Walk Pass / Walk Pass B swing the arms naturally along the side plane (one slightly forward, one slightly back), and Neutral relaxes the arms the same way (back arm slightly behind the hip, front arm slightly forward) like Idle.
-- **Walk cycle presets:** Walk Contact → Walk Pass → Walk Contact B → Walk Pass B is a four-key side-view walk facing right (opposite arm/leg forward at contact, legs passing at pass). Key or interpolate these four in order for a looping walk; flip pose or use the B variants for the mirrored step. They keep exact default humanoid limb and torso bone lengths.
+- **Walk cycle presets:** Walk Contact â†’ Walk Pass â†’ Walk Contact B â†’ Walk Pass B is a four-key side-view walk facing right (opposite arm/leg forward at contact, legs passing at pass). Key or interpolate these four in order for a looping walk; flip pose or use the B variants for the mirrored step. They keep exact default humanoid limb and torso bone lengths.
 
 ### 15.2 Save pose
 - Saves current pose as a preset.
@@ -1187,31 +1206,153 @@ How to place text:
 - **Limits:** loop-region mode is a transport shortcut over Loop+From/To rather than a separate playback engine; markers are point markers only (no marker ranges, beat-snapping, or keyframes).
 
 ### 17.8 Palette/swatches + saved styles (queue 38 pass 1)
-- **Recent colors:** color picker updates a Recent swatch row (localStorage).
-- **Named palettes:** save/load/delete named color palettes; stored in project JSON (`colorPalettes`) and applied to swatches.
-- **Limits:** no style presets beyond palettes, no per-tool brush-style presets, no cross-project palette import/export file.
+- **Recent colors:** color picker, Text Fill/Stroke and swatch clicks update the Recent row (localStorage); clicking a Recent color applies it.
+- **Swatches:** base presets plus +Color/Clear; right-click removes an individual saved swatch; saved swatches are browser-local.
+- **Named palettes:** Classic / Skin tones / Nature defaults; Save palette stores a named palette (current saved + recent colors), loading applies it, Del palette removes it; palettes persist in project JSON (`colorPalettes`).
+- **Saved styles:** named tool-style snapshots capture color, brush size/smoothing/pressure/taper, draw/erase mode and Text tool settings (font, size, outline, align, line height, opacity, dynamic, spacing, fill, stroke); applying restores them across tools; overwrite by reusing a name; Del style removes; stored in project JSON (`styles`) with schema sanitisation and pack/packAsync/unpack round-trip.
+- **Bundle import/export:** Export downloads `flipbook-palettes.json` with palettes, recent, swatches and styles; Import merges and sanitises them.
+- **Limits:** style snapshots cover the listed tool/text options only (no layer FX/rig/timeline state); palettes/styles are project-level rather than per-character; recent colors and saved swatches are browser-local, not project JSON.
 
-### 17.9 Transform/onion ergonomics (queue 39 pass 1)
-### 17.10 Starter templates + recovery snapshots (queue 40 pass 1)
-- **Starter templates:** Walk-cycle and stickman-fight template buttons added (Desktop fight, Popup smash, Dialogue scene already present).
-- **Version history / recovery snapshots:** Save project stores a recovery snapshot (last 10 kept). The Versions panel adds Snapshot now, per-item metadata (scene, time, frames, scenes, size, note), per-item delete, and Clear all. Recover first saves the current project as a labeled pre-recover safety snapshot so recovery can be undone by recovering that snapshot. Listings use lightweight `fb.vmN` metadata keys with backward-compatible fallback for older `fb.vN` snapshots. Quota failures prune oldest snapshots and retry; if the new snapshot still cannot fit, pruned snapshots are restored and the error is reported. Snapshots remain browser-local localStorage only, not embedded in project JSON.
-- **Limits:** no custom template editor, no snapshot rename/describe UI, no automated snapshot pruning, no file-based save/load integration beyond localStorage.
+### 17.9 Transform/onion ergonomics (queue 39 pass 1 + pass 2)
+- **Pivot (pass 1 + 2):** per-layer `px/py` saved in project JSON, used by Rotate/Scale and drawn as a draggable crosshair for Move/Rotate/Scale with anchor snapping (Shift disables snap) and a Center button; `ergoPivot` undo/redo.
+- **Selection transform box (pass 2):** on-canvas bounding box for active layer raster/vector/rig/text content with 8 resize handles plus rotation handle; corner handles scale uniformly, edge handles scale one axis, rotation snaps with Shift. Backed by new `js/app/37-transform-ergonomics.js` (`window.__ergo`), captured/restored as an `ergo` undo command together with layer transforms, timeline keys, rig poses and text anchors.
+- **Layer align/distribute (pass 2):** Layers panel Align/Distribute row (Left/H Center/Right/Top/V Middle/Bottom to Canvas or Selection; Even H/Even V for 3+ selected layers). Uses canvas alpha bounds, transformed vector bounds, rig extents and text bounds; vector layers move only through their layer matrix (no double transform).
+- **Onion polish (pass 2):** separate Prev/Next tint color pickers (`#onPrevC`/`#onNextC`) used by ghost rendering, persisted in `fb.onion` with prev/next/mode/%/tint/keys; tint off gives neutral grey; Keys filter still hides ghosts on unkeyed frames while keeping prev/next/tint/alpha/keys controls.
+- **Limits:** align/distribute and handle edits apply to the current frame only; rotation handles move text anchors but do not rotate text glyphs; no numeric transform entry fields; no hackable per-frame pivot keys.
 
-### 17.11 Keyboard shortcuts (queue 41 pass 1)
-- **Shortcuts panel:** Shortcuts button opens map; action shortcuts (play/prev/next/new/dup/onion/undo/redo/copy/paste/delete) are rebindable and persisted in localStorage; reset defaults available.
-- **Limits:** tool-key shortcuts shown but not customizable in this pass; no chord sequences, no profile import/export, no conflict warnings.
+### 17.10 Starter templates + recovery snapshots (queue 40 pass 1 + pass 2)
+- **Starter templates (pass 1 + 2):** Templates card has Desktop fight (AvA), Popup smash, Dialogue scene, Walk Cycle and Stickman Fight. Every starter replaces the current project after a two-click "Replace project?" confirmation. Walk Cycle (`js/app/38-starter-templates.js`) builds 8 frames at 12 FPS on a held sky/path backdrop with a rig Walker cycling the four built-in walk poses twice (feet planted on the path). Stickman Fight builds 16 frames at 12 FPS on a held rooftop-night backdrop with Fighter Blue and Fighter Red rigs exchanging guard, wind-up, punch, knockback, crouch and flying kick, plus an Impact FX layer on contact frames 4, 9 and 14. Starters reset stale captions/FX/audio/selection and expose `window.__starterTemplates` (`list`, `build(name)`, `walk()`, `stickFight()`). Both pack/unpack with poses and held backdrops intact.
+- **Version history / recovery snapshots (pass 1 + 2):** Save project stores a recovery snapshot (last 10 kept). The Versions panel adds Snapshot now, per-item metadata (scene, time, frames, scenes, size, note), per-item delete, Clear all and a note field: select a row, type a description and click Save note (or press Enter); notes update both `fb.vmN` metadata and the snapshot payload. Recover first saves the current project as a labeled pre-recover safety snapshot so recovery can be undone by recovering that snapshot. Export selected downloads `flipbook-snapshot-vN.json` (`format: "flipbook-snapshots"`, project data + note); Import loads single- or multi-snapshot archives as fresh version numbers with notes preserved, and reports invalid JSON, non-archives or skipped entries. Listings use lightweight `fb.vmN` metadata keys with backward-compatible fallback for older `fb.vN` snapshots; imported snapshots take metadata from the archive, not the current project. Quota failures prune oldest snapshots and retry; if the new snapshot still cannot fit, pruned snapshots are restored and the error is reported. Snapshots remain browser-local localStorage only, not embedded in project JSON.
+- **Limits:** no custom/user-saved template editor; starter frames are pre-posed keys rather than tweened tracks; snapshot archives are JSON files only (no cloud sync), and snapshots stay browser-local unless exported.
 
-### 17.12 Workspace layout & onboarding (queue 42 pass 1)
-- **Layout:** side panel visibility persisted (`fb.layout.panelHidden`), Reset layout button.
-- **Onboarding/accessibility:** dismissible first-run tip; basic aria labels/roles on key controls/regions.
-- **Limits:** no named layout presets, no full panel redesign, no localization/i18n, no full tutorials.
-- **Pivot X/Y:** per-layer pivot (`px/py`) saved in project JSON, used by Rotate/Scale tool actions, shown as crosshair for Move/Rotate/Scale.
-- **Limits:** no draggable on-canvas pivot/transform handle, no general layer align/distribute buttons, no full selection transform box; onion controls already present.
+### 17.11 Keyboard shortcuts (queue 41 pass 1 + pass 2)
+- **Shortcuts panel (pass 1 + 2):** Shortcuts button opens the map; all action shortcuts (play/prev/next/new/dup/onion/undo/redo/copy/paste/delete) and every tool shortcut (Vector through Beam, `tool:<id>` bindings persisted in `fb.shortcuts`) are rebindable by clicking the row and pressing a key or modifier combo; Esc cancels. Tool-rail `i` labels and titles update to the bound keys. Reset defaults restores all actions + tools.
+- **Conflict warnings (pass 2):** `window.__shortcutConflicts()` detects duplicate key/ctrl/shift combinations across actions and tools; the panel shows a warning banner, marks affected rows, reports conflict counts after rebind/import and after reset none remain.
+- **Profiles (pass 2):** Export downloads `flipbook-shortcuts.json` (`format:'flipbook-shortcuts'`, `version:1`, `actions`, `tools`, `shortcuts`, `overrides`). Import reads that file via the panel (or `window.__importShortcutProfile`), accepts valid action/tool bindings, skips invalid ones (reserved Escape, malformed keys), rejects invalid JSON/non-profiles/unsupported versions/only-invalid profiles, reports changed/skipped counts, and reapplies bindings + tool labels.
+- **Limits:** no sequential multi-key chords (e.g. G then X), no named per-app/profile slots beyond one exported JSON file, and Escape stays reserved for cancelling a rebind.
 
-### 17.8 Palette/swatches + saved styles (queue 38 pass 1)
-- **Recent colors:** color picker updates a Recent swatch row (localStorage).
-- **Named palettes:** save/load/delete named color palettes; stored in project JSON (`colorPalettes`) and applied to swatches.
-- **Limits:** no style presets beyond palettes, no per-tool brush-style presets, no cross-project palette import/export file.
+### 17.12 Workspace layouts, tour, localization & accessibility (queue 42 pass 1 + pass 2)
+- **Layout presets (pass 2):** `Workspace` top-bar button opens a panel with built-in presets (Default, Animation, Assets, FX / Publish, Canvas Focus) plus Save current (captures panel visibility, active phase tab and card open/closed state into `fb.layout.presets`), Apply, Delete (user presets only; built-ins refused), Reset to Default and Reset layout. Active preset is `fb.layout.active`; the last layout is restored on reload from `fb.layout.state` (panel visibility remains in `fb.layout.panelHidden`). API: `window.__workspaceLayouts` (`list`, `capture`, `apply`, `save`, `remove`, `reset`).
+- **Guided tour (pass 2):** first-run tip has **Take tour** and the top bar has **Tour**; a 6-step dialog walks Canvas & stage, Tools, Layers, Timeline, Phase tabs and Help/layouts/shortcuts with a highlight ring, Back/Next/Skip and `fb.tour.done` persistence. API: `window.__tour` (`steps`, `start`, `next`, `prev`, `goto`, `stop`, `state`).
+- **Localization (pass 2):** Workspace language selector switches core chrome labels (top-bar buttons, phase tabs), workspace/tour controls and tour step text between English and EspaÃ±ol; stored in `fb.locale` and on `<html lang>`. API: `window.__i18n` (`available`, `getLocale`, `setLocale`, `t`, `strings`).
+- **Accessibility (pass 2):** skip-to-canvas link, `:focus-visible` outlines, tool-rail aria-labels/titles, tablist/tab/tabpanel roles + `aria-controls`, status-bar `aria-live`, labelled landmarks, file-input labels. **Run accessibility check** (`window.__a11yAudit`) audits curated controls and landmarks, returning `{ok, checked, issues, passes}` and displaying the result in Workspace.
+- **Limits:** layout presets store panel/phase/card open state only (not canvas zoom or panel widths); localization covers core chrome and tour only (manual/AI/panels remain English); accessibility check is a targeted label/landmark audit rather than a full WCAG audit; tour is a 6-step highlight walkthrough.
+
+### 17.13 Runtime player model (queue 43 pass 2)
+- **Safe actions:** `js/app/22-runtime-player.js` (`AvaRuntimePlayer`, version 2) validates declarative JSON actions against whitelist (`goto`, `gotoframe`, `gotoandplay`, `gotoandstop`, `play`, `stop`, `pause`, `label`, `gotolabel`, `nextframe`, `prevframe`, `setsymbolstate`, `symbolstate`, `setvariable`, `setvar`). Unknown types plus `eval`/script/javascript/function types and actions with `code`/`script`/`eval` fields are rejected; no `eval`/`new Function` is used. `validateAction(s)` / `sanitizeAction(s)` return clean actions + errors.
+- **Frame actions + persistence:** frame `actions` arrays are added/set/removed via helpers, preserved by frame clone and by `pack`/`packAsync`/`unpack`, and sanitized by `AvaProjectSchema.prepare` (frame frames and symbol actions).
+- **Labels + symbol states:** `createRuntimeState` builds `labelsByScene` from frame labels and seeds symbol states; canonical states are `idle`/`play`/`hover`/`down` (aliases map from running/over/up/hit in actions; direct legacy custom state labels remain accepted). `advanceSymbols` advances only `play` states modulo symbol frame count.
+- **Player model:** `createPlayer(project,{loop,sceneIdx})` offers `seek/seekLabel/goToFrame/goToScene`, `play/stop/pause/toggle/step`, immediate `triggerAction`, `runFrameActions` (fires once per frame entry unless `force`, reports jump/stop), deterministic `tick(dtMs)` with FPS/speed/loop handling, symbol clocks, runtime variables/history and serializable `snapshot()`.
+- **Limits:** model/API only in this pass; action editor UI is queue 44 and interactive HTML export wiring is queue 46; no async/wait actions.
+
+### 17.14 Runtime action editor UI (queue 44 pass 2)
+- **Where:** Motion phase -> **Runtime Actions** card (`js/app/40-action-editor.js`; markup in `index.html` / `Flipbook Studio.html`).
+- **Safe command list:** type selector is built from `AvaRuntimePlayer.ACTION_TYPES` (Play, Stop, Pause, Go to frame/label, Go to and play/stop, Label jump, Next/Previous frame, Set symbol state, Set variable) with contextual target, symbol/state/frame and variable name/value inputs. There is no arbitrary script/JSON editor; invalid/unsafe values are rejected by `validateAction` before insertion.
+- **Frame actions:** `+ Add action` appends the validated action to the current frame (`f.actions`); rows show a summary with Up/Down reorder and Remove; `Clear frame` removes all actions from the current frame. Edits are undoable via workspace history and persist through `pack`/`packAsync`/`unpack`.
+- **Labels:** Current frame label edits/syncs `f.label` with the timeline label field and tags; label chips jump to labeled frames; labels populate target suggestions. Duplicate labels are reported by validation (first label wins in runtime label maps).
+- **Validation / repair:** `Validate scene` checks all frame actions and duplicate labels, lists invalid entries and errors in the status line, and `Clean invalid` removes only invalid actions from the current scene.
+- **Playback preview:** `Preview` builds a fresh `AvaRuntimePlayer.createPlayer` from live scenes/labels/actions and plays from the current frame (running current-frame actions immediately; a same-scene goto jump also runs the target frame's actions on entry, depth-limited to avoid goto loops), `Step` advances one frame and runs its actions, `Stop`/`Reset` control the preview. With `Drive timeline` enabled the editor canvas/frame highlight follows the runtime frame; the diagnostics line shows scene/frame/playing state, variables, symbol states and recent action log. Preview options: Loop.
+- **API:** `window.__actionEditor` (`refresh`, `getFrameActions`, `addAction`, `removeAction`, `moveAction`, `clearFrameActions`, `setFrameLabel`, `duplicateLabels`, `validateScene`, `validateAll`, `sanitizeScene`, `previewPlay`, `previewStep`, `previewStop`, `previewReset`, `previewState`, `liveProjectSnapshot`).
+- **Limits:** command-list UI only (no raw script/JSON action editor), per-action `scene` property is not exposed in the UI, preview drives the editor canvas only while runtime stays in the current scene, and interactive Export HTML runtime wiring remains queue 46.
+
+### 17.15 Runtime components, preloader and JS API (queue 45 pass 2)
+- **Where:** Motion phase -> **Components & Preloader** card (`js/app/41-components-preloader.js`; markup in `index.html` / `Flipbook Studio.html`). Uses `AvaRuntimePlayer` component/preloader/API helpers; no arbitrary JS/eval.
+- **Components:** declarative per-scene `components` list with three types: **button** (id, label, x/y/w/h, optional on-click whitelisted action), **slider** (min/max/step/value, optional bound runtime variable and optional on-change action), and **draggable** (id, label, x/y/w/h, optional bounds `{minX,maxX,minY,maxY}`, optional on-release action). The form adds/updates components, list rows Edit/Remove, `Validate` checks all components, and `Clean invalid` removes only invalid entries. Unsafe fields (`code/script/eval/...`), unknown types, invalid action types and duplicate ids are rejected; numeric values are clamped and slider values snap to step. All edits are undoable via workspace history.
+- **Interaction preview:** renders live controls for the current scene on the preview stage. Clicking a button runs its action; moving a slider updates its snapped value, bound variable (`runtime.variables[name]`) and on-change action; dragging a draggable clamps to bounds and release runs its action. The diagnostics line reports runtime playing state, frame, variables, component values/positions and recent events. Preview is backed by a fresh `AvaRuntimePlayer.createPlayer` and resets automatically when scene/components change.
+- **Preloader:** project-level enabled/style (`bar`, `spinner`, `dots`, `text`, `none`), label, progress color, background color and minimum duration. `Apply preloader` saves normalized settings to `window.__preloaderSetting` and `project.preloader`; `Preview preloader` calls `AvaRuntimePlayer.preloadProjectAssets` with the live project's props/frames/audio/library assets, rendering progress in the overlay with monotonic callbacks and minimum display duration; `Reset` restores defaults.
+- **Runtime JS API:** `AvaRuntimePlayer.createRuntimeAPI(runtimeState, timelineController)` returns play/pause/stop, goto(frame or label), nextFrame/prevFrame, getFrame, setVar/getVar/getVars, setSymbolState/getSymbolState, trigger(action), getComponents/getComponentState, clickComponent/setSlider/dragComponent/releaseComponent/interact, getState, getPreloader, on/off event subscriptions and help. The documented method list is shown in the card (`AvaRuntimePlayer.RUNTIME_API_DOC`). A ready instance bound to the interaction preview is exposed as `window.AvaRuntimePreviewAPI` and via `window.__componentsUI.getRuntimeAPI()`, and is cleared on preview reset.
+- **Persistence:** scene `components` and project `preloader` round-trip through `pack`/`packAsync`/`unpack`; `AvaProjectSchema` normalizes/sanitizes them during prepare/finalize. `workspace undo` snapshots include current scene components and preloader setting.
+- **API:** `window.__componentsUI` / `window.__componentsPreloader` (`refresh`, `getComponents`, `addComponent`, `updateComponent`, `saveComponent`, `removeComponent`, `clearComponents`, `validateComponents`, `sanitizeComponents`, `getPreloader`, `setPreloader`, `resetPreloader`, `previewPreloader`, `previewClick`, `previewSlider`, `previewDrag`, `previewRelease`, `previewInteract`, `previewReset`, `previewState`, `getRuntimeAPI`, `liveProjectSnapshot`, `liveAssetProject`, `runtimeApiHelp`).
+- **Limits:** component controls are runtime/preview overlays only (not baked into canvas frames, raster exports or exported HTML yet; interactive export wiring remains queue 46); preloader is editor-preview only and not injected into exported HTML yet; basic built-in control widgets only (no custom skins/layout engine), JSON-safe variables only, no arbitrary scripts; queue 47 pointer/key input mapping remains separate.
+
+### 17.16 Interactive HTML5 export bundle (queue 46 pass 2)
+- **Where:** Export menu -> **Interactive HTML** (`#exinteractive`, `window.__exportInteractiveHTML`) in `js/app/08-frames-manual-boot.js`; pure builder in `js/app/42-interactive-export.js` (`window.AvaInteractiveExport`). The existing **Export HTML** standalone flattened playback is preserved unchanged.
+- **Bundle contents:** a self-contained `.html` file containing the embedded player JS runtime, rendered frame image assets for every scene, optional per-scene rendered audio mix data URI, and sanitized project scene/symbol JSON (frame holds/labels/whitelisted actions, components, preloader, symbol metadata). No external script/asset files are required.
+- **Sanitization:** `sanitizeInteractiveProject` strips raw layer canvases and editor-only data, validates frame actions through `AvaRuntimePlayer.sanitizeActions`, sanitizes components through `AvaRuntimePlayer.sanitizeComponents`, normalizes the preloader and reduces library entries to `{id,n,type,fps,frames}` metadata. `sanitizeAssets` accepts only `data:image/...;base64,` and `data:audio/...;base64,` URIs. Title text is HTML-escaped and inline JSON escapes `<`/`>`/`&`/line separators so project text cannot break out of the script tag. The builder and embedded runtime use no `eval`/`new Function`.
+- **Exported page:** shows the project preloader (bar/spinner/dots/text/none, colors, label, percent, min duration) while assets load, then reveals the stage with Play/Pause, Stop, scene dropdown, frame scrubber and live component controls (button click, slider input, draggable pointer drag with optional bounds). Frame holds are respected, frame actions run on entry (including goto/gotoAndPlay/gotoAndStop chaining bounded in depth), runtime variables/symbol states update, and `window.AvaInteractive` reports `{ready, preloaderResult, project, assets, api}` once loaded.
+- **Runtime JS API in the bundle:** `window.AvaRuntimeAPI` (alias `window.AvaInteractivePlayer`, also `window.AvaInteractive.api`) exposes play, pause, stop, goto(frame or label), gotoScene(index, frame?), nextFrame, prevFrame, getFrame, setVar/getVar/getVars, setSymbolState/getSymbolState, trigger (whitelisted actions only, unsafe rejected), getComponents/getComponentState, clickComponent/setSlider/dragComponent/releaseComponent/interact, getState, getPreloader, on/off and help (26 documented methods).
+- **Editor flow:** `Interactive HTML` renders each scene's frames through the shared `AvaRender` contract (Alpha checkbox -> PNG else JPEG), includes scene audio mixes when available, builds the bundle and opens the save modal (`interactive-<scene>.html`). `window.__lastInteractiveExport` holds the last `{html, filename, project, sceneCount, frameCount, bytes}` result. Passing `{download:false}` returns the result without showing the modal.
+- **Tests:** `scripts/test_interactive_html_export.js` (Node builder/sanitization) and `scripts/smoke_interactive_export_pass2.py` (editor export + real exported file loaded in Chrome, preloader, components, playback, API, page errors).
+- **Limits:** exported visuals are pre-rendered flattened frame images (not live editable layer rendering; raw frame layer canvases are stripped from project JSON); bundles are self-contained (no external asset files); audio uses a single scene mix; preloader progress counts rendered frame image assets; pointer/key mapping beyond built-in component controls remains queue 47.
+
+### 17.17 Input events (queue 47 pass 2)
+- **Where:** Motion phase -> **Input Events** card (`js/app/43-input-events.js`; markup in `index.html` / `Flipbook Studio.html`; script loaded after `42-interactive-export.js`). Runtime validation/dispatch helpers live in `js/app/22-runtime-player.js`. No arbitrary JS/`eval`/`new Function`.
+- **Trigger model:** per-scene `scene.inputs` array of declarative JSON triggers `{id, kind:'pointer'|'key', event, target, key, enabled, action}`. Pointer events: click, dblclick, pointerdown, pointerup, pointermove, pointerenter, pointerleave, contextmenu with optional target id (default `stage`, wildcard when stage). Key events: keydown/keyup with canonical key names/aliases (`space`, `enter`, `escape`, `arrowleft`, `f1`â€“`f12`, letters/digits) and normalized modifier combos (`control+shift+k`, `meta+enter`). Actions are validated through the existing whitelist (`play`, `stop`, `pause`, `goto`/`gotoframe`/`gotoandplay`/`gotoandstop`, `label`/`gotolabel`, `nextframe`, `prevframe`, `setsymbolstate`, `setvariable`); unsafe fields (`code`, `script`, `eval`, `onclick`, `onkeydown`, `listener`, ...), unsafe types, unknown events/keys and duplicate ids are rejected, and definitions are capped at 200 per scene.
+- **Runtime helpers:** `validateInputTrigger`, `sanitizeInputTriggers`, `compileInputTriggers` (pointer/keydown/keyup maps), `normalizeKeyName`, `keyComboFromSpec`, `handlePointerEvent`, `handleKeyEvent`, `handleInputEvent`, `handleRuntimeInput`, `getSceneInputTriggers`. `handlePointerEvent(eventMap, eventType, targetId, context)` and `handleKeyEvent(keyMap, keyName, context)` keep legacy event-map compatibility while also accepting trigger arrays/compiled maps; every dispatched action goes through `executeAction` validation and handled events are recorded in `runtime.inputLog`. `createRuntimeState` tracks `inputsByScene`/`inputs`/`inputLog` and scene switching refreshes `runtime.inputs`; `createRuntimeAPI` adds `triggerInput(kindOrSpec, event, targetOrKey)`, `getInputLog()`, `getInputTriggers()`, `on('input'|'action')` dispatch and state snapshot fields (`inputs`, `inputLog`).
+- **Editor UI:** kind/event/id/enabled/target or key fields plus a whitelisted action selector with contextual target/symbol/variable inputs. `Add trigger`/`Update trigger` validates and writes `scene.inputs`; rows show summaries with Edit/Remove; `Validate` lists invalid entries and `Clean invalid` removes only invalid triggers. All edits use workspace undo history (`__wsBefore`/`__wsCommit`) and persist through `pack`/`packAsync`/`unpack`, `AvaProjectSchema` normalization/finalize and workspace snapshots. Trigger preview creates a fresh runtime player/API for the live scene and dispatches pointer or key specs through it, reporting variables/input log.
+- **Interactive export:** `42-interactive-export.js` sanitizes and includes `scene.inputs` in project JSON; the embedded runtime compiles triggers per scene, wires real DOM pointer listeners on the stage/component controls plus document keydown/keyup listeners (ignoring form fields), and adds `triggerInput`, `getInputLog`, `getInputTriggers`, `input` events and state snapshot fields to `window.AvaRuntimeAPI`. `08-frames-manual-boot.js` passes current scene inputs into the export project.
+- **Tests:** `scripts/test_runtime_inputs.js` (legacy maps, key normalization, validation/rejection, sanitization, compile, pointer/key/combo dispatch, API/log/events, no eval/new Function) and `scripts/smoke_input_events_pass2.py` (editor card CRUD/update/validation/clean/undo/preview/persistence/schema sanitization/export + exported file real DOM pointer/key behavior).
+- **Limits:** declarative whitelisted actions only (no scripts), no touch gesture recognition beyond pointer events, no key-code layout remapping, no trigger guards/sequences/macros, `pointermove` in exported pages is throttled, and editor preview uses synthetic dispatch rather than capturing global OS hotkeys.
+
+### 17.18 Pose Capture QA/polish (queue 48 pass 2)
+- **Where:** Rig panel -> **Capture Pose (AI)** modal (`js/app/18-pose-capture.js`), with pure helpers in new `js/app/44-pose-capture-qa.js` (`window.AvaPoseCaptureQA`; loaded before the capture script). Keep lazy behavior: no MediaPipe/model request until **Load AI**; processing stays on-device.
+- **Mapping:** 33 landmarks -> 14 rig joints in `QA.mapLandmarksToPose`, returning `{pose, metrics}` (confidence, good/missing joints, warnings, held count, scale/mirror). Core neck/hip loss rejects the frame; occluded limbs hold the previous mapped joint and add a low-confidence warning; ankle falls back to heel/toe points; collapsed/degenerate poses are rejected (fixes the old undefined `poseLooksCollapsed` runtime error). Mirror, smoothing and confidence controls feed the mapping.
+- **Framing:** `QA.fitPoseToStage` supports presets Full body (62% stage height), Upper body, Head & shoulders, Recenter, anchors Center/Feet/Top/Left/Right, and Scale % with optional offsets; **Apply fit / recenter** updates the preview/base pose and reports preset/anchor/scale.
+- **Deterministic sampling:** `QA.buildSamplePlan` computes range start/end, frame step (`effectiveFps = fps/step`), max duration (clamped to 20 s), sample guardrail (300) and warnings for video/uploaded clips; live **Plan** estimate shows sample count/fps/step/range/warnings. Video recording seeks exact per-plan timestamps; preview seek clamps to duration and refreshes the pose preview when the landmarker is loaded.
+- **Assets & QA:** AI assets selector **Auto (CDN -> local)** / **Local vendor only (offline)** / **CDN only** uses bundled `js/vendor/mediapipe/` files for offline runs; QA panel runs runtime checks (lazy, offline assets, protocol/secure context, source, confidence, plan warnings) plus a persistent manual real-device checklist. **Key every sample** off now keys only the final sample. Apply and recorded captures commit workspace undo history with labels like `AI pose capture (4 keys, 10 fps, video)` and `AI pose apply (frame 3)` so Undo restores prior rig keyframes.
+- **Tests:** `scripts/test_pose_capture_qa.js` (14/14 Node: mapping/mirror/occlusion/fallback/collapse, framing, plan guardrails, asset modes, QA checklist, labels/progress/seek), `scripts/smoke_pose_capture_pass2.py` (22/22 Playwright: lazy modal/controls, QA panel, offline asset mode, injected landmarks, fit presets/anchors, Apply, sample recording/undo/labels, auto-key off, seek guard, no page errors).
+- **Limits:** real Android/Chrome devices still need the manual real-device checklist (camera permission, long takes, low light, orientation/FPS/memory); mapping tuning uses synthetic landmark tests, not a labelled real-clip dataset; MediaPipe model load needs network (CDN) or an http/localhost local server (bundled files); no background removal in this slice.
+
+### 17.19 Import extras pass 3 (queue 51)
+- **Where:** Top-bar **Import file** (`index.html` / `Flipbook Studio.html`, input accepts `.psd,.psb,.ai,.eps,.pdf,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.webm,.mov,.avi,.mkv,.ttf,.otf,.woff,.woff2,.png,.jpg,.jpeg,.webp,.svg`) wired by `js/app/25-import-extras.js` (`window.AvaImportExtras` v2, Node export); video routing hook `__poseCapture.loadVideoFile` in `js/app/18-pose-capture.js`.
+- **PSD/PSB decoder:** `parsePSDHeader`, `decodePackBits`, `parsePSD` read the 8BPS header (PSD v1 and PSB v2 with 8-byte section/layer-info/channel lengths and 4-byte PSB RLE row tables), image resources, layer records (bounds, opacity, visibility/clipping flags, blend mapping, clipping value, mask info block, Pascal + `luni` Unicode names, smart-object/adjustment block detection), and raw (`0`) / RLE PackBits (`1`) channels at **8, 16 and 32-bit float** depths; 16-bit and 32-bit samples are downsampled to 8-bit. Colour modes: **RGB, grayscale, CMYK and Lab** (Lab -> D50 XYZ -> sRGB conversion). Layer masks (`-2` channel, matching bounds) multiply alpha; clipping groups (`clipping != 0`) take alpha/coverage from the nearest non-clipped base layer below with bounds mapping; hidden layers are skipped; merged composite raw/RLE is decoded as fallback. Non-pixel adjustment/fill layers and smart-object linked sources add explicit warnings (not silently faked). `renderPSDLayers` converts channels to PNG canvases; `importLayeredFile` returns `{width,height,layers,psd,textObjects,vectorPaths,warning}` and falls back to a labelled preview only when no pixels can be decoded.
+- **AI/EPS/PDF parser:** `parseAIOrPDFText` tokenizes literal strings (escape/octal handling), hex strings (UTF-16BE BOM), `Tj`/`TJ`/`'`/`"`, `Tf` font/size, `Td`/`TD`/`Tm`/`BT` positions, image `Do`/`BI` counts, `/Title`/`/MediaBox`, and extracts **vector paths** from `m/l/c/v/y/re/h` geometry with `S/s/f/F/f*/B/B*/b/b*` paint ops, fill/stroke colors (`rg/RG/g/G/k/K`), line width (`w`) and `q/Q` state stack; cubic curves are flattened into editable polyline points. `parseToUnicodeCMap` parses PDF `bfchar`/`bfrange` maps; `extractPDFText` inflates `/FlateDecode` streams (bounded 80 streams / 8 MB), strips compressed bodies, collects ToUnicode CMaps from inflated streams and maps text strings to Unicode. Imported text becomes positioned scene text objects; vector paths become editable vector shapes (fill/stroke/closed/color/width) on the new layer, with a rendered preview canvas.
+- **Scene/library integration:** PSD/PSB/AI layers are appended as timeline layers with per-frame canvases, document-fit placement, opacity/blend/visibility; AI/EPS `vectorSource` layers attach converted shapes to `frames[cur.f].v[layerIdx]` (vector engine draws them, raster preview blanked to avoid double draw). Audio adds an FX clip + audio asset library entry (`__audioLibAuto`) with decoded duration/size warning; video opens Pose Capture; fonts load glyph loader + `txtFont`; images become serializable canvas props. Unsupported layered extensions raise a clear error.
+- **Solutions for remaining non-pixel limits:** PSD adjustment/fill layers contain no raster pixels and linked smart-object sources live outside the file: flatten those layers (or rasterize/copy merged pixels) in Photoshop before import; masks with offset rectangles are reported and can be applied/cropped in Photoshop first; embedded PDF font programs are not installed as editor fonts, but ToUnicode maps decode their text (and standalone `.ttf/.otf/.woff` can be imported via the same Import file picker).
+- **Tests:** `scripts/test_import_extras.js` (14/14 Node: exports, header validation, PackBits, synthetic raw+RLE+hidden+Unicode PSD, RLE composite/truncated, rich AI/EPS tokens/positions/fonts/counters, PSB v2 16-bit layer+composite, 32-bit float, CMYK+Lab conversions, mask alpha + clipping groups, ToUnicode CMap parser/mapping, PDF vector path fills/strokes/colors/widths/cubic flatten, FlateDecode PDF, compressed ToUnicode PDF), `scripts/smoke_import_extras.py` 6/6, `scripts/smoke_import_extras_pass2.py` 25/25 (real PSD decode/pixels, scene layers/canvas/opacity/blend, PDF text, AI/EPS metadata, PSB16 pixel decode, EPS editable vector shapes, ToUnicode PDF text, audio library clip, Pose Capture video routing, image prop, unsupported error, no page errors).
+- **Limits:** still no real-world Photoshop/Illustrator corpus (synthetic fixtures only); PSD adjustment/fill layers are skipped with warnings (no pixel data), smart objects only use embedded pixel previews (linked sources unresolved), masks with offset bounds are ignored with warning, and PSB layer-record bounds remain 32-bit; caps 12000 px dimension / 16M pixels per layer / 200 layers, composite inflate/stream caps; AI/EPS vector paths are flattened polylines (no gradient/pattern fills, clipping paths, text-as-outlines, or group hierarchy); PDF embedded font programs are not installed (ToUnicode text mapping only); imported PSD/AI layers are baked per-frame rasters + editable vector shapes (not live linked artwork); advanced DAW editing stays in the audio mix engine.
+
+### 17.20 Performance pass (queue 53 pass 2)
+- **Where:** new pure UMD module `js/app/45-performance.js` (`window.AvaPerf` v1, Node export), loaded before `01-state-render-timeline.js`; integration in `js/app/01-state-render-timeline.js` (thumbnail cache/dirty tracker/render metrics); CSS hooks in `css/app.css`; benchmark scripts updated (`scripts/benchmark_load.py`, `scripts/benchmark_midrange_android.py`).
+- **Device profile / mobile ergonomics:** `AvaPerf.profileDevice(env)` computes tier `low` (Save-Data, ≤2 cores or ≤2 GB memory), `mid`, or `high` (non-touch, ≥8 cores & ≥8 GB), with touch/compact/reduced-motion flags and adaptive limits: thumbnail batch budget 3/7/10 ms, cache entries 24/60/120, cache pixel budget 1.2M/4M/8M, dirty-rect cap 4/8/12. Browser wiring tags `<html>` with `perf-tier-*`, `perf-touch`, `perf-compact`, `perf-reduced-motion`, refreshes compact/tier on resize, and CSS disables animations/transitions under `prefers-reduced-motion`.
+- **Thumbnail cache & invalidation:** `AvaPerf.createThumbCache({maxEntries,maxPixels})` is an LRU snapshot cache with signature check + pixel budget eviction. `thumb(i)` composes into an offscreen snapshot canvas only on miss, caches it (signature includes W/H, bg, frame hold, layer visibility/opacity/blend/fx) and blits cached snapshots on hit; `markThumb(i)` invalidates exactly that frame, `markAllThumbs()` clears all, and cache stats/control are exposed via `window.__thumbCacheStats()`, `__thumbCacheInvalidate(i)`, `__thumbCacheResetStats()`. Thumbnail paint queues flush in profile-budget slices, pause while `document.visibilityState === 'hidden'` and resume on visibility change.
+- **Dirty-rect foundation:** `AvaPerf.normalizeRect/unionRect/intersectRect/rectsOverlap/rectArea` and `createDirtyTracker(width,height,{maxRects})` coalesce overlapping/adjacent dirty rects, clamp to canvas, promote to full when rect count or coverage (≥85%) grows too large, and `consume()` returns dirty rects for a redraw pass. Browser exposes `window.__perfDirty`; thumbnails mark their display rect on cache misses as a consumer. Main stage composition still uses full-frame compose (safe path), with the tracker ready for future partial overlay/stage redraws.
+- **Metrics/benchmarks:** `AvaPerf.createMetrics()` tracks render count/avg/p95/last, thumbnail count/hits/misses/hit-rate and timing; `AvaPerf.benchmark(fn, n)` returns iterations/total/avg/min/max/p95. Browser exposes `window.__perfMetrics`, `window.__perfReport()` (profile + metrics + thumb cache + dirty stats + JS heap when available), `window.__perfBenchmarkRender(n)`, `window.__perfReset()`. `benchmark_load.py` includes `perf` in its report; `benchmark_midrange_android.py` resets metrics before its frame loop and computes `perf` + a 7-iteration render benchmark.
+- **Tests:** `scripts/test_performance.js` (10/10 Node: exports, rect helpers, coalescing/clamping/full fallback, cache hit/LRU/signature/pixel budget/invalidation, profile tiers/flags, metrics, benchmark) and new `scripts/smoke_performance_pass2.py` (15/15 Playwright: module/profile classes, render timing, thumbnail miss→put→hit→markThumb invalidation, dirty coalescing, perf report, benchmark helper, stage pixels, mobile/touch compact profile, no page errors).
+- **Limits:** main stage still does full-frame recomposition (dirty-rect tracker is wired/instrumented for thumbnails and exposed for future partial stage draws; not yet a partial stage renderer); GPU/canvas tuning beyond offscreen thumbnail snapshots is not implemented; physical mid-range Android device run remains manual (existing script is a throttled proxy); OffscreenCanvas/worker composition not used.
+
+### 17.21 Large-project memory handling (queue 54 pass 2)
+- **Where:** new pure UMD module `js/app/46-memory-guard.js` (`window.AvaMemoryGuard` v1, Node export), loaded after `45-performance.js`; bounded audio decode cache wiring in `js/app/02-project-audio-export.js`; tests `scripts/test_memory_guard.js` and `scripts/smoke_memory_guard_pass2.py`.
+- **Estimation:** `AvaMemoryGuard.estimateProjectMemory(input, opts)` walks live state or packed project JSON cycle-safely (shared refs counted once; non-canvas DOM skipped; node cap with `stats.truncated`) and buckets memory into canvases (`w*h*4`), image data URLs (decoded base64 bytes), audio, fonts, buffers (`ArrayBuffer`/views) and other long strings. `dataUrlBytes`, `canvasBytes`, `formatBytes` are exposed helpers; resulting estimate includes totals, buckets, stats, formatted size and optional budget flags (`budgetBytes`, `usagePct`, `overBudget`, `nearBudget`).
+- **Budgets and plans:** `budgetForProfile(profile, env)` derives tier budgets from the device profile (`low` 150 MB / 24 MB audio, `mid` 300 MB / 48 MB, 400 MB / 64 MB on 6 GB+ devices, `high` 600 MB / 96 MB) with warn thresholds, thumbnail pixel caps, audio cache entries and frame warning caps. `planMemoryActions(estimate, budget)` returns targeted advice (compress images/audio, reduce canvas/frame pixels, subset fonts, release caches, split project) with severities when over/near budget. `BENCHMARK_TARGETS` and `evaluateBenchmarkTargets(result, targets)` score large-project benchmarks (`renderAvgMs`, `renderP95Ms`, `thumbHitRate`, `openMs`, `projectMB`).
+- **Caches and lazy decoding:** `createByteCache({maxBytes,maxEntries,costOf,onEvict})` is a byte-budget LRU with eviction/invalidation/clear stats, hit rate and oversized-value rejection. `createLazyDecoder({decode,cache,maxBytes,maxEntries})` dedupes concurrent in-flight decodes, caches resolved values within the byte budget, tracks decodes/joins/cache hits/errors and clears safely. `02-project-audio-export.js` now caches decoded `AudioBuffer`s in a bounded cache sized from `window.__memoryBudget` and exposes `__audioDecodeCacheStats`, `__audioDecodeCacheClear` and `__audioDecodeCacheTrim(ratio)`.
+- **Browser wiring:** `window.__memoryBudget` (profile budget), `window.__memoryLiveState()`, `window.__memoryEstimate(target)`, `window.__memoryReport(target)` (estimate + budget + plan + profile + JS heap + thumb/audio cache stats) and `window.__memoryGuardApply({force,keepRatio})` (invalidates thumbnail cache and trims audio decode cache; emits a warning flash when compress/reduce actions are present).
+- **Tests:** `scripts/test_memory_guard.js` (11/11 Node: exports/targets, size helpers, bucket estimation with shared refs/cycles, budget flags/node cap, profile budgets, action plans, benchmark evaluation, byte cache LRU/stats, lazy decoder dedupe/cache/errors, format units) and `scripts/smoke_memory_guard_pass2.py` (13/13 Playwright: module load, budget/report/apply/cache hooks, live estimate buckets, synthetic estimate/plan/targets, bounded audio decode cache hit, lazy decoder dedupe, safe cache trim, no page errors).
+- **Limits:** estimates are heuristics over JS heap/data URLs (not browser-exact memory); cache trimming is on-demand via `__memoryGuardApply` (no automatic pressure threshold trigger beyond plan actions); only thumbnail and audio decode caches are wired to bounded policy so far; benchmark targets are thresholds for external scripts, not an in-app physical-device benchmark runner.
+
+### 17.22 Plugin/extension hooks + command registry (queue 55 pass 2)
+- **Where:** new UMD module `js/app/47-plugin-registry.js` (`window.AvaPlugins` / `window.AvaCommandRegistry` v1, Node export), loaded after the studio scripts; side panel `Extensions & Macros` built by the module; tests `scripts/test_plugin_registry.js` and `scripts/smoke_plugin_registry_pass2.py`.
+- **Command registry:** `registerCommand(id, def, opts)` accepts a handler function or declarative `macro` steps, parameter schemas (`number`, `string`, `boolean`, `json`, `enum` with `required`, `default`, `min`, `max`, bounded string/JSON arrays), titles/categories/keywords, aliases and `override`. `unregisterCommand`, `hasCommand`, `resolveCommandId`, `getCommand`, `listCommands({category,source,pluginId})`, `dispatch(id,args,{dryRun})`, `getStats`/`resetStats`, and `on`/`off` events (`ava:command-registered`, `ava:command-unregistered`, `ava:macro-registered`, `ava:macro-unregistered`, `ava:macro-run-start`, `ava:macro-run-end`, `ava:preset-registered`, `ava:preset-unregistered`, `ava:plugin-registered`, `ava:plugin-unregistered`) cover extension discovery and management. Invalid ids/aliases, duplicate commands, unsafe fields, non-finite numbers and wrong argument types return structured `{ok:false,error}` results.
+- **Macros (JSFL-like safe actions):** `normalizeMacro`/`parseMacro`/`serializeMacro` implement `format:"flipbook-macro"` JSON with steps `{action:"command",command,args}`, `{action:"wait",ms}` and `{action:"repeat",count,steps}` (`{{param}}` substitution for parameterised commands). Legacy `{action,payload}` actions from `AvaMacroSuite` are accepted. Caps: 200 expanded steps, repeat nesting depth 2, repeat count 50, wait 10 s per step / 30 s total; no `eval` or `new Function` in the JSON macro/plugin path. `registerMacro`/`unregisterMacro`/`listMacros`/`getMacro` plus `runMacro(nameOrSteps,{dryRun,stopOnError})` execute sequentially with per-step results/errors. `window.__runMacro` is the global entry point; legacy `window.AvaMacroSuite` recording writes to the registry automatically via `onDispatch` and `play()` now drives `window.__dispatchCommand`.
+- **Plugins:** `registerPlugin(manifest)` accepts declarative JSON (`format:"flipbook-plugin"`, `formatVersion:1`, `id`, `name`, `version`, `description`, `author`, `commands` with params + macro, `macros`, `componentPresets`). Short command ids are namespaced under the plugin id; multiple parts register atomically and roll back on any error. `unregisterPlugin`, `listPlugins`, `exportPlugin`/`exportPluginJSON`, `importPluginJSON` round-trip declarative manifests; runtime function handler commands are supported in-process but never serialized/exported, so imported JSON never carries executable code. `exportState` persists plugins, user macros and user presets to browser `localStorage` (`fb.plugins.v1`) and reloads them at startup. This extension state is browser-local and separate from `.flipbook.json` project files.
+- **Reusable components:** `registerComponentPreset`/`unregisterComponentPreset`/`listComponentPresets`/`instantiateComponent` store validated data templates using the runtime player's `validateComponent` rules. Built-ins: Play/Stop/Next buttons, value slider and draggable target. `components.addPreset` (and `components.add`) validate and add a component to the current scene through the components UI, so newly added components save/load with the project as normal `scene.components`.
+- **Built-in commands + UI:** `studio.playPause`, `studio.stop`, `studio.prevFrame`, `studio.nextFrame`, `studio.newFrame`, `studio.duplicateFrame`, `studio.deleteFrame`, `studio.addLayer`, `studio.deleteLayer`, `studio.layerUp`, `studio.layerDown`, `studio.gotoFrame({frame})`, `studio.setTool({tool})`, `studio.setFps({fps})`, `studio.flash({message})`, `studio.save`, `studio.render`, `studio.undo`, `studio.redo`, plus `components.addPreset`/`components.add`. The Side panel `Extensions & Macros` section offers command picker + JSON args + Run/Refresh/Copy API help/Sample plugin JSON, reusable component preset picker + Add preset to scene, macro Record/Stop & Save/Run/Delete/Export, and plugin/macro JSON register + export saved state. The existing Commands / JS runner remains a separate developer tool (it can run raw JS; imported JSON macros/plugins cannot).
+- **Tests:** `node scripts/test_plugin_registry.js` (30 assertions) and `scripts/smoke_plugin_registry_pass2.py` (19 checks: module/builtins/panel, command validation/alias/dry-run, studio frame commands, macro dry-run/wait clamp/repeat/errors, `AvaMacroSuite` bridge, preset add, panel preset add, UI plugin registration/execution/export, unsafe rollback, UI command run, macro export/re-import, localStorage reload persistence, unregister cleanup, no page errors).
+- **Limits:** declarative macros/plugins cannot call arbitrary JavaScript (handlers are runtime-only); macro waits/repeats are sequential and capped (no branching/loops over data); extension registrations/macros/presets live in browser localStorage, not inside project files (only resulting scene components are saved in the project); no plugin dependency resolution or remote marketplace.
+
+### 17.23 PWA/desktop packaging + shell (queue 56 pass 2)
+- **Where:** new UMD module `js/app/48-pwa-shell.js` (`window.AvaShell` v1; pure helpers + Node export), shared cache policy `js/shell-cache-policy.js`, root `sw.js`, `manifest.webmanifest`, generated icons under `assets/icons/`; optional Electron wrapper in `desktop/electron/` staged by `scripts/stage_desktop.js`; decision in `docs/DESKTOP_SHELL_DECISION.md`. Loaded in both HTML entry files (`shell-cache-policy.js?v=shell1` then `48-pwa-shell.js?v=shell1`) with `<link rel="manifest" href="./manifest.webmanifest">` and apple-touch-icon.
+- **PWA install + service worker:** manifest `display: standalone`, window-controls-overlay override, 192/512 + maskable icons, shortcuts (`?shellAction=new|open|workspace`), and `.flipbook.json` (`.json`) `file_handlers`. `sw.js` imports the shared policy, precaches the app shell discovered from `index.html` (all `src`/`href` local assets + core icons/CSS/policy/module), uses cache `flipbook-shell-v1.0.0`, handles navigations network-first with cached shell fallback, static assets stale-while-revalidate with a bounded runtime cache, and leaves API, non-GET, cross-origin, range and `sw.js` requests network-only. Messages: `SKIP_WAITING`, `CACHE_STATUS`, `CACHE_URLS`, `CLEAR_CACHE`. `AvaShell` captures `beforeinstallprompt`/`appinstalled`, registers `./sw.js` only on secure http(s) (HTTPS or localhost), watches updates (`Reload for update`), and exposes `__shellStatus()`, `__shellInstall()`, `__shellPrepareOffline()`, `__shellCacheStatus()`, `__shellApplyUpdate()`. On `file://` it reports the limitation cleanly and leaves the app local-only without a worker.
+- **Launch/file association:** `launchQueue.setConsumer` reads files from PWA file handlers and opens them through the normal project loader (`window.__openProjectFile` exposed from `02-project-audio-export.js`). `?shellAction=new|open|workspace` shortcuts are consumed once and stripped from the URL. Electron's preload exposes only `__desktopShell.isDesktop/platform/onOpenProject`; the shell detects desktop mode and opens forwarded project text.
+- **Multi-document workspace:** separate IndexedDB `flipbook-shell` stores `docs` and `backups`. Side panel **App, Workspace & Recovery** offers document select, Save current, Save copy, New doc (keeps outgoing project as a document first, then creates a blank active document), Open (auto-saves dirty current edits first), Delete, and a document selector showing active badge/time/frames/scenes/size. Dirty active docs auto-sync every ~15 s and on tab hide. APIs: `__shellWorkspace`, `__shellSaveDoc`, `__shellNewDoc`, `__shellSwitchDoc`, `__shellDeleteDoc`. Workspace archive export/import uses format `flipbook-workspace` v1 (`docs` + `backups` + `currentId`; validated before writes, renames id/name collisions, cap 40 docs): `__shellExportWorkspace`, `__shellImportWorkspace`; the panel exports a JSON download and imports through a hidden file input.
+- **Automatic backup + crash recovery:** `backupNow` snapshots the packed project to IndexedDB with note/time/frame metadata, prunes to newest 3 (`MAX_BACKUPS`), and runs automatically about every 30 s while autosave reports dirty edits (plus manual Backup now). Restore backup reloads the selected snapshot. A localStorage marker `fb.shell.session.v1` is updated by the 15 s tick (`clean = !dirty`) and marked clean on `pagehide`/`beforeunload`; if the prior marker was left `clean:false` (crash/kill), the next launch reports `crashed:true` in `__shellRecoveryInfo()` and the panel line. Existing IndexedDB autosave and Versions snapshots remain independent. APIs: `__shellBackupNow`, `__shellBackups`, `__shellRestoreBackup`, `__shellRecoveryInfo`, `__shellAutoTick`, `__shellRefresh`.
+- **Desktop shell decision:** ship PWA first; optional **Electron** wrapper for the first native release (reuses Chromium/offline file app, no Rust toolchain, small bridge, native `.flipbook.json` association and multi-window). Tauri remains a future size-oriented option; the web bridge is wrapper-agnostic. Electron `main.cjs` enforces single-instance, forwards argv/`open-file`/second-instance files, provides File > New Window / Open Project, denies remote navigation, contextIsolation + sandbox + no nodeIntegration; `package.json` contains electron-builder `fileAssociations` for `flipbook.json`. `scripts/stage_desktop.js` copies runtime web assets into gitignored `desktop/electron/web/`. Installers are not built/signed in this environment.
+- **Tests:** `node scripts/test_pwa_shell.js` (13 assertions: module/API, display modes, manifest + real PNG dimensions + file handlers, invalid manifest, HTML includes, SW precache/policy, cache request classification, naming/summaries, doc/backup/workspace validation, pruning/sorting, crash session detection, Electron files/config, browser hook integration, no eval/new Function). `python scripts/smoke_pwa_shell_pass2.py` (28 checks over a localhost HTTP server: manifest fetch, shell/panel/hooks, real service worker registration/precache, offline reload, document save/update/copy/new/switch/delete, panel Save copy/Open, backup prune/restore/UI, workspace export/import/rejections, unclean marker crash reporting on a second page, no page errors; plus file:// local fallback workflow, offline/install guidance, workspace persistence, simulated preload bridge opening forwarded project text, no errors).
+- **Limits:** install prompt is browser-controlled (guidance fallback elsewhere); service worker/offline cache need HTTPS or localhost; workspace docs/backups are browser-origin IndexedDB localStorage, not part of `.flipbook.json` (export workspace or save project files for portability; clearing site data removes them); session crash marker is best-effort and not multi-tab coordinated; workspace archives cap at 40 docs/3 backups per target; Electron runtime/installers, signing, notarization, auto-update and OS association registration are unverified manual packaging steps.
+
+### 17.24 Test/manual closure and coverage audit (queue 57 pass 1)
+- **Where:** `scripts/closure_audit.js` (Node, dependency-free; `--run-node`, `--write-report`), generated `docs/QUEUE57_CLOSURE_REPORT.md`, and `scripts/smoke_closure_manual_ai.py`. Manual version `2026-12-29.208`; AI KB entry added; plan queue 57 marked PASS with a Post-57 residual-limits backlog.
+- **What the closure audit verifies:** 29 feature areas (project schema, render contract, symbols, timeline, vectors, rigging, text, filters, camera/2.5D, audio, palette, transform/onion, templates/autosave/versions, shortcuts, workspace UX, runtime/export/input, pose capture/background removal, export extras, import extras/Flash adapter, production workflows, performance, memory, plugins, PWA/desktop, AI/Director/procedural closure, and baseline workflows) are each mapped to existing modules, exact `USER_MANUAL_SECTIONS` markers, AI KB/master keywords where expected, Node tests and Playwright/Python tests. It also checks that every active `js/app` module is loaded by `index.html` (the single dormant legacy file `34-pipeline-nav.js` is reported separately), every manifest icon exists, every `scripts/test_*.js`, `scripts/test_*.py` and `scripts/smoke_*.py` script is mapped, and the closure docs/version markers are present. The generated report contains the feature matrix, Definition checklist and residual backlog.
+- **Closure smoke (`smoke_closure_manual_ai.py`, 7 checks):** Manual opens at version `2026-12-29.208` with 322 items and searches the queue 57 section; the AI panel answers a PWA/workspace/offline/desktop-shell question through its local fallback using the refreshed KB; Director Coach loads the offline sample plan (steps/status/progress/scene score); a minimal procedural scene-script JSON opens through the project loader as a read-only preview with `#viralDock` and print-speed strip, and New clears the procedural guard and hides the dock; no page errors.
+- **Definition of top-level / Animate-class checklist, verified item by item (honest result):** `[x]` interactive HTML5 runtime/export with safe declarative scripts/components and input events (scoped); `[x]` SVG/GIF/alpha-video/interactive exports and PSD/AI/SVG imports tested (scoped, not full Adobe fidelity); `[x]` manual and test suite cover every shipped feature in grouped form with no unsupported parity claims; `[~]` vector lossless editing/booleans, symbols/live nested timelines, full timeline tweens/editable paths, general skeletal/mesh rigging, full text/camera/3D/filter parity, full audio sync/alignment and native/benchmark workflows remain partial with limits in the plan backlog. **3 verified (scoped), 7 partial, 0 full-parity claims** — the roadmap is closed as a work queue, not as an Animate parity claim.
+- **Residual limits after closure:** partial queue items 11, 13, 14, 15-20, 22-33, 35-36, 50, 53 remain tracked group-by-group in `docs/ANIMATE_PARITY_NEXT_PLAN.md` (Post-57 residual-limits backlog) and `docs/QUEUE57_CLOSURE_REPORT.md`; queue 14 pass 2 now has dedicated Node/Playwright sync-mode coverage and shared preview/offline scheduling, but remains partial for single-clip Stop-marker semantics, keyed sound layers and DAW-style scrub/per-clip editing. Out-of-repo/uncertain items: physical mid-range Android benchmark, Electron installers/signing/notarization/auto-update/OS association registration, live online AI calls, real camera/mic/MediaPipe device flows. Automated coverage is grouped (not exhaustive UI permutations); external paths are offline/mocked.
+- **Closure verification:** `npm run check`; all 20 Node `test_*.js` scripts; all 12 Python `test_*.py` scripts; all 43 `smoke_*.py` Playwright smokes (the two HTTP performance tests run against a local server on port 8123 during the closure run); `node scripts/closure_audit.js --run-node`.
+
+### 17.25 Per-track audio sync modes (queue 14 pass 2)
+- **Where:** `js/app/17-audio-mix.js` (`SYNC_MODES`, `normSync`, mode-aware `slice`), `js/app/03-motion-tween.js` (`playAud` / `playFx` live scheduling), `js/app/17-audio-mix.js` `renderOfflineMix`, and the shared WAV/HTML/fast-export callers. UI selects `dSync`/`mSync`/`fSync` in both HTML entries; manual version `2026-12-29.208` adds the "Per-track sync modes (queue 14 pass 2)" entry.
+- **Behavior:** Stream is timeline-locked - playback/export starting inside a clip picks up at the matching source offset and is clamped to scene/range end. Event and Start are trigger-only one-shots: they sound only when playback/export reaches the clip start (no mid-clip pickup); Start restarts from the trimmed clip head on replay/loop. Stop is a stop marker and emits no audio in the current one-clip-per-track model. The same rules apply to FX clips through FX Sync, both in preview and offline mixdown; sync fields round-trip through `commit`/`pack`/`unpack`/`enter`.
+- **Tests:** `node scripts/test_audio_mix.js` (mode normalization, stream offset pickup, event/start trigger-only windows, stop silence, FX clip plans); `python scripts/smoke_audio_mixdown_pass2.py` (26 checks, adding UI select persistence into scene/pack plus offline full-range and mid-clip range renders for all four modes).
+- **Limits:** one clip per track means Stop cannot stop an earlier separate cue on the same track; Event/Start share the same deterministic one-shot window in single-pass export; no keyed timeline sound layers, continuous DAW drag-scrub engine, or per-clip waveform/properties editor. Queue 14 stays PARTIAL rather than claiming full Animate sound-layer parity.
 
 ### 17.4 Shape tween (vector v2)
 Shape tween morphs vector shapes across a frame range.
@@ -1277,12 +1418,15 @@ Flipbook Studio supports audio for dialogue, music, and effects.
 - Visual reference of dialogue/music/fx timing and current playhead.
 - Click to scrub; drag to select a From/To region; drag inside the highlighted region to move the whole range; drag its edges to resize; Alt+click sets From, Shift+click sets To.
 - Bottom marker lane shows editable custom markers (add with + Marker, drag to move, select/edit name/frame/color or delete in the Cue bar). Loop range toggles loop-region mode and the Range button plays the From/To range.
+- **Dual-mode transport (queue 35 pass 2):** the timeline **Mode** button toggles **Play** (`Mode: Play`) and **Scrub** (`Mode: Scrub`). In Play mode Play runs normal timeline playback. In Scrub mode the main button reads **Audition** and runs an audio-only audition loop (timeline frames do not advance).
+- **All-track audition:** audition plays dialogue, music and FX clips together. With a From/To range set, Scrub-mode Audition loops that range; with no range it auditions from the current frame to the end of the scene. The **Audition range** button in More timeline controls starts/stops range-only audition, and **Loop audition** toggles looping. Waveform scrubbing previews all tracks continuously and stops any active audition on pointer down.
+- **Audition indicator:** while auditioning, the waveform range is highlighted amber, the waveform time line shows `AUDITION fN-fM [loop]`, and the waveform bottom lane draws an `AUDITION RANGE` or `SCRUB AUDITION` badge.
 
 ### 19.4 Basic track controls
 - **Fx vol / Music vol:** volume sliders (saved per scene).
 - **Mute dialogue / Mute music / Mute fx:** mute checkboxes.
 - **Dialogue pan / Music pan / Fx pan:** stereo pan controls.
-- **Scene-wide Fade in / Fade out (s):** applies to whole mix in playback and fast export.
+- **Scene-wide Fade in / Fade out (s):** applies to whole mix in playback and export (fast MP4, WAV range sidecar and HTML playback audio).
 
 ### 19.5 Per-track mixer (detailed)
 The mixer has rows for D (Dialogue), M (Music), FX.
@@ -1299,6 +1443,18 @@ Important behavior:
 - Fade/Trim apply to each track audio file.
 - FX timeline clips follow FX Solo/Mute/volume and scene-wide Fade in/out.
 - Delays still shift the trimmed clip in the scene.
+
+### 19.5a Shared offline mixdown and export alignment (queue 36 pass 2)
+- **One mix engine:** fast MP4 export, the **Save audio WAV (range)** sidecar (used by GIF/APNG/alpha-video bundles) and **Export HTML** playback all render audio through `AvaAudioMix.renderOfflineMix`.
+- **What it honors:** per-track Solo/Mute/volume/pan/delay/trim/fade, scene Fade in/out, FX clip trim/gain/fade (via `clipPlan`), FX track Solo/Mute/fader/pan, and procedural scene-script `audio_cues` through the FX bus.
+- **Alignment:** FX clip starts and frame ranges are **hold-aware** (`AvaAudioMix.frameTime` / `frameRange` count frame holds, so an FX clip at frame 4 after held frames starts at its real scene time, matching preview). Source start/stop/offset are quantized to the 48 kHz output sample grid, and multiple scenes/ranges concatenate precisely.
+- **Limits:** real-time MediaRecorder film recording still uses the live audio graph; alpha WebM uses the shared WAV sidecar through the bundled ffmpeg script; Export HTML embeds uncompressed WAV (larger files for long ranges). Per-track Event/Start/Stop/Stream sync modes are shared with offline export as of queue 14 pass 2 (see section 17.25); Stop is a silent stop marker in the one-clip-per-track model.
+
+### 19.5b Audio asset library and microphone recording (queue 37 pass 2)
+- **Audio asset library:** the Assets / Library panel **Audio** tab lists reusable project audio assets (imported files and recordings) with name, kind, duration, size and usage count. Import accepts browser-decodable formats (`.wav`, `.mp3`, `.ogg`, `.m4a`, `.webm`, `.flac`, `.aac`) and stores each clip as a data URI with metadata in project JSON (`audioAssets`), including autosave and Open project.
+- **Use / Replace / Rename / Del:** select a library item, choose a target in **Use library audio for** (Dialogue, Music, Fx track, or Effect clip at the current frame), then **Use**. Replacing an asset updates every scene/FX copy that references it; Rename updates asset and scene/FX names; Del removes the asset from the library while scene audio copies remain. Dialogue/music/FX imports automatically join the library.
+- **Recording:** the audio panel has a **Record** row with a target selector. Record captures the microphone via browser `getUserMedia` + `MediaRecorder`; Stop decodes the clip, normalises it to WAV when possible, adds it to the library and places it into the selected target. If recording is unsupported or permission is denied, a clear status message is shown.
+- **Limits:** formats depend on browser codec support; recordings are stored inline (large recordings make projects large); a 120 s recording auto-stop guard exists.
 
 ### 19.6 Effect clips list
 - Shows frame-placed sound effects.
@@ -1328,24 +1484,29 @@ Lip-sync helps mouth shapes follow dialogue.
 - Have a dialogue track imported.
 
 ### 20.2 Capture mouth shapes
-Buttons: **Shut**, **Small**, **Mid**, **Wide**.
+Buttons (8 slots): **Shut**, **Small**, **Mid**, **Wide**, **Round**, **Teeth**, **Frown**, **Smile**.
 
 How to capture:
 1. Create/select a mouth layer.
-2. Draw the mouth in "Shut" shape on a frame.
-3. Click **Shut** to save that shape.
-4. Repeat for Small, Mid, Wide on frames showing each shape.
+2. Draw the mouth in a slot shape on a frame.
+3. Click that slot button (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile) to save the shape; click again within the confirm window to overwrite that slot.
+4. Repeat for any other slots you want (you do not need all 8; missing slots use a fallback order).
 
 ### 20.3 Apply lip-sync
-- **Sensitivity:** controls how strongly audio maps to shapes.
-- **Apply to range:** applies to From/To range (dialogue track needed).
+- **Sensitivity:** scales the analysed loudness before viseme scoring.
+- **Apply to range:** applies to the From/To range (dialogue track needed), frame timing is hold-aware (held frames occupy their real time).
+- **Analyzer (viseme-v2):** each frame is scored from loudness, low/mid/high spectral balance, zero-crossing rate and energy slope into one of the 8 acoustic viseme classes, then mapped to your saved slots with previous-viseme hysteresis.
 - **Clear shapes:** resets saved mouth shapes.
 
 How to apply:
 1. Set **From** and **To** range.
-2. Make sure dialogue audio is imported.
+2. Make sure dialogue audio is imported and Hold is off on the mouth layer.
 3. Adjust **Sensitivity**.
-4. Click **Apply to range**.
+4. Click **Apply to range**, then confirm the overwrite prompt.
+
+### 20.4 Persistence and limits
+- Saved mouth shapes and the last `lipSync` metadata (range, fps, visemes, slots) are saved in project JSON and restored on open.
+- This is an acoustic viseme heuristic, not speech recognition or phoneme alignment; complex dialogue may need manual cleanup.
 
 ---
 
@@ -1377,7 +1538,7 @@ Gradient stops editor:
 ### 21.4 SVG frame export
 - **SVG frame** exports the current frame as an SVG file using the same frame/camera/layer timeline sample (`AvaRender` tFloat contract) as canvas exports.
 - Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text.
-- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry via `rigPoseToSVG` — humanoid silhouettes with tapered limb outlines, torso shape, spine curve, hands/feet, head; quadruped/bone layers with custom-bone chains; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
+- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry via `rigPoseToSVG` â€” humanoid silhouettes with tapered limb outlines, torso shape, spine curve, hands/feet, head; quadruped/bone layers with custom-bone chains; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
 - Raster layers and caption/flash overlays are embedded as PNG images.
 - Limits: SVG rig geometry mirrors the canvas rig but does not include canvas glow/shadow/blur filters or live smear overlays; props remain raster.
 - Camera transform and depth-parallax layer offset are preserved.
@@ -1534,10 +1695,11 @@ Symbols let you reuse animation/cycles.
 ### 22.12 Assets / Library panel (unified hub)
 - One place to browse/manage Symbols, Props, Audio, Fonts, and Poses.
 - Select a category tab to list assets in that category.
-- **Insert / Use:** place/select/apply the selected asset (symbol instance, prop stamp selection, audio import/use action, font selection, pose apply).
-- **Import / Add:** import/create an asset in the selected category.
-- **Replace:** update selected asset (symbol frames from range, prop image replace, pose replaced from current rig pose, audio/font import flow).
-- **Remove:** remove/clear selected asset (symbol delete remains blocked while instances use it; built-in fonts are not removed).
+- **Insert / Use:** place/select/apply the selected asset (symbol instance, prop stamp selection, audio: library items use the **Use library audio for** target selector to place into Dialogue/Music/Fx track/Effect clip; existing track rows open import, font selection, pose apply).
+- **Import / Add:** import/create an asset in the selected category (Audio imports reusable audio assets).
+- **Replace:** update selected asset (symbol frames from range, prop image replace, pose replaced from current rig pose, fonts/audio import flow; library audio replaces content and updates all scene/FX copies referencing it).
+- **Rename (Audio tab):** rename a library audio asset and update its scene/FX labels.
+- **Remove:** remove/clear selected asset (symbol delete remains blocked while instances use it; built-in fonts are not removed; library audio removal leaves scene audio copies intact).
 - Existing detailed controls (symbol transform, prop stamp settings, pose preset grid, audio mixer/waveform, font/text controls) remain available.
 
 ### 22.13 Symbol limits (current)
@@ -1566,7 +1728,7 @@ Foundation step only:
 - Tells you where to click.
 - Gives QA/review feedback.
 - Runs safe predefined actions (rig presets, camera shake/flash, FPS, playback, motion paths, etc.).
-- Explains scene-script / rig-spec procedural previews, their dock, and the read-only guard (but cannot import a file for you — use **Open project**).
+- Explains scene-script / rig-spec procedural previews, their dock, and the read-only guard (but cannot import a file for you â€” use **Open project**).
 
 ### 23.2a Message display, Copy, Forward and Regenerate
 - Answers render as formatted chat bubbles (headings, bold, bullet/numbered lists, inline code, code blocks, links) with a timestamp and show animated thinking dots while generating.
@@ -1645,7 +1807,7 @@ Director Coach helps plan a scene as a checklist/overlay.
 - Edits are autosaved to browser-local IndexedDB about 1.5 seconds after the last change; large canvases can wait up to 6 seconds and heavy audio projects up to 8 seconds.
 - The Project menu shows live Autosave status: pending, saving, saved with the save time, restored after reload, or failed.
 - Switching tabs/apps (visibility hidden) or closing the page flushes a pending autosave immediately. On the next launch the latest autosave is restored automatically.
-- If status reports a failure (for example storage is full or blocked), use **Save project** to write a file backup. **Versions** keeps recovery snapshots separately (Save project or Snapshot now; last 10; Recover saves a pre-recover snapshot first; quota failures prune and retry or report an error without wiping existing history).
+- If status reports a failure (for example storage is full or blocked), use **Save project** to write a file backup. **Versions** keeps recovery snapshots separately (Save project or Snapshot now; last 10; Recover saves a pre-recover snapshot first; Save note labels a selected snapshot; Export selected / Import move snapshots as `flipbook-snapshot-vN.json` / `flipbook-snapshots` archives; quota failures prune and retry or report an error without wiping existing history).
 - This is convenience, not a replacement for file saves.
 
 ### 25.2 Save project (.flipbook.json)
@@ -1665,7 +1827,7 @@ Director Coach helps plan a scene as a checklist/overlay.
 ### 25.3a Drag & drop / paste images
 - Drop an image file (PNG/JPG/WebP/GIF/SVG) onto the app to import it as a prop/stamp (scaled down to max 1024 px, stored as a canvas so it saves with the project).
 - Paste an image from the clipboard (when not typing in a text field) to import it as a prop/stamp.
-- **Other import routes:** **Import seq** turns multiple images into new frames on the active layer (sorted by filename); **BG Img** (Props & Stamps card) puts an image scaled to cover the frame on the bottom BG layer of the current frame; **Import file** (top bar) adds images to Props/Stamps, adds audio as an FX clip at the current frame, loads/selects fonts, and creates best-effort placeholder layers for PSD/AI/EPS/PDF (artwork is not fully decoded; video is rejected - use Pose Capture instead). **Reference Image** is a tracing overlay only and is not exported. Project, pose-library, palette and font imports validate/parse JSON/data and show plain-language errors on failure.
+- **Other import routes:** **Import seq** turns multiple images into new frames on the active layer (sorted by filename); **BG Img** (Props & Stamps card) puts an image scaled to cover the frame on the bottom BG layer of the current frame; **Import file** (top bar) adds images to Props/Stamps as canvases, adds audio as an FX clip + audio asset library entry (with decoded duration), loads/selects fonts, routes video into Pose Capture as a reference clip, decodes 8/16/32-bit PSD/PSB layers in RGB/grayscale/CMYK/Lab modes (raw/RLE channels, bounds, opacity, visibility, blend, Unicode names, masks, clipping groups, hidden layers skipped, composite fallback) into scene layers, extracts AI/EPS/PDF text/fonts/path counts (including FlateDecode streams + ToUnicode CMaps) into text objects, and imports AI/EPS vector paths as editable vector shapes (flatten PSD adjustment/fill or linked smart-object layers in Photoshop first; see section 17.19). **Reference Image** is a tracing overlay only and is not exported. Project, pose-library, palette and font imports validate/parse JSON/data and show plain-language errors on failure.
 
 ### 25.4 Frame PNG
 - **What:** single frame image export.
@@ -1708,8 +1870,8 @@ Director Coach helps plan a scene as a checklist/overlay.
 - **Animated GIF:** exports the From/To range as an animated GIF89a (per-frame local palettes via median-cut quantization, LZW compression, Netscape loop extension). Frame holds map to GIF delays (centisecond resolution, minimum 20 ms). With **Alpha** checked, frames get 1-bit transparency (pixels below ~50% alpha become the transparent index). Uses the shared render contract (camera/layer timeline/captions sampled per frame). Good for short loops and platform sharing; large canvases or long ranges produce big files (256 colors per frame max).
 - **APNG:** exports the From/To range as an animated PNG (`acTL` + per-frame `fcTL`/`fdAT`, dispose-op none, loop forever). Full 8-bit alpha per frame (no 256-color limit), hold timing preserved as delay fractions at scene FPS. Larger files than GIF; best for high-quality alpha loops. APNG has no audio track; export modal offers **Save audio WAV (range)** sidecar.
 - **Alpha video:** exports a ZIP containing transparent PNG frames, **meta.json** (`flipbook-media-meta/1`, frame files/holds/labels/timings), optional **audio.wav** sidecar (range mix), and **encode-alpha.cmd/.sh** helper scripts. FFmpeg commands included:
-  - `ffmpeg ... -c:v libvpx-vp9 -pix_fmt yuva420p` → transparent WebM (+ audio when present)
-  - `ffmpeg ... -c:v prores_ks -profile:v 4 -pix_fmt yuva444p10le` → ProRes 4444 MOV (+ audio when present)
+  - `ffmpeg ... -c:v libvpx-vp9 -pix_fmt yuva420p` â†’ transparent WebM (+ audio when present)
+  - `ffmpeg ... -c:v prores_ks -profile:v 4 -pix_fmt yuva444p10le` â†’ ProRes 4444 MOV (+ audio when present)
   - This is the one-command alpha+audio handoff path: browser clip/film recording stays opaque.
 - **Lottie JSON (basic):** exports a Lottie 5.x document. Pure vector layers (vector shapes with a blank raster canvas, no FX/blend/mask/3D) become real Lottie shape layers (bezier path, solid/gradient fill, stroke, opacity, even-odd holes, variable-width stroke approximation) with basic timeline transform keyframes/camera mapping where available. Layers with raster content, rigs, symbols, text, masks, filter stacks, or blend modes are baked per frame through the shared contract as embedded PNG image slices with hold-accurate `ip`/`op` ticks; identical adjacent slices are merged. Complex tween easing graphs/non-linear camera and editable effect stacks are not native Lottie mappings (baked into pixels when needed).
 - **Metadata for game engines (one-click):** PNG Seq ZIP now includes `meta.json` automatically; Spritesheet export shows a **Save JSON metadata** button; Alpha video ZIP includes `meta.json` + encode scripts. `AvaExportExtras.buildSpritesheetMeta` / `buildSequenceMeta` (window API) still produce `flipbook-media-meta/1` for tooling.
@@ -1721,11 +1883,12 @@ Director Coach helps plan a scene as a checklist/overlay.
 ### 25.11 Export HTML (playback runtime)
 - **What:** standalone HTML playback file for the selected frame range.
 - **How:** frames are rendered through the shared deterministic contract (same as PNG/video sampling), then embedded as flattened images with simple play/pause/scrub.
-- **Limit:** not a full interactive/actions runtime.
+- **Audio (queue 36 pass 2):** when the scene has audio, the range mix is rendered offline with the shared mixdown engine and embedded as a WAV data URI in a hidden `<audio id="au">` element. The runtime starts/pauses audio with playback, seeks it on frame scrub, and restarts it on loop wrap; the footer notes "Audio mix included."
+- **Limit:** not a full interactive/actions runtime; embedded WAV makes longer ranges larger.
 
 ### 25.11 Export timing and audio behavior
 - Video frames are sampled continuously at scene FPS (fractional timeline interpolation included), with total duration and audio timing preserved.
-- Audio support depends on browser/export path.
+- Audio support depends on browser/export path. Fast MP4, WAV range sidecar and HTML playback share the offline mixdown engine; live MediaRecorder film recording captures the live audio graph.
 - Procedural scene-script scenes render from their script on playback/export and mix their `audio_cues` through the FX bus (honors FX volume, mute and pan).
 
 ### 25.12 Importing scene scripts and rig specs (procedural previews)
@@ -1738,7 +1901,7 @@ These are JSON descriptions rendered on demand, not editable frame data. Open th
 - **Scene-script dock** (appears under the timeline only while a script scene is active):
   - **Act buttons:** jump to each act's start frame.
   - **Restart:** jumps to step 0.
-  - **Speed buttons:** default 0.5× / 1× / 2× / 4× (from `playback_speeds`); changing speed mid-playback keeps the clock continuous (no jump).
+  - **Speed buttons:** default 0.5Ã— / 1Ã— / 2Ã— / 4Ã— (from `playback_speeds`); changing speed mid-playback keeps the clock continuous (no jump).
   - **PRINT SPEED strip:** one thumbnail per second of film time with follower count; thumbnails draw lazily and refresh after fonts load. Click a thumbnail or use the mouse wheel over the strip to jump to that second.
   - **Readout:** step/total, time/duration, current second, live follower count; active second and act auto-highlight and auto-scroll.
 - **Audio cues:** `audio_cues` entries accept `time_sec` / `time` / `sec` / `step`, or a `step_range` with `every_steps_before_55s` / `every_steps_after_55s`, plus `type` and `freq_hz`. Cues fire in playback and are included in exports through the FX bus.
@@ -1880,12 +2043,12 @@ If object is already drawn with others on same layer:
 4. Click **Add at this frame**.
 
 ### 27.9 Add dialogue and lip-sync
-1. Click **Dialogue** and import audio.
+1. Click **Dialogue** and import audio (or use a library item from the Assets > Audio tab, or Record from the microphone).
 2. Put mouth on its own layer.
-3. Capture mouth shapes using Shut/Small/Mid/Wide on frames showing each shape.
-4. Set From/To range.
+3. Capture mouth shapes using the 8 slots (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile) on frames showing each shape.
+4. Set From/To range (frames with holds use their real scene timing).
 5. Adjust Sensitivity.
-6. Click **Apply to range**.
+6. Click **Apply to range** (confirm overwrite). The viseme-v2 analyzer maps acoustic features to your saved shapes; shapes and metadata are saved in the project.
 
 ### 27.10 Add music and sound effects
 Music:
@@ -2106,7 +2269,10 @@ This is a compact inventory checklist of everything the app includes.
 - Dialogue/music/fx track import, effect clips at frames, waveform, volumes, mute, pan, scene fade, per-track solo/fade/trim, sound delay.
 
 ### Lip-sync
-- Mouth shape capture (Shut/Small/Mid/Wide), sensitivity, apply to range, clear shapes.
+- 8-slot mouth/viseme capture (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile), sensitivity, hold-aware viseme-v2 apply to range, clear shapes; saved shapes and metadata persist in project JSON.
+
+### Audio library and recording (queue 37 pass 2)
+- Assets > Audio tab: reusable audio asset library (name/kind/duration/size/usage), Use to Dialogue/Music/Fx track/Effect clip, Replace, Rename, Del; persisted in project JSON. Microphone Record row with target selector (WAV-normalised recordings join the library).
 
 ### Vector/SVG (advanced)
 - Vector fills/gradients, stroke style/width profiles, node/path editing, shape transform, SVG import/frame/sequence export.

@@ -43,6 +43,14 @@
     }
     return out;
   }
+  function snapLM(list) {
+    return (list || []).map(function (m) {
+      var o = cloneJSON(m) || {};
+      // Held layers store a live canvas in m.sc; JSON cloning turns it into {} and breaks render/undo.
+      if (m && m.sc && typeof m.sc.getContext === 'function') o.sc = m.sc;
+      return o;
+    });
+  }
   function snapClipList(arr) {
     return (arr || []).map(function (c) {
       var o = cloneJSON(c);
@@ -122,13 +130,16 @@
     return {
       f: cur.f, l: cur.l,
       frames: frames.map(snapFrame),
-      LM: cloneJSON(LM),
+      LM: snapLM(LM),
       CAM: cloneJSON((typeof CAM !== 'undefined' ? CAM : []) || []),
       FX: snapClipList(typeof FX !== 'undefined' ? FX : []),
       FLASHES: snapClipList(typeof FLASHES !== 'undefined' ? FLASHES : []),
       CAPS: snapClipList(typeof CAPS !== 'undefined' ? CAPS : []),
       TK: cloneJSON((typeof TK !== 'undefined' ? TK : (s && s.tk) || {}) || {}),
       layerTimeline: cloneJSON((s && s.layerTimeline) || {}),
+      components: cloneJSON((s && Array.isArray(s.components)) ? s.components : []),
+      inputs: cloneJSON((s && Array.isArray(s.inputs)) ? s.inputs : []),
+      preloader: cloneJSON(window.__preloaderSetting || null),
       bg: (typeof bg !== 'undefined' ? bg : (s && s.bg)),
       fps: s && s.fps ? s.fps : 12,
       refT: normRefT(refT),
@@ -155,7 +166,7 @@
     frames.length = 0;
     for (var i = 0; i < nf.length; i++) frames.push(nf[i]);
     LM.length = 0;
-    (snap.LM || []).forEach(function (m) { LM.push(cloneJSON(m)); });
+    snapLM(snap.LM || []).forEach(function (m) { LM.push(m); });
     CAM = cloneJSON(snap.CAM || []);
     FX = snapClipList(snap.FX || []);
     FLASHES = snapClipList(snap.FLASHES || []);
@@ -172,6 +183,12 @@
       if (snap.bg != null) sc.bg = snap.bg;
       if (snap.fps) sc.fps = snap.fps;
       if (Array.isArray(snap.waveMarkers)) sc.waveMarkers = cloneJSON(snap.waveMarkers);
+      if (Array.isArray(snap.components)) sc.components = cloneJSON(snap.components);
+      if (Array.isArray(snap.inputs)) sc.inputs = cloneJSON(snap.inputs);
+    }
+    if (Object.prototype.hasOwnProperty.call(snap, 'preloader')) {
+      if (typeof window.__setPreloaderSetting === 'function') window.__setPreloaderSetting(snap.preloader);
+      else window.__preloaderSetting = cloneJSON(snap.preloader);
     }
     if (snap.bg != null) bg = snap.bg;
     if ($('bgc')) $('bgc').value = bg;
@@ -1226,7 +1243,9 @@
     var laneTop = Hc >= 60 ? 52 : Math.max(0, Hc - 12);
     var laneH = Math.max(0, Hc - laneTop);
     var lrOn = !!window.__loopRegionMode;
-    if (laneH > 0 && (wmArr.length || lrOn)) {
+    var _audSt = window.__auditionState || null;
+    var audOn = !!(_audSt && _audSt.active);
+    if (laneH > 0 && (wmArr.length || lrOn || audOn)) {
       g.globalAlpha = 1;
       g.fillStyle = 'rgba(8,12,18,.76)';
       g.fillRect(0, laneTop, Wc, laneH);
@@ -1259,6 +1278,7 @@
         }
       });
     }
+    var _badgeLeft = Wc;
     if (laneH > 0 && lrOn) {
       var rfvEl = document.getElementById('rf'), rtvEl = document.getElementById('rt');
       var rfa = rfvEl && rfvEl.value ? Math.min(framesArr.length, Math.max(1, Math.round(+rfvEl.value))) - 1 : -1;
@@ -1266,6 +1286,7 @@
       var badge = (rfa >= 0 || rtb >= 0) ? ('LOOP f' + ((rfa >= 0 ? rfa : 0) + 1) + '-f' + ((rtb >= 0 ? rtb : framesArr.length - 1) + 1)) : 'LOOP REGION';
       var bw = badge.length * 5.4 + 8;
       var bx = Math.max(0, Wc - bw - 2);
+      _badgeLeft = bx;
       g.globalAlpha = 1;
       g.fillStyle = 'rgba(20,76,96,.92)';
       g.fillRect(bx, laneTop + 1.5, bw, 9.5);
@@ -1273,6 +1294,18 @@
       g.strokeRect(bx + 0.5, laneTop + 2, bw - 1, 8.5);
       g.fillStyle = '#bff6ff';
       g.fillText(badge, bx + 4, laneTop + 2.5);
+    }
+    if (laneH > 0 && audOn) {
+      var abadge = (_audSt.mode === 'range' ? 'AUDITION RANGE' : 'SCRUB AUDITION') + ' f' + ((+_audSt.fromFrame || 0) + 1) + '-f' + ((+_audSt.toFrame || 0) + 1) + (_audSt.loop ? ' loop' : '');
+      var abw = abadge.length * 5.4 + 8;
+      var abx = Math.max(2, _badgeLeft - abw - 2);
+      g.globalAlpha = 1;
+      g.fillStyle = 'rgba(96,58,16,.94)';
+      g.fillRect(abx, laneTop + 1.5, abw, 9.5);
+      g.strokeStyle = 'rgba(255,195,110,.92)';
+      g.strokeRect(abx + 0.5, laneTop + 2, abw - 1, 8.5);
+      g.fillStyle = '#ffe0b0';
+      g.fillText(abadge, abx + 4, laneTop + 2.5);
     }
     g.restore();
     try { refreshCueBar(); } catch (e) {}

@@ -20,6 +20,8 @@ async def main():
         await page.goto(INDEX, wait_until='load')
         await page.wait_for_function('() => window.__flipbookBooted === true', timeout=30000)
         await page.wait_for_timeout(500)
+        await page.click('.phase-tabs button[data-phase="phase-fx"]')
+        await page.wait_for_timeout(200)
 
         ok('filter stack UI exists', await page.evaluate("""() => !!(document.getElementById('fxStackAdd') && document.getElementById('fxStackList') && document.getElementById('fxStackClear'))"""))
         ok('no explicit fxStack initially', await page.evaluate("() => { const m=LM[cur.l]; return m && !Array.isArray(m.fxStack); }"))

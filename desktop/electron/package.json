@@ -1,0 +1,56 @@
+{
+  "name": "flipbook-studio-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional Electron desktop shell for Flipbook Studio (local-first wrapper around the offline web app).",
+  "main": "main.cjs",
+  "scripts": {
+    "stage": "node ../../scripts/stage_desktop.js",
+    "start": "npm run stage && electron .",
+    "dist": "npm run stage && electron-builder",
+    "dist:win": "npm run stage && electron-builder --win",
+    "dist:mac": "npm run stage && electron-builder --mac",
+    "dist:linux": "npm run stage && electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "studio.flipbook.desktop",
+    "productName": "Flipbook Studio",
+    "artifactName": "Flipbook-Studio-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "web/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.graphics-design"
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Graphics"
+    },
+    "fileAssociations": [
+      {
+        "ext": "flipbook.json",
+        "name": "Flipbook Studio Project",
+        "description": "Flipbook Studio project",
+        "role": "Editor",
+        "mimeType": "application/x-flipbook-project"
+      }
+    ]
+  }
+}

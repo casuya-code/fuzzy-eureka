@@ -41,6 +41,8 @@ page.evaluate("""() => {
   const orig = URL.createObjectURL.bind(URL);
   URL.createObjectURL = b => { if (b instanceof Blob) window.__blobs.push(b); return orig(b); };
 }""")
+page.click('[data-menu="projectMenu"]')
+page.wait_for_selector('#psv', state='visible', timeout=5000)
 page.click('#psv')
 page.wait_for_function("() => document.getElementById('info')?.textContent === 'Project saved'", timeout=15000)
 data = page.evaluate("""async () => {

@@ -848,6 +848,7 @@
 
   /* ---------------- Audio WAV sidecar (for GIF/APNG/alpha bundles) ---------------- */
   function audioBufferToWav(buffer){
+    if(window.AvaAudioMix&&window.AvaAudioMix.audioBufferToWav) return window.AvaAudioMix.audioBufferToWav(buffer);
     const numCh=Math.min(2, Math.max(1, buffer.numberOfChannels||1));
     const sr=buffer.sampleRate||48000;
     const len=buffer.length|0;
@@ -870,89 +871,19 @@
 
   async function renderSceneRangeAudioWav(scene,startFrame,endFrame){
     try{ if(typeof ensureAudioReady==='function') await ensureAudioReady(scene); }catch(_){ }
-    const hasA = !!(scene && (scene.auD||scene.au2D||scene.au3D||((scene.fx||[]).some(c=>c&& (c.d||c.b)))||(scene._sceneScript&&scene._sceneScript.audioCues&&scene._sceneScript.audioCues.length)));
-    if(!hasA || typeof OfflineAudioContext==='undefined') return null;
-    const SR=48000; const fps=+(scene&&scene.fps)||12;
-    const a=Math.max(0,startFrame|0); const b=Math.max(a,endFrame|0);
-    let ts=0; for(let i=0;i<a && scene.frames&&scene.frames[i];i++) ts+=Math.max(1,+scene.frames[i].h||1)/fps;
-    let dur=0; for(let i=a;i<=b&&scene.frames&&scene.frames[i];i++) dur+=Math.max(1,+scene.frames[i].h||1)/fps;
-    if(!(dur>0)) return null;
-    let sceneDur=0; for(const fr of (scene.frames||[])) sceneDur+=Math.max(1,+fr.h||1)/fps;
-    const off=new OfflineAudioContext(2,Math.max(1,Math.ceil(dur*SR)),SR);
-    const dec=async u=>{ try{ const bin=atob(String(u).split(',')[1]||''); const arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i); return await off.decodeAudioData(arr.buffer.slice(0)); }catch(_){ return null; } };
-    const amix=(window.AvaAudioMix?window.AvaAudioMix.normAmix(scene.amix):null);
     const AM=window.AvaAudioMix;
-    const trk=[
-      {u:scene.auD,key:'d',d:scene.d1||0,vol:(scene.dv==null?100:scene.dv)/100,muted:!!scene.dm,pan:(+scene.dp||0)/100},
-      {u:scene.au2D,key:'m',d:scene.d2||0,vol:(scene.mv==null?40:scene.mv)/100,muted:!!scene.mm,pan:(+scene.mpan||0)/100},
-      {u:scene.au3D,key:'f',d:scene.d3||0,vol:(scene.fv==null?70:scene.fv)/100,muted:!!scene.fm,pan:(+scene.fp||0)/100}
-    ];
-    for(const t of trk){
-      if(!t.u) continue;
-      if(AM && !AM.audible(amix,t.key,t.muted)) continue;
-      if(!AM && t.muted) continue;
-      const buf=await dec(t.u); if(!buf) continue;
-      if(AM){
-        const p2=AM.plan({key:t.key,amix,muted:t.muted,vol:t.vol,delay:t.d,sourceDur:buf.duration,sceneDur,afIn:+scene.afIn||0,afOut:+scene.afOut||0});
-        if(!p2.audible) continue;
-        const sl=AM.slice(p2,ts,ts+dur); if(sl.silent) continue;
-        const src=off.createBufferSource(); src.buffer=buf;
-        const gn=off.createGain();
-        for(let pi=0; pi<sl.points.length; pi++){ const pt=sl.points[pi]; const tt=Math.max(0,pt[0]); const gv=Math.max(0,+pt[1]||0); if(pi===0) gn.gain.setValueAtTime(gv,tt); else gn.gain.linearRampToValueAtTime(gv,tt); }
-        src.connect(gn); let outNode=gn;
-        if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,t.pan||0)); gn.connect(pn); outNode=pn; }
-        outNode.connect(off.destination);
-        const qSamp=(v)=>Math.round(v*SR)/SR;
-        const startAt=qSamp(Math.max(0,sl.at)); const stopAt=qSamp(Math.max(startAt,sl.at+sl.dur)); const offS=qSamp(Math.max(0,sl.offset));
-        if(stopAt > startAt + (1/SR)){ try{ src.start(startAt,offS); src.stop(stopAt); }catch(_){} }
-        continue;
-      }
-      const src=off.createBufferSource(); src.buffer=buf; const gn=off.createGain();
-      const st=Math.max(0,t.d-ts), en=dur; if(en<=st) continue;
-      gn.gain.setValueAtTime(t.vol,st); src.connect(gn); let outNode=gn;
-      if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,t.pan||0)); gn.connect(pn); outNode=pn; }
-      outNode.connect(off.destination); try{ src.start(st,0); src.stop(en); }catch(_){ }
-    }
-    const fOn = AM ? (AM.audible(amix,'f',!!scene.fm) && scene.fxOn!==false) : (scene.fxOn!==false && !scene.fm);
-    const fvol = (scene.fv==null?70:+scene.fv)/100;
-    for(const c of (scene.fx||[])){
-      if(!c||(!c.d&&!c.b)||!fOn) continue;
-      const buf=c.b||await dec(c.d); if(!buf) continue;
-      const startInScene=((+c.f||0))/fps;
-      if(AM){
-        const cp=AM.clipPlan({clip:c,start:startInScene,sourceDur:buf.duration,sceneDur,trackVol:fvol,trackMuted:!fOn,amix,afIn:+scene.afIn||0,afOut:+scene.afOut||0});
-        if(!cp.audible) continue;
-        const sl=AM.slice(cp,ts,ts+dur); if(sl.silent) continue;
-        const src=off.createBufferSource();src.buffer=buf;const gn=off.createGain();
-        for(let pi=0;pi<sl.points.length;pi++){const pt=sl.points[pi];const tt=Math.max(0,pt[0]);const gv=Math.max(0,+pt[1]||0);if(pi===0)gn.gain.setValueAtTime(gv,tt);else gn.gain.linearRampToValueAtTime(gv,tt)}
-        src.connect(gn);let outNode=gn;if(off.createStereoPanner){const pn=off.createStereoPanner();pn.pan.value=Math.max(-1,Math.min(1,(+scene.fp||0)/100));gn.connect(pn);outNode=pn}outNode.connect(off.destination);
-        const qSamp=(v)=>Math.round(v*SR)/SR;const startAt=qSamp(Math.max(0,sl.at));const stopAt=qSamp(Math.max(startAt,sl.at+sl.dur));const offS=qSamp(Math.max(0,sl.offset));
-        if(stopAt>startAt+(1/SR)){try{src.start(startAt,offS);src.stop(stopAt)}catch(_){}}
-      } else {
-        const cDur=Math.max(0,+c.dur||buf.duration||0);const when=startInScene-ts;const st=Math.max(0,when);const en=Math.min(dur,Math.max(0,when+cDur));
-        if(en>st+1e-4){const src=off.createBufferSource();src.buffer=buf;const gn=off.createGain();let cv=(c.v==null?1:+c.v);if(!Number.isFinite(cv))cv=1;if(cv>1.5)cv=cv/100;gn.gain.value=Math.max(0,cv)*fvol;src.connect(gn);gn.connect(off.destination);try{src.start(st,Math.max(0,st-when),en-st);src.stop(en)}catch(_){}}
-      }
-    }
+    const hasA = AM&&AM.hasSceneAudio ? AM.hasSceneAudio(scene) : !!(scene && (scene.auD||scene.au2D||scene.au3D||((scene.fx||[]).some(c=>c&& (c.d||c.b)))||(scene._sceneScript&&scene._sceneScript.audioCues&&scene._sceneScript.audioCues.length)));
+    if(!hasA || typeof OfflineAudioContext==='undefined') return null;
+    if(!AM||!AM.renderOfflineMix||!AM.audioBufferToWav) return null;
+    const a=Math.max(0,startFrame|0); const b=Math.max(a,endFrame|0);
     try{
-      if(scene._sceneScript && scene._sceneScript.audioCues && scene._sceneScript.audioCues.length && typeof _viralScheduleCues==='function'){
-        if(AM){
-          const cp=AM.plan({key:'f',amix,muted:!!scene.fm,vol:fvol,delay:0,sourceDur:sceneDur,sceneDur,afIn:+scene.afIn||0,afOut:+scene.afOut||0});
-          const pts=cp.audible?AM.breakpoints(cp,ts,ts+dur,1):[];
-          if(pts.length){
-            const cg=off.createGain(); let first=true;
-            for(const pt of pts){ const tt=Math.max(0,pt[0]-ts); const gv=Math.max(0,+pt[1]||0); if(first){ cg.gain.setValueAtTime(gv,tt); first=false; } else cg.gain.linearRampToValueAtTime(gv,tt); }
-            let outNode=cg; if(off.createStereoPanner){ const pn=off.createStereoPanner(); pn.pan.value=Math.max(-1,Math.min(1,(+scene.fp||0)/100)); cg.connect(pn); outNode=pn; }
-            outNode.connect(off.destination);
-            _viralScheduleCues(off, scene._sceneScript, -ts, ts, ts+dur, cg);
-          }
-        } else if(fOn){ _viralScheduleCues(off, scene._sceneScript, -ts, ts, ts+dur, off.destination); }
-      }
-    }catch(_){ }
-    const rendered=await off.startRendering();
-    return audioBufferToWav(rendered);
+      const rendered=await AM.renderOfflineMix([{s:scene,a:a,b:b}],{sampleRate:48000});
+      if(!rendered||!rendered.length) return null;
+      return AM.audioBufferToWav(rendered);
+    }catch(e){ console.error(e); return null; }
   }
 
-  window.__renderSceneRangeAudioWav = renderSceneRangeAudioWav;
+  if (typeof window !== 'undefined') window.__renderSceneRangeAudioWav = renderSceneRangeAudioWav;
   function appendAudioButton(filename){
     const body=document.getElementById('mb'); if(!body) return;
     const btn=document.createElement('button'); btn.type='button'; btn.textContent='Save audio WAV (range)';
@@ -1375,7 +1306,7 @@
       if (typeof show === 'function') show(div, 'Lottie export (basic): vector layers become Lottie shape layers; raster/rig/text/effects layers are embedded as per-frame PNG image slices with hold timing. Holes, variable-width strokes, masks and advanced filters are not mapped.', { b: blob, n: name });
       if (info) info.textContent = 'Lottie JSON exported (' + doc.layers.length + ' layers).';
       if (typeof flash === 'function') flash('Lottie JSON exported');
-      window.__lastLottieExport = doc;
+      if (typeof window !== 'undefined') window.__lastLottieExport = doc;
       return doc;
     } catch (e) {
       console.error(e);

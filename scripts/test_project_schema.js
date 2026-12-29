@@ -228,4 +228,72 @@ assert.strictEqual(res.ok, true, res.errors.join('; '));
 assert.deepStrictEqual(res.project.scenes[0].frames.map(f => !!f.poseKey), [true, false, true]);
 const poseFin = S.finalize(clone(res.project));
 assert.deepStrictEqual(poseFin.scenes[0].frames.map(f => !!f.poseKey), [true, false, true]);
+
+// --- audio asset library + 8-slot mouth persistence normalization (queue 37 pass 2) ---
+const wavUri = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
+let audioProj = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  audioAssets: [
+    { id: 'a1', n: 'Voice', d: wavUri, mime: 'audio/wav', dur: 1.5, size: 44, kind: 'recording' },
+    { id: 'a2', n: 'Bad', d: 'data:text/plain;base64,AAAA' },
+    { id: 'a3', n: 'Silent', d: wavUri }
+  ],
+  scenes: [Object.assign(scene1(), { mouth: ['x', 'y'] })]
+};
+res = S.prepare(clone(audioProj));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.audioAssets.length, 2);
+assert.deepStrictEqual(res.project.audioAssets.map(a => a.id), ['a1', 'a3']);
+assert.strictEqual(res.project.audioAssets[0].n, 'Voice');
+assert.strictEqual(res.project.audioAssets[0].kind, 'recording');
+assert.ok(Math.abs(res.project.audioAssets[0].dur - 1.5) < 1e-9);
+assert.strictEqual(res.project.scenes[0].mouth.length, 8);
+assert.strictEqual(res.project.scenes[0].mouth[0], 'x');
+assert.strictEqual(res.project.scenes[0].mouth[7], '');
+let manyMouth = { v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [Object.assign(scene1(), { mouth: ['1','2','3','4','5','6','7','8','9'] })] };
+res = S.prepare(manyMouth);
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.scenes[0].mouth.length, 8);
+const audioFin = S.finalize(clone(res.project));
+assert.ok(Array.isArray(audioFin.audioAssets));
+let badAudioProj = { v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, audioAssets: { nope: true }, scenes: [scene1()] };
+res = S.prepare(badAudioProj);
+// prepare silently replaces non-array audioAssets, but validate reports it as damaged
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.ok(Array.isArray(res.project.audioAssets));
+
+
+// --- saved styles normalization (queue 38 pass 1) ---
+let styleProj = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  styles: [
+    { name: ' Hero ink ', settings: { col: '#ff0000', sz: 12, sm: 55, txtOutline: true, drawMode: 'merge-raster', extra: { nested: 1 }, bad: null } },
+    { name: '', settings: { col: '#000000' } },
+    { name: 'Bad settings', settings: 'nope' },
+    null,
+    { name: 'MaxLen', settings: { col: 'x'.repeat(200) } }
+  ],
+  scenes: [scene1()]
+};
+res = S.prepare(clone(styleProj));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.styles.length, 4);
+assert.strictEqual(res.project.styles[0].name, 'Hero ink');
+assert.deepStrictEqual(res.project.styles[0].settings, { col: '#ff0000', sz: 12, sm: 55, txtOutline: true, drawMode: 'merge-raster' });
+assert.strictEqual(res.project.styles[1].name, 'Style 2');
+assert.deepStrictEqual(res.project.styles[1].settings, { col: '#000000' });
+assert.strictEqual(res.project.styles[2].name, 'Bad settings');
+assert.deepStrictEqual(res.project.styles[2].settings, {}); // Bad settings -> empty object
+assert.strictEqual(res.project.styles[3].name, 'MaxLen');
+assert.strictEqual(res.project.styles[3].settings.col.length, 80);
+const styleFin = S.finalize(clone(res.project));
+assert.ok(Array.isArray(styleFin.styles));
+let noStyles = { v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [scene1()] };
+res = S.prepare(noStyles);
+assert.deepStrictEqual(res.project.styles, []);
+let badStyles = { v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, styles: { oops: true }, scenes: [scene1()] };
+res = S.prepare(badStyles);
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.deepStrictEqual(res.project.styles, []);
+
 console.log('PROJECT SCHEMA TESTS PASSED');

@@ -181,4 +181,122 @@ approx(AM.gainAt(cAf, 1), 0.5); // half-way through scene fade-in at t=1
 approx(AM.gainAt(cAf, 2), 1);
 approx(AM.gainAt(cAf, 4.5), 0.5);
 
+// ---- hold-aware frame timing helpers ----
+const scene = { fps: 10, frames: [{ h: 2 }, { h: 1 }, { h: 1 }, { h: 1 }, { h: 2 }, { h: 1 }] };
+approx(AM.frameTime(scene, 0), 0);
+approx(AM.frameTime(scene, 1), 0.2);
+approx(AM.frameTime(scene, 4), 0.5);
+approx(AM.frameTime(scene, 5), 0.7);
+approx(AM.frameTime(scene, 99), 0.8);
+approx(AM.frameTime(null, 2), 0);
+const fr = AM.frameRange(scene, 2, 4);
+assert.deepStrictEqual({ a: fr.a, b: fr.b, fps: fr.fps }, { a: 2, b: 4, fps: 10 });
+approx(fr.from, 0.3); approx(fr.dur, 0.4); approx(fr.sceneDur, 0.8);
+const frClamp = AM.frameRange(scene, -3, 99);
+assert.deepStrictEqual({ a: frClamp.a, b: frClamp.b }, { a: 0, b: 5 });
+approx(frClamp.from, 0); approx(frClamp.dur, 0.8);
+const frEmpty = AM.frameRange({ fps: 12, frames: [] }, 0, 0);
+approx(frEmpty.dur, 0); approx(frEmpty.sceneDur, 0);
+
+
+// ---- viseme / phoneme-style lip-sync analysis (queue 37 pass 2) ----
+const LS = AM.lipSync;
+assert.ok(LS && typeof LS.classify === 'function' && typeof LS.analyze === 'function');
+assert.deepStrictEqual(LS.VISEMES, ['Shut', 'Small', 'Mid', 'Wide', 'Round', 'Teeth', 'Frown', 'Smile']);
+const lipCases = [
+  ['Shut', { amp: 0.01, lowRatio: .3, highRatio: .2, midRatio: .5, zcr: .01, slope: 0 }],
+  ['Small', { amp: 0.16, lowRatio: .3, highRatio: .25, midRatio: .45, zcr: .04, slope: 0 }],
+  ['Mid', { amp: 0.44, lowRatio: .25, highRatio: .20, midRatio: .55, zcr: .05, slope: 0 }],
+  ['Wide', { amp: 0.85, lowRatio: .22, highRatio: .20, midRatio: .58, zcr: .05, slope: 0 }],
+  ['Round', { amp: 0.5, lowRatio: .85, highRatio: .05, midRatio: .10, zcr: .02, slope: 0 }],
+  ['Teeth', { amp: 0.4, lowRatio: .08, highRatio: .72, midRatio: .20, zcr: .15, slope: 0 }],
+  ['Frown', { amp: 0.35, lowRatio: .52, highRatio: .12, midRatio: .36, zcr: .03, slope: -.25 }],
+  ['Smile', { amp: 0.5, lowRatio: .18, highRatio: .35, midRatio: .47, zcr: .07, slope: .25 }]
+];
+for (const [want, f] of lipCases) {
+  const r = LS.classify(f, null, 1);
+  assert.strictEqual(r.name, want, 'classify ' + want);
+  assert.strictEqual(r.viseme, LS.VISEMES.indexOf(want));
+  assert.ok(r.scores.length === 8 && r.confidence >= 0);
+}
+// previous-viseme hysteresis bonus keeps a tie on the prior shape
+const tie = { amp: 0.2, lowRatio: .3, highRatio: .2, midRatio: .5, zcr: .04, slope: 0 };
+const first = LS.classify(tie, null, 1).viseme;
+const held = LS.classify(tie, first, 1).viseme;
+assert.strictEqual(held, first);
+// fallback slot selection prefers the requested viseme then its map order
+assert.strictEqual(LS.fallbackSlot(3, [1, 1, 1, 1, 0, 0, 0, 0]), 3);
+assert.strictEqual(LS.fallbackSlot(3, [1, 1, 1, 0, 0, 0, 0, 0]), 2);
+assert.strictEqual(LS.fallbackSlot(4, [1, 0, 0, 0, 0, 0, 0, 0]), 0);
+assert.strictEqual(LS.fallbackSlot(4, [0, 0, 0, 0, 0, 0, 0, 0]), -1);
+// synthetic signal analysis: silence closes the mouth, low tone rounds, bright tone widens
+const lipSr = 8000, lipN = lipSr;
+function lipTone(freq, amp) { const a = new Float32Array(lipN); for (let i = 0; i < lipN; i++) a[i] = amp * Math.sin(2 * Math.PI * freq * i / lipSr); return a; }
+const silent = LS.analyze(new Float32Array(lipN), lipSr, { fps: 12 });
+assert.strictEqual(silent.count, 12);
+assert.ok(silent.visemes.every(v => v === 0), 'silence -> Shut');
+const low = LS.analyze(lipTone(150, 0.8), lipSr, { fps: 12 });
+assert.ok(low.visemes.some(v => v === 4), 'low tone -> Round');
+const bright = LS.analyze(lipTone(3000, 0.8), lipSr, { fps: 12 });
+assert.ok(bright.visemes.every(v => v === 3 || v === 5 || v === 7), 'bright tone -> wide/teeth/smile');
+assert.ok(low.frames[0].lowRatio > 0.8 && low.frames[0].highRatio < 0.05);
+assert.ok(bright.frames[0].highRatio > low.frames[0].highRatio);
+// range/start/end slicing and sensitivity clamp
+const part = LS.analyze(lipTone(150, 0.8), lipSr, { fps: 10, start: 0.2, end: 0.6, sensitivity: 2 });
+assert.strictEqual(part.count, 4);
+assert.ok(part.frames.every(f => f.amp >= 0));
+const featA = LS.extractFeatures(lipTone(150, 0.8), lipSr, 0, 0.5);
+const featB = LS.extractFeatures(lipTone(150, 0.8), lipSr, 0.5, 0.5);
+assert.ok(featA.rms > 0.5 && featB.rms === 0 && featB.zcr === 0);
+
+// ---- queue 14 pass 2: sync-mode windows (event/start/stop/stream) ----
+assert.deepStrictEqual(AM.SYNC_MODES, ['event', 'start', 'stop', 'stream']);
+assert.strictEqual(AM.normSync('stream'), 'stream');
+assert.strictEqual(AM.normSync('START'), 'start');
+assert.strictEqual(AM.normSync('stop'), 'stop');
+assert.strictEqual(AM.normSync('event'), 'event');
+assert.strictEqual(AM.normSync('bogus'), 'event');
+assert.strictEqual(AM.normSync(null), 'event');
+const pSync = AM.plan({ key: 'd', amix: empty, vol: 1, delay: 1, sourceDur: 3, sceneDur: 5, afIn: 0, afOut: 0 });
+// stream (also legacy default when mode omitted): picks up mid-clip at matching source offset
+const syStream = AM.slice(pSync, 2.5, 5, 'stream');
+assert.strictEqual(syStream.silent, false);
+assert.strictEqual(syStream.mode, 'stream');
+approx(syStream.at, 0); approx(syStream.dur, 1.5); approx(syStream.offset, 1.5);
+const syLegacy = AM.slice(pSync, 2.5, 5);
+assert.strictEqual(syLegacy.silent, false);
+assert.strictEqual(syLegacy.mode, 'stream');
+approx(syLegacy.offset, 1.5);
+// event/start: trigger-only; no pickup when the play/export window starts after the clip start
+for (const mode of ['event', 'start']) {
+  const mid = AM.slice(pSync, 2.5, 5, mode);
+  assert.strictEqual(mid.silent, true, mode + ' must not pick up mid-clip');
+  assert.strictEqual(mid.mode, mode);
+  const full = AM.slice(pSync, 0, 5, mode);
+  assert.strictEqual(full.silent, false, mode + ' triggers from scene start');
+  approx(full.at, 1); approx(full.dur, 3); approx(full.offset, 0);
+  const atStart = AM.slice(pSync, 1, 5, mode);
+  assert.strictEqual(atStart.silent, false, mode + ' triggers exactly at clip start');
+  approx(atStart.at, 0); approx(atStart.dur, 3); approx(atStart.offset, 0);
+  const early = AM.slice(pSync, 0, 2, mode);
+  assert.strictEqual(early.silent, false);
+  approx(early.at, 1); approx(early.dur, 1); approx(early.offset, 0);
+  const before = AM.slice(pSync, 0, 0.5, mode);
+  assert.strictEqual(before.silent, true, mode + ' is silent before trigger');
+}
+// stop: stop marker emits no audio in the single-clip-per-track model
+const syStop = AM.slice(pSync, 0, 5, 'stop');
+assert.strictEqual(syStop.silent, true);
+assert.strictEqual(syStop.mode, 'stop');
+assert.deepStrictEqual(syStop.points, []);
+// FX clip plans use the same trigger/no-pickup rules
+const cSync = AM.clipPlan({ clip: { dur: 0.4, v: 1 }, start: 1, sourceDur: 2, sceneDur: 5 });
+assert.strictEqual(AM.slice(cSync, 1.2, 5, 'stream').silent, false);
+assert.strictEqual(AM.slice(cSync, 1.2, 5, 'event').silent, true);
+assert.strictEqual(AM.slice(cSync, 1.2, 5, 'start').silent, true);
+assert.strictEqual(AM.slice(cSync, 1.2, 5, 'stop').silent, true);
+assert.strictEqual(AM.slice(cSync, 0.2, 5, 'event').silent, false);
+approx(AM.slice(cSync, 0.2, 5, 'event').at, 0.8);
+approx(AM.slice(cSync, 0, 5, 'event').at, 1);
+
 console.log('Audio mix engine tests OK.');

@@ -32,6 +32,8 @@ page.evaluate("""() => {
 
 page.set_input_files('#pif', PROJECT)
 page.wait_for_function("() => document.getElementById('info')?.textContent === 'Project opened'", timeout=30000)
+page.click('[data-menu="projectMenu"]')
+page.wait_for_selector('#psv', state='visible', timeout=5000)
 page.click('#psv')
 page.wait_for_function("() => document.getElementById('info')?.textContent === 'Project saved'", timeout=15000)
 
@@ -85,6 +87,8 @@ assert restored == {'layers': ['1'], 'x': 10}
 
 page.evaluate("() => document.getElementById('sa').click()")
 assert page.evaluate("() => Object.keys(TK).length") == 0
+page.click('[data-menu="sceneMenu"]')
+page.wait_for_selector('#sc', state='visible', timeout=5000)
 page.select_option('#sc', '0')
 assert page.evaluate("() => TK[1]?.[0]?.[4]") == 10
 

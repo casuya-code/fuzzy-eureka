@@ -36,7 +36,40 @@
     _countdownIv: null,
     _recordTimer: null,
     busy: false,
+    aiRequested: false,
+    lastMetrics: null,
+    localAssets: null,
+    lastPlan: null,
+    lastCaptureLabel: null,
+    qaResult: null,
   };
+
+  function getQA(){
+    try{ return (typeof window !== 'undefined' && window.AvaPoseCaptureQA) ? window.AvaPoseCaptureQA : null; }catch(e){ return null; }
+  }
+  function stageW(){ return (typeof W !== 'undefined' && W) ? W : 960; }
+  function stageH(){ return (typeof H !== 'undefined' && H) ? H : 540; }
+  function sourceAspect(){
+    try{
+      if(state.sourceKind === 'video' && video && video.videoWidth > 0 && video.videoHeight > 0) return video.videoWidth / video.videoHeight;
+      if(state.sourceKind === 'image' && state.imageEl && state.imageEl.naturalWidth > 0 && state.imageEl.naturalHeight > 0) return state.imageEl.naturalWidth / state.imageEl.naturalHeight;
+    }catch(e){}
+    return stageW() / stageH();
+  }
+  function numVal(id, def){
+    const el = $id(id);
+    if(!el) return def;
+    const v = parseFloat(el.value);
+    return Number.isFinite(v) ? v : def;
+  }
+  function poseCollapsed(p){
+    const QA = getQA();
+    if(QA && QA.poseCollapsed) return QA.poseCollapsed(p, stageW(), stageH());
+    if(!p || !p.j) return true;
+    const n = p.j.neck, h = p.j.hip;
+    if(!n || !h) return true;
+    return Math.hypot(n.x - h.x, n.y - h.y) < Math.min(stageW(), stageH()) * 0.035;
+  }
 
   function setStatus(text){ if(statusEl) statusEl.textContent = text; }
   function setMsg(text, kind){
@@ -54,9 +87,16 @@
   function showModal(on){
     modal.classList.toggle('show', !!on);
     modal.setAttribute('aria-hidden', on ? 'false' : 'true');
-    if(on){ setMsg('Ready. Click Load AI, then start camera or upload a video/image.'); setProgress('Idle',0,0); }
+    if(on){
+      setMsg('Ready. Click Load AI, then start camera or upload a video/image.');
+      setProgress('Idle',0,0);
+      probeLocalAssets().then(()=>refreshQaUI());
+    }
   }
   function ui(){
+    const startRaw = numVal('poseCapStart', 0);
+    const endEl = $id('poseCapEnd');
+    const endRaw = endEl ? parseFloat(endEl.value) : NaN;
     return {
       source: $id('poseCapSource').value,
       fps: Math.max(4, Math.min(30, +$id('poseCapFps').value || 10)),
@@ -66,6 +106,14 @@
       mirror: !!$id('poseCapMirror').checked,
       insert: $id('poseCapInsert').value,
       autoKey: !!$id('poseCapAutoKey').checked,
+      assetMode: $id('poseCapAssetMode') ? $id('poseCapAssetMode').value : 'auto',
+      preset: $id('poseCapPreset') ? $id('poseCapPreset').value : 'full',
+      anchor: $id('poseCapAnchor') ? $id('poseCapAnchor').value : 'center',
+      scale: Math.max(0.4, Math.min(2.5, numVal('poseCapScale', 100) / 100)),
+      startTime: Math.max(0, startRaw),
+      endTime: Number.isFinite(endRaw) && endEl && endEl.value !== '' ? Math.max(0, endRaw) : null,
+      frameStep: Math.max(1, Math.min(10, Math.round(numVal('poseCapStep', 1)))),
+      seekTime: Math.max(0, numVal('poseCapSeek', 0)),
     };
   }
 
@@ -107,32 +155,35 @@
   async function ensureLandmarker(){
     if(state.landmarker) return state.landmarker;
     if(state.loading) return state.loading;
+    state.aiRequested = true;
     state.loading = (async()=>{
       setStatus('Loading AI...');
       setMsg('Loading AI model (on-device). First load may take a few seconds...');
       setProgress('Loading AI model', 0, 1);
-      const sources = [
+      const QA = getQA();
+      const mode = ui().assetMode;
+      const sources = (QA && QA.assetSources) ? QA.assetSources(mode) : [
         { base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14', model:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task' },
         { base:'./js/vendor/mediapipe/wasm', model:'./js/vendor/mediapipe/pose_landmarker_lite.task', local:true }
       ];
       let vision=null, fileset=null, modelAssetPath=null, wasmBase=null, lastErr=null;
+      const tried = [];
       for(const src of sources){
         try{
-          if(src.local){
-            vision = await import('./js/vendor/mediapipe/vision_bundle.mjs');
-            fileset = await vision.FilesetResolver.forVisionTasks(src.base);
-            modelAssetPath = src.model;
-            wasmBase = src.base;
-          } else {
-            vision = await import(src.base + '/vision_bundle.mjs');
-            fileset = await vision.FilesetResolver.forVisionTasks(src.base + '/wasm');
-            modelAssetPath = src.model;
-            wasmBase = src.base + '/wasm';
-          }
+          tried.push(src.id || (src.local ? 'local' : 'cdn'));
+          const bundleUrl = src.bundle || (src.local ? './js/vendor/mediapipe/vision_bundle.mjs' : (src.base + '/vision_bundle.mjs'));
+          const wasmUrl = src.wasmBase || (src.local ? './js/vendor/mediapipe/wasm' : (src.base + '/wasm'));
+          vision = await import(bundleUrl);
+          fileset = await vision.FilesetResolver.forVisionTasks(wasmUrl);
+          modelAssetPath = src.model;
+          wasmBase = wasmUrl;
           if(vision && fileset) break;
         }catch(e){ lastErr=e; vision=null; fileset=null; }
       }
-      if(!vision || !fileset) throw (lastErr || new Error('Could not load MediaPipe assets. Check internet or add local files under js/vendor/mediapipe/.'));
+      if(!vision || !fileset) {
+        const modeHint = mode === 'local' ? ' Local-only mode requires js/vendor/mediapipe assets served over http/localhost.' : ' Check internet/CDN access or local js/vendor/mediapipe files.';
+        throw new Error((lastErr && lastErr.message ? lastErr.message : 'Could not load MediaPipe assets.') + modeHint);
+      }
       state.vision = vision;
       state.modelAssetPath = modelAssetPath;
       state.wasmBase = wasmBase || ((modelAssetPath && modelAssetPath.startsWith('./js/vendor/')) ? './js/vendor/mediapipe/wasm' : 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
@@ -156,12 +207,13 @@
         state.landmarker = await vision.PoseLandmarker.createFromOptions(fileset, baseOpts);
       }
       setStatus('AI ready');
-      setMsg('AI loaded. Start camera or upload a video/image, then Preview pose or Record.', 'ok');
+      setMsg('AI loaded' + (tried.length ? ' (' + tried.join(' → ') + ')' : '') + '. Start camera or upload a video/image, then Preview pose or Record.', 'ok');
       setProgress('AI ready', 1, 1);
+      refreshQaUI();
       return state.landmarker;
     })();
     try{ return await state.loading; }
-    finally{ if(!state.landmarker) { state.loading = null; setStatus('AI not loaded'); } }
+    finally{ if(!state.landmarker) { state.loading = null; setStatus('AI not loaded'); refreshQaUI(); } }
   }
 
   function activeRigLayer(){
@@ -218,6 +270,22 @@
   function mid(a,b){ if(!a||!b) return null; return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,v:Math.min(a.v||0,b.v||0)}; }
 
   function mapLandmarksToPose(lms, li, fi, opts){
+    const QA = getQA();
+    if(QA && QA.mapLandmarksToPose){
+      const base = basePose(li, fi);
+      const prev = (state.smoothed && state.smoothed._li === li) ? state.smoothed : null;
+      const res = QA.mapLandmarksToPose(lms, base, Object.assign({}, opts, {
+        li: li, W: stageW(), H: stageH(), prev: prev,
+        aspect: (opts && opts.aspect) || sourceAspect()
+      }));
+      state.lastMetrics = res ? res.metrics : null;
+      if(res && res.pose){
+        state.smoothed = clonePose(res.pose); state.smoothed._li = li;
+        state.lastGoodPose = clonePose(res.pose);
+        return res.pose;
+      }
+      return null;
+    }
     const conf = opts.conf;
     const pose = basePose(li, fi);
     if(!pose || !pose.j) return null;
@@ -304,7 +372,7 @@
     if(src.rSh && (src.rSh.v||0) < conf && prev && prev.j && prev.j.rSh) out.j.rSh = {x:prev.j.rSh.x,y:prev.j.rSh.y};
     if(src.hip && (src.hip.v||0) < conf && prev && prev.j && prev.j.hip) out.j.hip = {x:prev.j.hip.x,y:prev.j.hip.y};
 
-    if(poseLooksCollapsed(out)) return null;
+    if(poseCollapsed(out)) return null;
     out._li = li;
     state.smoothed = clonePose(out);
     state.smoothed._li = li;
@@ -339,7 +407,7 @@
     ctxPrev.restore();
     if(label){
       ctxPrev.fillStyle = 'rgba(0,0,0,.45)';
-      ctxPrev.fillRect(8,8,220,24);
+      ctxPrev.fillRect(8,8,Math.min(Wc-16, Math.max(220, label.length * 7 + 20)),24);
       ctxPrev.fillStyle = '#eaf2fb';
       ctxPrev.font = '12px sans-serif';
       ctxPrev.fillText(label, 14, 24);
@@ -382,16 +450,27 @@
     }
     drawOverlay(result);
     const lms = result && result.landmarks && result.landmarks[0];
-    if(!lms) { drawPreviewPose(state.lastGoodPose, 'No person detected (holding last pose)'); return state.lastGoodPose; }
-    const pose = mapLandmarksToPose(lms, li, cur.f|0, ui());
+    if(!lms) {
+      state.lastMetrics = { confidence: 0, good: 0, total: 14, missing: [], warnings: ['No person detected.'] };
+      drawPreviewPose(state.lastGoodPose, 'No person detected (holding last pose)');
+      return state.lastGoodPose;
+    }
+    const cfg = ui();
+    const pose = mapLandmarksToPose(lms, li, cur.f|0, cfg);
     let finalPose = pose || state.lastGoodPose;
     if(finalPose && $id('poseCapFitAfter') && $id('poseCapFitAfter').checked){
-      finalPose = fitPoseToStage(finalPose);
+      finalPose = fitPoseToStage(finalPose, cfg);
       state.lastGoodPose = clonePose(finalPose);
       state.smoothed = clonePose(finalPose); state.smoothed._li = li;
     }
     state.lastPose = finalPose || state.lastPose;
-    drawPreviewPose(finalPose, pose ? 'Pose detected' : 'Low confidence (holding last pose)');
+    const m = state.lastMetrics;
+    const confPct = m ? Math.round((m.confidence || 0) * 100) : 0;
+    const label = pose
+      ? ('Pose detected · ' + confPct + '%' + (m && m.warnings && m.warnings.length ? ' · ' + m.warnings[0].slice(0, 46) : ''))
+      : ('Low confidence (holding last pose)' + (m && m.warnings && m.warnings.length ? ' · ' + m.warnings[0].slice(0, 46) : ''));
+    if(m) setStatus('AI ready · pose ' + confPct + '%' + (m.warnings && m.warnings.length ? ' · ' + m.warnings[0] : ''));
+    drawPreviewPose(finalPose, label);
     return finalPose;
   }
 
@@ -422,10 +501,13 @@
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:'user', width:{ideal:960}, height:{ideal:540} }, audio:false });
       state.stream = stream;
       state.sourceKind = 'camera';
+      if($id('poseCapSource')) $id('poseCapSource').value = 'camera';
+      state.lastGoodPose = null; state.smoothed = null; state.lastMetrics = null; state.lastPlan = null;
       video.srcObject = stream;
       video.muted = true;
       await video.play();
       setMsg('Camera started. Click Load AI if needed, then Preview pose or Record.', 'ok');
+      refreshQaUI();
       await startPreviewLoop();
     }catch(e){
       const name = e && e.name || '';
@@ -440,6 +522,7 @@
     stopPreviewLoop();
     stopStream();
     clearSourceUrl();
+    state.lastGoodPose = null; state.smoothed = null; state.lastMetrics = null; state.lastPlan = null; state.imageEl = null;
     const url = URL.createObjectURL(file);
     state.sourceUrl = url;
     const isImage = /^image\//.test(file.type) || /\.(png|jpg|jpeg|webp|gif)$/i.test(file.name||'');
@@ -459,6 +542,7 @@
         const dw = img.width*r, dh = img.height*r;
         ctxOv.drawImage(img, (overlay.width-dw)/2, (overlay.height-dh)/2, dw, dh);
         setMsg('Image loaded. Click Load AI, then Preview pose or Apply frame.', 'ok');
+        refreshQaUI();
       };
       img.onerror = ()=>setMsg('Could not load that image.', 'err');
       img.src = url;
@@ -470,7 +554,10 @@
       video.playsInline = true;
       await new Promise((res,rej)=>{ const ok=()=>{cleanup();res();}; const bad=()=>{cleanup();rej(new Error('Video failed to load.'));}; function cleanup(){video.removeEventListener('loadedmetadata',ok); video.removeEventListener('error',bad);} video.addEventListener('loadedmetadata',ok,{once:true}); video.addEventListener('error',bad,{once:true}); });
       try{ await video.play(); video.pause(); video.currentTime = 0; }catch(e){}
-      setMsg('Video loaded. Click Load AI, then Preview pose or Record.', 'ok');
+      const seekEl = $id('poseCapSeek');
+      if(seekEl && video.duration) seekEl.max = String(Math.round(video.duration * 100) / 100);
+      setMsg('Video loaded (' + (video.duration ? video.duration.toFixed(2) + 's' : 'duration unknown') + '). Set range/step, then Preview pose or Record.', 'ok');
+      refreshQaUI();
       await startPreviewLoop();
     }
   }
@@ -495,7 +582,9 @@
     const Wc=overlay.width,Hc=overlay.height; ctxOv.clearRect(0,0,Wc,Hc);
     const r = Math.min(Wc/img.width, Hc/img.height); const dw=img.width*r, dh=img.height*r; const dx=(Wc-dw)/2, dy=(Hc-dh)/2;
     ctxOv.drawImage(img,dx,dy,dw,dh);
-    const result = state.imageLandmarker.detect(img);
+    let result = null;
+    try{ result = state.imageLandmarker.detect(img); }
+    catch(e){ result = state.imageLandmarker.detect(img, performance.now()); }
     // remap overlay landmarks drawing to the fitted image rect
     const lms = result && result.landmarks && result.landmarks[0];
     // custom overlay
@@ -507,15 +596,26 @@
       for(let i=0;i<lms.length;i++){ const A=P(i); if(!A||A.v<0.2) continue; ctxOv.beginPath(); ctxOv.arc(A.x,A.y,2.5,0,Math.PI*2); ctxOv.fill(); }
       ctxOv.restore();
     }
-    if(!lms){ drawPreviewPose(state.lastGoodPose,'No person detected'); return state.lastGoodPose; }
-    const pose = mapLandmarksToPose(lms, li, cur.f|0, ui());
+    if(!lms){
+      state.lastMetrics = { confidence: 0, good: 0, total: 14, missing: [], warnings: ['No person detected.'] };
+      drawPreviewPose(state.lastGoodPose,'No person detected');
+      return state.lastGoodPose;
+    }
+    const cfg = ui();
+    const pose = mapLandmarksToPose(lms, li, cur.f|0, cfg);
     let finalPose = pose || state.lastGoodPose;
     if(finalPose && $id('poseCapFitAfter') && $id('poseCapFitAfter').checked){
-      finalPose = fitPoseToStage(finalPose);
+      finalPose = fitPoseToStage(finalPose, cfg);
       state.lastGoodPose = clonePose(finalPose);
       state.smoothed = clonePose(finalPose); state.smoothed._li = li;
     }
-    drawPreviewPose(finalPose, pose ? 'Pose detected' : 'Low confidence (holding last pose)');
+    const m = state.lastMetrics;
+    const confPct = m ? Math.round((m.confidence || 0) * 100) : 0;
+    const label = pose
+      ? ('Pose detected · ' + confPct + '%' + (m && m.warnings && m.warnings.length ? ' · ' + m.warnings[0].slice(0, 46) : ''))
+      : ('Low confidence (holding last pose)' + (m && m.warnings && m.warnings.length ? ' · ' + m.warnings[0].slice(0, 46) : ''));
+    if(m) setStatus('AI ready · pose ' + confPct + '%' + (m.warnings && m.warnings.length ? ' · ' + m.warnings[0] : ''));
+    drawPreviewPose(finalPose, label);
     state.lastPose = finalPose || state.lastPose;
     return finalPose;
   }
@@ -543,9 +643,13 @@
       const li = ensureRigSelected();
       if(li < 0) return;
       const pose = state.lastGoodPose || await previewPose();
-      if(!pose || poseLooksCollapsed(pose)){ setMsg('No reliable pose to apply yet. Make sure the full body is visible, then Preview pose.', 'err'); return; }
+      if(!pose || poseCollapsed(pose)){ setMsg('No reliable pose to apply yet. Make sure the full body is visible, then Preview pose.', 'err'); return; }
       const f = cur.f|0;
+      const wsBefore = (typeof window.__wsBefore==='function') ? window.__wsBefore() : null;
       applyPoseToFrame(f, li, pose);
+      const applyLabel = 'AI pose apply (frame ' + (f+1) + ')';
+      try{ if(wsBefore && typeof window.__wsCommit==='function') window.__wsCommit(wsBefore, applyLabel); }catch(e){}
+      state.lastApplyLabel = applyLabel;
       if(advance){
         const nf = Math.min(((typeof FLEN!=='undefined'?FLEN:1)|0) - 1, f + 1);
         if(nf !== f){ try{ if(typeof go==='function') go(nf); else { cur.f=nf; if(typeof render==='function') render(0); } }catch(e){ cur.f=nf; } }
@@ -553,7 +657,7 @@
       try{ if(typeof sync==='function') sync(); }catch(e){}
       try{ if(typeof render==='function') render(0); }catch(e){}
       try{ if(typeof save==='function') save(); }catch(e){}
-      setMsg('Applied pose to frame ' + (f+1) + (advance ? '. Moved to next frame.' : '.') + '.', 'ok');
+      setMsg('Applied pose to frame ' + (f+1) + (advance ? '. Moved to next frame.' : '.') + ' Undo: ' + applyLabel + '.', 'ok');
     }catch(e){ setMsg('Apply failed: ' + ((e&&e.message)||e), 'err'); }
   }
 
@@ -578,15 +682,18 @@
     if(apply) return finalizeRecording();
   }
 
-  async function finalizeRecording(){
-    if(!state.recordSamples.length){ setMsg('No samples recorded.', 'err'); return; }
+  async function finalizeRecording(samplesOverride){
+    const sourceSamples = (Array.isArray(samplesOverride) && samplesOverride.length) ? samplesOverride.slice() : state.recordSamples.slice();
+    if(!sourceSamples.length){ setMsg('No samples recorded.', 'err'); return null; }
     const li = ensureRigSelected();
-    if(li < 0) return;
-    const samples = state.recordSamples.slice();
+    if(li < 0) return null;
     state.recordSamples = [];
-    const insert = ui().insert;
-    const start = insert==='end' ? (frames.length) : (cur.f|0);
+    const cfg = ui();
+    // "Key every sample" unchecked: apply only the final sample as one key.
+    const samples = cfg.autoKey ? sourceSamples : [sourceSamples[sourceSamples.length - 1]];
+    const start = cfg.insert==='end' ? (frames.length) : (cur.f|0);
     const tlBefore = (typeof window.__captureTimeline==='function') ? window.__captureTimeline() : null;
+    const wsBefore = (typeof window.__wsBefore==='function') ? window.__wsBefore() : null;
 
     // Ensure enough frames exist.
     const neededEnd = start + samples.length;
@@ -608,12 +715,24 @@
     }
     try{ if(typeof window.__commitTimelineScene==='function') window.__commitTimelineScene(); }catch(e){}
     const tlAfter = (typeof window.__captureTimeline==='function') ? window.__captureTimeline() : null;
-    try{ if(typeof window.__pushTimelineHistory==='function' && tlBefore) window.__pushTimelineHistory(tlBefore, tlAfter, 'AI pose capture'); }catch(e){}
+    const QA = getQA();
+    const label = (QA && QA.buildHistoryLabel)
+      ? QA.buildHistoryLabel(samples.length, { fps: cfg.fps, source: state.sourceKind })
+      : 'AI pose capture';
+    state.lastCaptureLabel = label;
+    // Workspace history restores rig keyframes (timeline snapshots only cover layer/camera tracks).
+    let wsCommitted = false;
+    try{ if(wsBefore && typeof window.__wsCommit==='function') wsCommitted = !!window.__wsCommit(wsBefore, label); }catch(e){}
+    try{ if(!wsCommitted && typeof window.__pushTimelineHistory==='function' && tlBefore) window.__pushTimelineHistory(tlBefore, tlAfter, label); }catch(e){}
     try{ if(typeof sync==='function') sync(); }catch(e){}
     try{ if(typeof go==='function') go(start); else { cur.f = start; if(typeof render==='function') render(0); } }catch(e){}
     try{ if(typeof save==='function') save(); }catch(e){}
-    setProgress('Recorded', samples.length, samples.length);
-    setMsg('Recorded ' + samples.length + ' pose keyframes starting at frame ' + (start+1) + '. You can undo this capture.', 'ok');
+    setProgress('Recorded', sourceSamples.length, sourceSamples.length);
+    setMsg('Recorded ' + samples.length + ' pose keyframe' + (samples.length===1?'':'s') + ' starting at frame ' + (start+1)
+      + (cfg.autoKey ? '' : ' (Key every sample off: final sample only)')
+      + '. Undo: ' + label + '.', 'ok');
+    refreshQaUI();
+    return { applied: samples.length, samples: sourceSamples.length, start: start, label: label };
   }
 
   async function seekVideo(time){
@@ -653,41 +772,51 @@
       const goAhead = await countDown(3);
       state._countdownIv = null;
       if(!goAhead || state._cancelCountdown){ state.recording=false; setBusyUI(false); setProgress('Cancelled',0,0); setMsg('Recording cancelled.'); return; }
-      const fps = ui().fps;
-      const maxSec = ui().maxSec;
-      const total = Math.max(1, Math.round(maxSec * fps));
+      const cfg = ui();
+      const QA = getQA();
+      const plan = (QA && QA.buildSamplePlan)
+        ? QA.buildSamplePlan({
+            sourceKind: state.sourceKind,
+            fps: cfg.fps, maxSec: cfg.maxSec, frameStep: cfg.frameStep,
+            startTime: cfg.startTime, endTime: cfg.endTime,
+            duration: video.duration || 0,
+            startFrame: cfg.insert === 'end' ? frames.length : (cur.f | 0)
+          })
+        : { fps: cfg.fps, effectiveFps: cfg.fps, maxSec: cfg.maxSec, step: 1, sampleCount: Math.max(1, Math.round(cfg.maxSec * cfg.fps)), times: [], warnings: [] };
+      state.lastPlan = plan;
+      const fps = plan.fps || cfg.fps;
+      const total = Math.max(1, plan.sampleCount || 1);
+      const warnText = (plan.warnings && plan.warnings.length) ? ' · ' + plan.warnings.join(' ') : '';
       let count = 0;
-      setMsg('Recording... ('+total+' samples @ '+fps+' fps)', 'ok');
+      setMsg('Recording... (' + total + ' samples · ' + fps + ' fps' + (plan.step > 1 ? ' · step ' + plan.step : '') + ')' + warnText, 'ok');
       setProgress('Recording', 0, total);
 
       if(state.sourceKind === 'video'){
-        // Deterministic sampling: seek per timestamp.
+        // Deterministic sampling: seek per timestamp from the QA sample plan.
         try{ video.pause(); }catch(e){}
-        const startT = Math.max(0, video.currentTime || 0);
-        const duration = Math.max(0, (video.duration || 0) - startT);
-        const maxByDur = duration > 0 ? Math.max(1, Math.floor(duration * fps) + 1) : total;
-        const n = Math.min(total, maxByDur);
+        const times = (plan.times && plan.times.length) ? plan.times.slice() : [plan.startTime || 0];
+        const n = times.length;
         for(let i=0;i<n;i++){
           if(!state.recording) break;
-          const t = startT + (i / fps);
-          await seekVideo(t);
+          const t = times[i];
+          try{ await seekVideo(t); }catch(e){ break; }
           const pose = await detectCurrentPose();
           if(pose) state.recordSamples.push(clonePose(pose));
           else if(state.lastGoodPose) state.recordSamples.push(clonePose(state.lastGoodPose));
           count = i + 1;
-          setMsg('Recording... ' + count + '/' + n + ' samples', 'ok');
+          setMsg('Recording... ' + count + '/' + n + ' samples @ ' + t.toFixed(2) + 's' + warnText, 'ok');
           setProgress('Recording (video)', count, n);
           await new Promise(r=>setTimeout(r, 10));
         }
         state.recording = false;
         setBusyUI(false);
-        if(count>0) await finalizeRecording(); else { setProgress('No samples',0,0); setMsg('No samples recorded.', 'err'); }
+        if(count>0) await finalizeRecording(); else { setProgress('No samples',0,0); setMsg('No samples recorded.' + warnText, 'err'); }
         return;
       }
 
       // Webcam: sample in real time.
       try{ await video.play(); }catch(e){}
-      const interval = Math.max(60, Math.round(1000/fps));
+      const interval = Math.max(60, Math.round(1000/(plan.effectiveFps || fps)));
       const step = async()=>{
         if(!state.recording) return;
         try{
@@ -695,7 +824,7 @@
           if(pose) state.recordSamples.push(clonePose(pose));
           else if(state.lastGoodPose) state.recordSamples.push(clonePose(state.lastGoodPose));
           count++;
-          setMsg('Recording... ' + count + '/' + total + ' samples', 'ok');
+          setMsg('Recording... ' + count + '/' + total + ' samples' + warnText, 'ok');
           setProgress('Recording (camera)', count, total);
           if(count >= total){
             state.recording = false;
@@ -730,7 +859,14 @@
     setMsg('Stopped.');
   }
 
-  function fitPoseToStage(pose){
+  function fitPoseToStage(pose, opts){
+    const QA = getQA();
+    const cfg = ui();
+    const fitOpts = Object.assign({
+      W: stageW(), H: stageH(),
+      preset: cfg.preset, anchor: cfg.anchor, scale: cfg.scale
+    }, opts || {});
+    if(QA && QA.fitPoseToStage) return QA.fitPoseToStage(pose, fitOpts);
     if(!pose || !pose.j) return pose;
     const p = clonePose(pose);
     const j=p.j;
@@ -739,11 +875,11 @@
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const k of keys){ const pt=j[k]; if(pt.x<minX)minX=pt.x; if(pt.y<minY)minY=pt.y; if(pt.x>maxX)maxX=pt.x; if(pt.y>maxY)maxY=pt.y; }
     const bw=Math.max(1,maxX-minX), bh=Math.max(1,maxY-minY);
-    const targetH = H*0.62;
-    const s = Math.max(0.4, Math.min(2.5, targetH/bh));
+    const targetH = stageH()*0.62;
+    const s = Math.max(0.4, Math.min(2.5, targetH/bh)) * fitOpts.scale;
     const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
-    const tx = (W*0.5 - cx) * s;
-    const ty = (H*0.52 - cy) * s;
+    const tx = (stageW()*0.5 - cx) * s;
+    const ty = (stageH()*0.52 - cy) * s;
     for(const k of keys){ j[k] = { x:(j[k].x-cx)*s + cx + tx, y:(j[k].y-cy)*s + cy + ty }; }
     return p;
   }
@@ -751,12 +887,155 @@
   function fitCurrentPose(){
     const src = state.lastGoodPose || state.smoothed;
     if(!src){ setMsg('No pose to fit yet. Preview or record first.', 'err'); return; }
+    const cfg = ui();
     const fitted = fitPoseToStage(src);
     state.lastGoodPose = fitted;
     state.smoothed = clonePose(fitted);
     state.smoothed._li = activeRigLayer();
-    drawPreviewPose(fitted, 'Pose fitted/recentered');
-    setMsg('Pose fitted and recentered to stage. You can Apply frame or Record from this base.', 'ok');
+    drawPreviewPose(fitted, 'Fitted · ' + cfg.preset + ' / ' + cfg.anchor + ' / ' + Math.round(cfg.scale * 100) + '%');
+    setMsg('Pose fitted (' + cfg.preset + ', anchor ' + cfg.anchor + ', ' + Math.round(cfg.scale * 100) + '%). You can Apply frame or Record from this base.', 'ok');
+    refreshQaUI();
+  }
+
+  async function seekPreview(){
+    const QA = getQA();
+    const cfg = ui();
+    if(!video || !video.src || state.sourceKind !== 'video'){
+      setMsg('Preview seek needs an uploaded video loaded.', 'err');
+      return null;
+    }
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    if(duration <= 0){ setMsg('Video duration is not ready yet.', 'err'); return null; }
+    const target = QA && QA.clampSeekTime ? QA.clampSeekTime(cfg.seekTime, duration) : Math.max(0, Math.min(duration, cfg.seekTime));
+    try{
+      await seekVideo(target);
+      const seekEl = $id('poseCapSeek');
+      if(seekEl) seekEl.value = String(Math.round(target * 100) / 100);
+      if(state.landmarker){
+        const pose = await previewPose();
+        setMsg('Seeked to ' + target.toFixed(2) + 's' + (pose ? ' · pose refreshed.' : ' · no reliable pose.'), pose ? 'ok' : '');
+        return { time: target, pose: pose };
+      }
+      drawPreviewPose(state.lastGoodPose, 'Seeked to ' + target.toFixed(2) + 's (Load AI to preview)');
+      setMsg('Seeked to ' + target.toFixed(2) + 's. Click Load AI, then Preview pose.', 'ok');
+      return { time: target, pose: null };
+    }catch(e){
+      setMsg('Seek failed: ' + ((e && e.message) || e), 'err');
+      return null;
+    }
+  }
+
+  async function probeLocalAssets(){
+    const QA = getQA();
+    if(!QA || !QA.MEDIAPIPE_LOCAL) return null;
+    if(typeof location !== 'undefined' && location.protocol === 'file:'){
+      state.localAssets = null;
+      return null;
+    }
+    try{
+      if(typeof fetch !== 'function'){ state.localAssets = null; return null; }
+      const files = QA.MEDIAPIPE_LOCAL.files || [];
+      const results = await Promise.all(files.map(function (url) {
+        return fetch(url, { method: 'HEAD' }).then(function (r) { return !!r && r.ok; }).catch(function () { return false; });
+      }));
+      state.localAssets = results.length > 0 && results.every(Boolean);
+      return state.localAssets;
+    }catch(e){ state.localAssets = null; return null; }
+  }
+
+  function qaEnv(){
+    const QA = getQA();
+    const cfg = ui();
+    const uiSource = $id('poseCapSource') ? $id('poseCapSource').value : state.sourceKind;
+    const plan = (QA && QA.buildSamplePlan) ? QA.buildSamplePlan({
+      sourceKind: uiSource === 'image' ? 'image' : (uiSource === 'video' ? 'video' : 'camera'),
+      fps: cfg.fps, maxSec: cfg.maxSec, frameStep: cfg.frameStep,
+      startTime: cfg.startTime, endTime: cfg.endTime,
+      duration: (video && Number.isFinite(video.duration) ? video.duration : 0),
+      startFrame: cfg.insert === 'end' ? frames.length : (cur.f | 0)
+    }) : null;
+    state.lastPlan = plan;
+    const secure = (typeof isSecureContext !== 'undefined') ? !!isSecureContext
+      : (typeof location !== 'undefined' && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1'));
+    return {
+      aiRequested: state.aiRequested,
+      landmarkerLoaded: !!state.landmarker,
+      localAvailable: state.localAssets,
+      isFileProtocol: (typeof location !== 'undefined' && location.protocol === 'file:'),
+      protocol: (typeof location !== 'undefined' ? location.protocol : ''),
+      cameraSecure: secure,
+      sourceKind: uiSource,
+      sourceReady: uiSource === 'image' ? !!state.imageEl
+        : (uiSource === 'video' ? !!(video && video.src && video.readyState >= 1) : !!state.stream),
+      hasPose: !!state.lastGoodPose,
+      confidence: state.lastMetrics ? state.lastMetrics.confidence : (state.lastGoodPose ? 1 : 0),
+      warnings: state.lastMetrics ? state.lastMetrics.warnings : [],
+      planWarnings: plan ? plan.warnings : [],
+      planSummary: plan ? (plan.sampleCount + ' samples · ' + plan.effectiveFps + ' fps · step ' + plan.step) : ''
+    };
+  }
+
+  function renderDeviceQa(){
+    const QA = getQA();
+    const host = $id('poseCapDeviceQa');
+    if(!host || !QA || !QA.REAL_DEVICE_QA) return;
+    if(host.childElementCount) return;
+    for(const item of QA.REAL_DEVICE_QA){
+      const row = document.createElement('label');
+      row.className = 'posecap-device-row';
+      row.dataset.qaId = item.id;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'posecap-device-cb';
+      const span = document.createElement('span');
+      span.textContent = item.label;
+      row.appendChild(cb); row.appendChild(span);
+      host.appendChild(row);
+    }
+  }
+
+  function refreshQaUI(){
+    const QA = getQA();
+    renderDeviceQa();
+    const list = $id('poseCapQaList');
+    const summary = $id('poseCapQaSummary');
+    const est = $id('poseCapEstimate');
+    if(!QA || !QA.qaChecklist){
+      if(summary) summary.textContent = 'QA helpers not loaded.';
+      return;
+    }
+    const env = qaEnv();
+    const res = QA.qaChecklist(env);
+    state.qaResult = res;
+    if(list){
+      list.textContent = '';
+      for(const it of res.items){
+        const row = document.createElement('div');
+        row.className = 'posecap-qa-row ' + it.status;
+        row.dataset.qaId = it.id;
+        row.textContent = '[' + it.status.toUpperCase() + '] ' + it.label + (it.detail ? ' — ' + it.detail : '');
+        list.appendChild(row);
+      }
+    }
+    if(summary) summary.textContent = res.passed + ' pass · ' + res.warned + ' warn · ' + res.skipped + ' skip';
+    if(est){
+      const plan = state.lastPlan;
+      est.textContent = plan
+        ? ('Plan: ' + plan.sampleCount + ' sample' + (plan.sampleCount === 1 ? '' : 's') + ' @ ' + plan.effectiveFps + ' fps · step ' + plan.step
+            + (plan.source === 'video' ? ' · range ' + plan.startTime.toFixed(2) + '–' + plan.endTime.toFixed(2) + 's' : '')
+            + (plan.warnings.length ? ' · ⚠ ' + plan.warnings.join(' ') : ''))
+        : '';
+      est.className = 'posecap-estimate' + (plan && plan.warnings.length ? ' warn' : '');
+    }
+  }
+
+  async function runQaChecklist(){
+    await probeLocalAssets();
+    refreshQaUI();
+    const res = state.qaResult;
+    if(res) setMsg('QA checklist: ' + res.passed + ' pass, ' + res.warned + ' warn, ' + res.skipped + ' skip.'
+      + (res.warned ? ' Review warnings in QA checklist.' : ' No blocking warnings.'), res.warned ? '' : 'ok');
+    return res;
   }
 
   async function copyPoseJson(){
@@ -790,7 +1069,7 @@
   modal.addEventListener('click', (e)=>{ if(e.target===modal) closeModal(); });
   window.addEventListener('keydown', (e)=>{ if(e.key==='Escape' && modal.classList.contains('show')) closeModal(); });
 
-  $id('poseCapLoad').addEventListener('click', async()=>{ try{ await ensureLandmarker(); }catch(e){ const fileHint=(location&&location.protocol==='file:')?'\n\nTip: you opened this as file://. Run a local server (python -m http.server 8080) and open via http://localhost:8080/.':''; setMsg('AI load failed: '+((e&&e.message)||e)+'\n\nCheck internet/CDN access or local js/vendor/mediapipe files.'+fileHint, 'err'); setStatus('AI load failed'); } });
+  $id('poseCapLoad').addEventListener('click', async()=>{ try{ await ensureLandmarker(); }catch(e){ const fileHint=(location&&location.protocol==='file:')?'\n\nTip: you opened this as file://. Run a local server (python -m http.server 8080) and open via http://localhost:8080/.':''; setMsg('AI load failed: '+((e&&e.message)||e)+'\n\nCheck internet/CDN access or local js/vendor/mediapipe files, or switch asset mode.'+fileHint, 'err'); setStatus('AI load failed'); refreshQaUI(); } });
   $id('poseCapCam').addEventListener('click', startCamera);
   $id('poseCapStopCam').addEventListener('click', ()=>{ stopPreviewLoop(); stopStream(); setMsg('Camera stopped.'); });
   $id('poseCapUploadBtn').addEventListener('click', ()=>$id('poseCapFile').click());
@@ -804,6 +1083,24 @@
   $id('poseCapFit').addEventListener('click', fitCurrentPose);
   $id('poseCapCopyJson').addEventListener('click', copyPoseJson);
   $id('poseCapDlJson').addEventListener('click', downloadPoseJson);
+  const seekBtn = $id('poseCapSeekBtn');
+  if(seekBtn) seekBtn.addEventListener('click', seekPreview);
+  const runQaBtn = $id('poseCapRunQa');
+  if(runQaBtn) runQaBtn.addEventListener('click', ()=>{ runQaChecklist(); });
+  const assetModeEl = $id('poseCapAssetMode');
+  if(assetModeEl) assetModeEl.addEventListener('change', ()=>{
+    const v = assetModeEl.value;
+    const QA = getQA();
+    setMsg('MediaPipe asset mode: ' + ((QA && QA.assetModeLabel) ? QA.assetModeLabel(v) : v)
+      + (v === 'local' ? ' — requires js/vendor/mediapipe served over http/localhost.' : '.'), v === 'local' && location && location.protocol === 'file:' ? 'err' : '');
+    probeLocalAssets().then(()=>refreshQaUI());
+  });
+  // Live estimate / QA refresh on any control change.
+  const qaControls = ['poseCapSource','poseCapFps','poseCapMax','poseCapSmooth','poseCapConf','poseCapMirror','poseCapInsert','poseCapAutoKey',
+    'poseCapAssetMode','poseCapPreset','poseCapAnchor','poseCapScale','poseCapStart','poseCapEnd','poseCapStep','poseCapSeek','poseCapFitAfter'];
+  let qaTimer = 0;
+  const scheduleQa = ()=>{ if(qaTimer) clearTimeout(qaTimer); qaTimer = setTimeout(()=>{ qaTimer = 0; refreshQaUI(); }, 30); };
+  for(const id of qaControls){ const el = $id(id); if(el){ el.addEventListener('change', scheduleQa); el.addEventListener('input', scheduleQa); } }
   const resetBtn = document.createElement('button');
   resetBtn.type='button'; resetBtn.id='poseCapResetSmooth'; resetBtn.textContent='Reset smoothing';
   $id('poseCapStop').insertAdjacentElement('afterend', resetBtn);
@@ -811,7 +1108,7 @@
 
 
   function setBusyUI(on){
-    ['poseCapPreviewFrame','poseCapApply','poseCapApplyNext','poseCapRecord','poseCapLoad','poseCapCam','poseCapUploadBtn','poseCapResetSmooth','poseCapFit','poseCapCopyJson','poseCapDlJson'].forEach(id=>{ const el=$id(id); if(el) el.disabled = !!on; });
+    ['poseCapPreviewFrame','poseCapApply','poseCapApplyNext','poseCapRecord','poseCapLoad','poseCapCam','poseCapUploadBtn','poseCapResetSmooth','poseCapFit','poseCapCopyJson','poseCapDlJson','poseCapSeekBtn','poseCapRunQa'].forEach(id=>{ const el=$id(id); if(el) el.disabled = !!on; });
   }
 
   function applyMirrorUI(){
@@ -831,5 +1128,58 @@
   });
 
   // Expose for debug/testing.
-  window.__poseCapture = { open:()=>showModal(true), close:closeModal, state };
+  function computePlan(override){
+    const cfg = Object.assign(ui(), override || {});
+    const QA = getQA();
+    if(!QA || !QA.buildSamplePlan) return null;
+    const uiSource = $id('poseCapSource') ? $id('poseCapSource').value : state.sourceKind;
+    const sourceKind = override && override.sourceKind ? override.sourceKind : uiSource;
+    const plan = QA.buildSamplePlan({
+      sourceKind: sourceKind === 'image' ? 'image' : (sourceKind === 'video' ? 'video' : 'camera'),
+      fps: cfg.fps, maxSec: cfg.maxSec, frameStep: cfg.frameStep,
+      startTime: cfg.startTime, endTime: cfg.endTime,
+      duration: (video && Number.isFinite(video.duration) ? video.duration : 0) || (override && override.duration) || 0,
+      startFrame: cfg.insert === 'end' ? frames.length : (cur.f | 0)
+    });
+    state.lastPlan = plan;
+    return plan;
+  }
+
+  function injectLandmarks(lms, opts){
+    opts = opts || {};
+    const li = opts.li != null ? opts.li : ensureRigSelected();
+    if(li < 0) return null;
+    const cfg = Object.assign(ui(), opts);
+    const pose = mapLandmarksToPose(lms, li, cur.f | 0, cfg);
+    let finalPose = pose || state.lastGoodPose;
+    if(finalPose && opts.fit){
+      finalPose = fitPoseToStage(finalPose, cfg);
+      state.lastGoodPose = clonePose(finalPose);
+      state.smoothed = clonePose(finalPose); state.smoothed._li = li;
+    }
+    state.lastPose = finalPose || state.lastPose;
+    const m = state.lastMetrics;
+    const label = pose
+      ? ('Pose detected · ' + Math.round((m ? m.confidence : 0) * 100) + '%' + (m && m.warnings && m.warnings.length ? ' · ' + m.warnings[0].slice(0, 46) : ''))
+      : ('Low confidence (holding last pose)' + (m && m.warnings && m.warnings.length ? ' · ' + m.warnings[0].slice(0, 46) : ''));
+    drawPreviewPose(finalPose, label);
+    refreshQaUI();
+    return { pose: finalPose, metrics: m, accepted: !!pose };
+  }
+
+  renderDeviceQa();
+  refreshQaUI();
+  window.__poseCapture = {
+    open: () => showModal(true), close: closeModal, state,
+    runQa: runQaChecklist, getEnv: qaEnv, plan: computePlan,
+    injectLandmarks: injectLandmarks,
+    applySamples: (samples) => finalizeRecording(samples),
+    seekPreview: seekPreview, fitCurrentPose: fitCurrentPose,
+    loadVideoFile: (file) => { if(!file) return false; loadUpload(file); return true; },
+    mapLandmarks: (lms, opts) => {
+      const li = ensureRigSelected();
+      if(li < 0) return null;
+      return mapLandmarksToPose(lms, li, cur.f | 0, Object.assign(ui(), opts || {}));
+    }
+  };
 })();

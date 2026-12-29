@@ -136,7 +136,14 @@ $('dp') && ($('dp').oninput=()=>{if(window.__procBlock&&window.__procBlock()){co
 
 const wave=$('wave');
 function waveFrameFromEvent(e){const r=wave.getBoundingClientRect(),t=((e.clientX-r.left)/Math.max(1,r.width))*frames.reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);let acc=0;for(let i=0;i<frames.length;i++){acc+=frames[i].h/fpsValue();if(t<=acc)return {f:i,t};}return {f:frames.length-1,t}}
-function auditionAt(sec,opts){try{acx().then(()=>{const d1=+$('d1').value||0;if(aud.getAttribute('src')){const t=Math.max(0,sec-d1);const continuous=!!(opts&&opts.continuous);try{if(Math.abs((aud.currentTime||0)-t)>0.03)aud.currentTime=t;}catch(_){ }const p=aud.play&&aud.play(); if(p&&p.catch) p.catch(()=>{}); if(!continuous){ setTimeout(()=>{try{if(!waveScrub)aud.pause()}catch(e){}},160); } }}).catch(()=>{})}catch(e){}}
+function auditionAt(sec,opts){
+  try{
+    const s=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
+    if(window.__auditionTracksAt){
+      window.__auditionTracksAt(sec,{scene:s,continuous:!!(opts&&opts.continuous),includeFx:true,briefMs:350});
+    }
+  }catch(_){ }
+}
 function showWaveTime(p){ const el=document.getElementById('waveTime'); if(!el) return; const fps=fpsValue(); const total=frames.reduce((s,f)=>s+f.h,0)/Math.max(1,fps); const t=(p&&Number.isFinite(p.t))?p.t:(frames.slice(0,cur.f).reduce((s,f)=>s+f.h,0)/Math.max(1,fps)); const f=(p&&Number.isFinite(p.f))?p.f:cur.f; el.textContent = `? ${t.toFixed(2)}s / ${total.toFixed(2)}s ? frame ${f+1}/${Math.max(1,frames.length)}`; }
 let waveScrub=null;
 let waveDragRange=null; // 'in' | 'out' | null
@@ -247,7 +254,9 @@ window.__setLoopRegionMode=function(on, silent){
 })();
 syncLoopRegionUI();
 wave.onpointerdown=e=>{
-  if(playing)stop();try{wave.setPointerCapture&&wave.setPointerCapture(e.pointerId)}catch(_){ }
+  if(playing)stop();
+  try{ if(window.__auditionState&&window.__auditionState.active&&window.__stopAudition) window.__stopAudition(true); }catch(_){ }
+  try{wave.setPointerCapture&&wave.setPointerCapture(e.pointerId)}catch(_){ }
   const p=waveFrameFromEvent(e);
   const hp = (!e.altKey && !e.shiftKey) ? waveHandlePick(e) : null;
   if(hp){
@@ -393,7 +402,7 @@ wave.onpointerup=wave.onpointercancel=(e)=>{
       if(typeof save==='function') save();
     }
   }catch(_){ }
-  try{aud.pause()}catch(e){}
+  try{ if(window.__stopAudition) window.__stopAudition(true,true); else aud.pause(); }catch(e){}
 };
 function fpsValue(){return +$('fps').value||12}
 

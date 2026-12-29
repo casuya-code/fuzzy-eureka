@@ -76,12 +76,13 @@ def main():
     print('DEFERRED_THUMB_RED_PIXELS', painted)
     assert painted > 100, 'deferred thumbnails never painted'
 
-    label = page.evaluate("""() => {
+    hold = page.evaluate("""() => {
       document.getElementById('h1').click();
-      return document.getElementById('tl').children[0].lastChild.nodeValue;
+      const d = document.getElementById('tl').children[0];
+      return { h: frames[0].h, title: d.title };
     }""")
-    print('HOLD_LABEL', json.dumps(label, ensure_ascii=True))
-    assert chr(215) + '2' in label
+    print('HOLD_LABEL', json.dumps(hold, ensure_ascii=True))
+    assert hold['h'] == 2 and chr(215) + '2' in hold['title']
 
     packed = page.evaluate("""async () => {
       const p = await packAsync();
@@ -93,7 +94,7 @@ def main():
       };
     }""")
     print('PACK_ASYNC', json.dumps(packed))
-    assert packed == {'v': 2, 'frames': 200, 'fx': 0, 'props': True}
+    assert packed == {'v': 3, 'frames': 200, 'fx': 0, 'props': True}
 
     pointer = page.evaluate("""() => {
       setSize(1920, 1080);
@@ -133,7 +134,7 @@ def main():
     real = page.evaluate("""() => ({
       frames: frames.length,
       nodes: document.getElementById('tl').children.length,
-      firstLabel: document.getElementById('tl').children[0].lastChild.nodeValue,
+      firstLabel: document.getElementById('tl').children[0].title,
     })""")
     print('REAL_PROJECT', json.dumps(real, ensure_ascii=True))
     assert real['frames'] == 24 and real['nodes'] == 24

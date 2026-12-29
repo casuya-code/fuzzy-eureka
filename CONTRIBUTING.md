@@ -19,7 +19,12 @@ Run the repository checks before committing:
 
 ```bash
 npm run check
+npm run audit
 ```
+
+`npm run audit` runs the Queue 57 closure audit (feature -> manual -> test coverage matrix, plus the honest Definition/limits check). It should stay green when features, manual entries or tests change; regenerate `docs/QUEUE57_CLOSURE_REPORT.md` with `node scripts/closure_audit.js --write-report` when the matrix or status notes change.
+
+The full closure pass additionally runs all Node tests, all Python `test_*.py` suites and all Playwright `smoke_*.py` scripts. The two HTTP performance tests (`test_interaction_perf.py`, `test_perf_connectivity.py`) expect an app server at `http://127.0.0.1:8123/index.html` unless `FLIPBOOK_URL` is set; the closure run starts a local static server on that port.
 
 ## Procedural Asset Development
 

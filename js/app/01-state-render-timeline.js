@@ -15,6 +15,7 @@ function drawTexturedTriangle(ctx, img, x0,y0,x1,y1,x2,y2, u0,v0,u1,v1,u2,v2){
   ctx.restore();
 }
 let W=960,H=540;const cv=document.getElementById('cv'),cx=cv.getContext('2d'),$=id=>document.getElementById(id);
+const _perfMetricsObj=(function(){try{return(!window.__perfMetrics&&window.AvaPerf&&window.AvaPerf.createMetrics)?(window.__perfMetrics=window.AvaPerf.createMetrics()):(window.__perfMetrics||null)}catch(_){return null}})();
 
 window.__layerAncestorLocked = (li)=>{
   let _g = (LM[li]&&LM[li].group!=null)?LM[li].group:null, _c=0;
@@ -139,7 +140,10 @@ function swSave(list){ try{ localStorage.setItem('fb.swatches', JSON.stringify(l
 function swRecent(){ try{ const a=JSON.parse(localStorage.getItem('fb.recentColors')||'[]'); return Array.isArray(a)?a.map(_swNorm).filter(Boolean).slice(0,12):[]; }catch(_){ return []; } }
 function swRecentSave(list){ try{ localStorage.setItem('fb.recentColors', JSON.stringify(list.map(_swNorm).filter(Boolean).slice(0,12))); }catch(_){} }
 function swRecentAdd(c){ c=_swNorm(c); if(!c) return; const list=swRecent().filter(x=>x!==c); list.unshift(c); swRecentSave(list); swRenderRecent(); }
-function swRenderRecent(){ const el=$('swRecent'); if(!el) return; el.innerHTML=''; swRecent().forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c);}; el.append(s);}); }
+function swApplyColor(c,silent){ c=_swNorm(c); if(!c) return false; color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c); if(!silent && typeof window.__updateBrushCursor==='function'){ try{ window.__updateBrushCursor(); }catch(_){} } return true; }
+window.__swRecentAdd=swRecentAdd;
+window.__swApplyColor=swApplyColor;
+function swRenderRecent(){ const el=$('swRecent'); if(!el) return; el.innerHTML=''; swRecent().forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c+' (click to use)';s.onclick=()=>{swApplyColor(c);}; el.append(s);}); }
 function swPalettes(){ return Array.isArray(window.__colorPalettes)?window.__colorPalettes:[]; }
 function swPalettesSave(arr){ window.__colorPalettes=Array.isArray(arr)?arr.filter(p=>p&&typeof p.name==='string').map(p=>({name:String(p.name).slice(0,40), colors:(Array.isArray(p.colors)?p.colors:[]).map(_swNorm).filter(Boolean).slice(0,32)})).slice(0,40):[]; swRenderPalettes(); }
 function swDefaultPalettes(){ return [
@@ -151,9 +155,28 @@ window.__ensureDefaultPalettes=()=>{ if(swPalettes().length) return; window.__co
 function swRenderPalettes(){ const sel=$('swPalSel'); if(!sel) return; if(!swPalettes().length) window.__colorPalettes=swDefaultPalettes(); const cur=sel.value; sel.innerHTML='<option value="">Saved palettes...</option>'+swPalettes().map((p,i)=>`<option value="${i}">${String(p.name).replace(/</g,'&lt;')}</option>`).join(''); if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur; }
 window.__getColorPalettes=()=>swPalettes();
 window.__setColorPalettes=(arr)=>swPalettesSave(arr||[]);
-function swRender(){ const sw=$('sw'); if(!sw) return; sw.innerHTML=''; [...SW_BASE, ...swSaved()].forEach(c=>{const s=document.createElement('span');s.style.background=c;s.title=c;s.onclick=()=>{color=c; const col=$('col'); if(col) col.value=c; swRecentAdd(c);}; sw.append(s);}); swRenderRecent(); swRenderPalettes(); }
+/* Named saved styles (queue 38 pass 1): capture color + brush/tool/text settings and re-apply them
+   across tools from one select. Stored in project JSON (`styles`) and the palette export bundle. */
+const STYLE_FIELDS=[['col','color'],['sz','number'],['sm','number'],['brushPressure','select'],['brushTaper','select'],['drawMode','select'],['eraseMode','select'],['txtFont','select'],['txtSize','number'],['txtOutline','checkbox'],['txtAlign','select'],['txtLH','number'],['txtOp','number'],['txtDynamic','checkbox'],['txtSpacing','number'],['txtFill','color'],['txtStroke','color']];
+function styleCleanSettings(src){ src=(src&&typeof src==='object')?src:{}; const out={}; STYLE_FIELDS.forEach(([id,kind])=>{ const v=src[id]; if(v===undefined||v===null) return; if(kind==='checkbox') out[id]=!!v; else if(kind==='number'){ const n=+v; if(Number.isFinite(n)) out[id]=n; } else out[id]=String(v).slice(0,80); }); return out; }
+function styleList(){ const a=Array.isArray(window.__stylePresets)?window.__stylePresets:[]; return a; }
+function styleSaveList(arr){ window.__stylePresets=Array.isArray(arr)?arr.filter(p=>p&&typeof p.name==='string'&&p.name.trim()&&p.settings&&typeof p.settings==='object').map(p=>({name:String(p.name).trim().slice(0,40),settings:styleCleanSettings(p.settings)})).slice(0,60):[]; styleRender(); }
+function styleCapture(){ const out={}; STYLE_FIELDS.forEach(([id,kind])=>{ const el=$(id); if(!el) return; if(kind==='checkbox') out[id]=!!el.checked; else if(kind==='number'){ const n=+el.value; if(Number.isFinite(n)) out[id]=n; } else out[id]=String(el.value||''); }); return out; }
+function styleApply(name){ const p=styleList().find(x=>x.name===name); if(!p) return false; const st=styleCleanSettings(p.settings); STYLE_FIELDS.forEach(([id,kind])=>{ if(!(id in st)) return; const el=$(id); if(!el) return; if(kind==='checkbox') el.checked=!!st[id]; else el.value=String(st[id]); }); if('col' in st) swApplyColor(st.col); if('sz' in st){ size=+st.sz||size; const v=$('szv'); if(v) v.textContent=String(size); if(typeof window.__updateBrushCursor==='function'){ try{ window.__updateBrushCursor(); }catch(_){} } } if('sm' in st){ smooth=(+st.sm||0)/100; } if(typeof flash==='function') flash('Style applied: '+name); return true; }
+function styleRender(){ const sel=$('styleSel'); if(!sel) return; const cur=sel.value; sel.innerHTML='<option value="">Saved styles...</option>'+styleList().map((p,i)=>`<option value="${i}">${String(p.name).replace(/</g,'&lt;')}</option>`).join(''); if(cur && sel.querySelector(`option[value="${CSS.escape(cur)}"]`)) sel.value=cur; }
+window.__getStylePresets=()=>styleList().map(p=>({name:p.name,settings:styleCleanSettings(p.settings)}));
+window.__setStylePresets=(arr)=>styleSaveList(arr||[]);
+window.__styleCapture=styleCapture; window.__styleApply=styleApply;
+$('styleSel') && ($('styleSel').onchange=e=>{ const i=+e.target.value; const p=styleList()[i]; if(p) styleApply(p.name); });
+$('styleSave') && ($('styleSave').onclick=()=>{ const name=prompt('Style name:', 'Style '+(styleList().length+1)); if(!name) return; const st=styleCapture(); const arr=styleList().slice(); const ex=arr.findIndex(p=>p.name===name.trim().slice(0,40)); const entry={name:name.trim().slice(0,40),settings:st}; if(ex>=0) arr[ex]=entry; else arr.push(entry); styleSaveList(arr); const sel=$('styleSel'); if(sel){ const i=styleList().findIndex(p=>p.name===entry.name); if(i>=0) sel.value=String(i); } if(typeof save==='function') save(); if(typeof flash==='function') flash('Style saved: '+entry.name); });
+$('styleDel') && ($('styleDel').onclick=()=>{ const sel=$('styleSel'); const i=+(sel&&sel.value); const arr=styleList().slice(); if(!arr[i]) return flash('Pick a saved style'); const name=arr[i].name; arr.splice(i,1); styleSaveList(arr); if(sel) sel.value=''; if(typeof save==='function') save(); if(typeof flash==='function') flash('Deleted style: '+name); });
+function swRemoveSaved(c){ c=_swNorm(c); if(!c) return false; const list=swSaved(); if(!list.includes(c)) return false; swSave(list.filter(x=>x!==c)); swRender(); if(typeof flash==='function') flash('Swatch removed: '+c); return true; }
+window.__swRemoveSaved=swRemoveSaved;
+function swRender(){ const sw=$('sw'); if(!sw) return; sw.innerHTML=''; const saved=swSaved(); [...SW_BASE, ...saved].forEach(c=>{const s=document.createElement('span');s.style.background=c;const isSaved=saved.includes(c);s.title=c+(isSaved?' (right-click to remove)':' (click to use)');s.onclick=()=>{swApplyColor(c);}; if(isSaved){s.oncontextmenu=e=>{e.preventDefault(); swRemoveSaved(c);};} sw.append(s);}); swRenderRecent(); swRenderPalettes(); styleRender(); }
 swRender();
+window.__ensureDefaultPalettes && window.__ensureDefaultPalettes();
 const _col=$('col'); if(_col) _col.oninput=e=>{ color=e.target.value; swRecentAdd(color); };
+['txtFill','txtStroke'].forEach(id=>{ const el=$(id); if(el && el.addEventListener) el.addEventListener('input',()=>{ try{ swRecentAdd(el.value); }catch(_){} }); });
 $('swAdd') && ($('swAdd').onclick=()=>{ const c=_swNorm(color); if(!c) return; const list=swSaved(); if(!list.includes(c) && !SW_BASE.includes(c)){ list.unshift(c); swSave(list); swRender(); swRecentAdd(c); if(typeof flash==='function') flash('Color saved to palette'); } else { swRecentAdd(c); if(typeof flash==='function') flash('Color already in palette'); } });
 $('swClear') && ($('swClear').onclick=()=>{ swSave([]); swRender(); if(typeof flash==='function') flash('Saved palette colors cleared'); });
 $('swPalSave') && ($('swPalSave').onclick=()=>{ const name=prompt('Palette name:', 'Palette '+(swPalettes().length+1)); if(!name) return; const colors=[...new Set([...swSaved(), ...swRecent(), _swNorm(color)].filter(Boolean))]; const arr=swPalettes().slice(); const ex=arr.find(p=>p.name===name); if(ex) ex.colors=colors; else arr.push({name:name.slice(0,40), colors}); swPalettesSave(arr); const sel=$('swPalSel'); if(sel){ const i=arr.findIndex(p=>p.name===name); if(i>=0) sel.value=String(i);} if(typeof save==='function') save(); if(typeof flash==='function') flash('Saved palette: '+name); });
@@ -161,7 +184,7 @@ $('swPalDel') && ($('swPalDel').onclick=()=>{ const sel=$('swPalSel'); const i=+
 $('swPalSel') && ($('swPalSel').onchange=()=>{ const i=+($('swPalSel').value); const p=swPalettes()[i]; if(!p) return; swSave((p.colors||[]).filter(c=>!SW_BASE.includes(c))); swRender(); if(typeof flash==='function') flash('Loaded palette: '+p.name); });
 
 $('swPalExport') && ($('swPalExport').onclick=()=>{
-  const data = {version:1, type:'flipbook-palettes', exportedAt:new Date().toISOString(), palettes:swPalettes(), recent:swRecent(), swatches:swSaved()};
+  const data = {version:1, type:'flipbook-palettes', exportedAt:new Date().toISOString(), palettes:swPalettes(), recent:swRecent(), swatches:swSaved(), styles:styleList()};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='flipbook-palettes.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   if(typeof flash==='function') flash('Palettes exported');
@@ -183,8 +206,11 @@ $('swPalFile') && ($('swPalFile').addEventListener('change', async e=>{
     // also merge top-level swatches/recent if present
     if(Array.isArray(raw.swatches)) swSave([...new Set([...swSaved(), ...raw.swatches.map(_swNorm).filter(Boolean)])].slice(0,24));
     if(Array.isArray(raw.recent)) { raw.recent.map(_swNorm).filter(Boolean).slice(0,12).reverse().forEach(c=>swRecentAdd(c)); }
+    let styleCount=0;
+    const incomingStyles=Array.isArray(raw.styles)?raw.styles:(Array.isArray(raw.stylePresets)?raw.stylePresets:[]);
+    if(incomingStyles.length){ const sarr=styleList().slice(); incomingStyles.forEach(p=>{ if(!p||!p.name||!p.settings) return; const name=String(p.name).trim().slice(0,40); const entry={name,settings:styleCleanSettings(p.settings)}; const ex=sarr.findIndex(x=>x.name===name); if(ex>=0) sarr[ex]=entry; else sarr.push(entry); styleCount++; }); styleSaveList(sarr); }
     swPalettesSave(arr); swRender();
-    if(typeof save==='function') save(); if(typeof flash==='function') flash('Palettes imported: '+incoming.length);
+    if(typeof save==='function') save(); if(typeof flash==='function') flash('Palettes imported: '+incoming.length+(styleCount?(' · styles: '+styleCount):''));
   }catch(err){ console.error(err); if(typeof flash==='function') flash('Palette import failed'); }
 }));
 const _sz=$('sz'); if(_sz) _sz.oninput=e=>{size=+e.target.value; const v=$('szv'); if(v) v.textContent=size; if(typeof window.__updateBrushCursor==='function') window.__updateBrushCursor();};
@@ -1171,7 +1197,7 @@ function drawCamBoxOverlay(ctx, cam, opts={}){
   return g;
 }
 window.__drawCamBoxOverlay=drawCamBoxOverlay;
-function render(noOnion){window._renderFrame=cur.f; cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.restore();
+function render(noOnion){const _perfT0=(typeof performance!=='undefined'?performance.now():0);window._renderFrame=cur.f; cx.save();cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);cx.restore();
 cx.fillStyle=bg;cx.fillRect(0,0,W,H);
 if(REF&&!playing&&!busy&&!noOnion){const _rt=(typeof window.__fwRefTransform==='function')?window.__fwRefTransform():null;if(_rt&&_rt.hide){}else if(_rt){cx.save();cx.globalAlpha=($('rop').value/100);cx.translate(W/2+(+_rt.x||0),H/2+(+_rt.y||0));cx.rotate((+_rt.rot||0)*Math.PI/180);cx.scale((_rt.flip?-1:1)*(+_rt.scale||1),(+_rt.scale||1));cx.drawImage(REF,-W/2,-H/2,W,H);cx.restore()}else{cx.globalAlpha=$('rop').value/100;cx.drawImage(REF,0,0);cx.globalAlpha=1}}
   // queue 39 pass 1: pivot indicator for transform tools
@@ -1189,14 +1215,14 @@ const _onHasKey=(idx)=>{
   const track=tl && tl[cur.l];
   return !!(track && Array.isArray(track.keys) && track.keys.some(k=>+k.f===idx));
 };
-if(!noOnion&&!playing){ const base=Math.max(0.05,Math.min(1,(+(document.getElementById('onAlpha')?.value||32)||32)/100)); for(let k=nPrev;k>=1;k--){const idx=cur.f-k; if(frames[idx]&&_onHasKey(idx)){const a=Math.max(0.04, base-(k-1)*0.08);const tintOn = !(document.getElementById('onTint') && !document.getElementById('onTint').checked); ghost(frames[idx],tintOn?'#2b8cff':'#9aa0a6',a,idx);} } for(let k=nNext;k>=1;k--){const idx=cur.f+k; if(frames[idx]&&_onHasKey(idx)){const a=Math.max(0.04, base-(k-1)*0.08);const tintOn = !(document.getElementById('onTint') && !document.getElementById('onTint').checked); ghost(frames[idx],tintOn?'#ff4d4d':'#9aa0a6',a,idx);} } }
+if(!noOnion&&!playing){ const _hexC=(id,def)=>{try{const e=document.getElementById(id),v=e&&e.value; return (v&&/^#[0-9a-fA-F]{6}$/.test(v))?v:def}catch(_){return def}}; const _onPrevCol=_hexC('onPrevC','#2b8cff'), _onNextCol=_hexC('onNextC','#ff4d4d'); const base=Math.max(0.05,Math.min(1,(+(document.getElementById('onAlpha')?.value||32)||32)/100)); for(let k=nPrev;k>=1;k--){const idx=cur.f-k; if(frames[idx]&&_onHasKey(idx)){const a=Math.max(0.04, base-(k-1)*0.08);const tintOn = !(document.getElementById('onTint') && !document.getElementById('onTint').checked); ghost(frames[idx],tintOn?_onPrevCol:'#9aa0a6',a,idx);} } for(let k=nNext;k>=1;k--){const idx=cur.f+k; if(frames[idx]&&_onHasKey(idx)){const a=Math.max(0.04, base-(k-1)*0.08);const tintOn = !(document.getElementById('onTint') && !document.getElementById('onTint').checked); ghost(frames[idx],tintOn?_onNextCol:'#9aa0a6',a,idx);} } }
 // initialize released prop physics state (integration happens during playback tick)
 if(Array.isArray(frames)){const f=frames[cur.f]; const rp=f&&f.rig&&f.rig[cur.l]; const p=rp&&rp.prop; if(p&&p.released&&!p.init){p.pos=p.pos||{x:0,y:0}; p.v=p.v||{x:0,y:0}; p.rotSpin=p.rotSpin||0; p.t=p.t||0; p.init=true;}}
 // compose the current frame (shared deterministic contract; editor remains un-cammed)
 if(window.AvaRender&&window.AvaRender.composeFrame)window.AvaRender.composeFrame(cx,frames[cur.f],cur.f,{scene:(typeof SC!=='undefined'&&SC)?SC[si]:null});else{compose(frames[cur.f],cx,{tFloat:cur.f});if(window.__upgradeDraw)window.__upgradeDraw(cx,cur.f);}
 if(!playing&&!busy&&window.__editMultiFramesOn){ const _mt=window.__editMultiFrameTargets(); if(_mt.length){ cx.save(); for(let _mi=0;_mi<_mt.length;_mi++){ const _idx=_mt[_mi]; if(frames[_idx]) ghost(frames[_idx], _mi%2?'#ff4d8d':'#7df9ff', 0.26, _idx); } cx.restore(); } }
 if(!noOnion&&!playing&&!busy&&isRig(cur.l)&&LM[cur.l].v){const pose=rigPoseFor(cur.f,cur.l); if(pose){drawRigHandles(cx,pose)}}
-if(!noOnion&&!playing&&!busy&&(tool=='rot'||tool=='scl')&&!isRig(cur.l)){cx.save();cx.strokeStyle='#ff3b6b';cx.lineWidth=2;cx.beginPath();cx.arc(pivot.x,pivot.y,10,0,7);cx.moveTo(pivot.x-18,pivot.y);cx.lineTo(pivot.x+18,pivot.y);cx.moveTo(pivot.x,pivot.y-18);cx.lineTo(pivot.x,pivot.y+18);cx.stroke();cx.restore()}
+if(!noOnion&&!playing&&!busy&&window.__ergoDrawOverlay)window.__ergoDrawOverlay(cx);
 const _showCamBox = !!(document.getElementById('showCamBox') && document.getElementById('showCamBox').checked);
 const _camDrag = !!((typeof drw!=='undefined' && drw) && (drw.camBox || drw.cam));
 if(!noOnion&&!playing&&!busy&&(CAM.length || _showCamBox || _camDrag)){
@@ -1272,16 +1298,62 @@ if(!playing&&!busy&&directorCoach){
     cx.strokeStyle='rgba(255,255,255,.25)'; cx.strokeRect(0.5,0.5,15,15);
     cx.restore();
   }
+  if(_perfMetricsObj)_perfMetricsObj.recordRender((typeof performance!=='undefined'?performance.now():0)-_perfT0,{skipped:false});
 }
-function thumb(i){const el=$('tl').children[i];if(!el)return;const c=el.querySelector('canvas'),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle=bg;x.fillRect(0,0,c.width,c.height);x.setTransform(c.width/W,0,0,c.width/W,0,0);if(window.AvaRender&&window.AvaRender.composeFrame)window.AvaRender.composeFrame(x,frames[i],i,{compose:(LM&&LM[0]&&LM[0]._sceneScript)?{thumb:true}:{}});else compose(frames[i],x,(LM&&LM[0]&&LM[0]._sceneScript)?{tFloat:i,thumb:true}:{tFloat:i})}
+/* Queue 53 performance pass: thumbnail snapshot cache with explicit invalidation + adaptive
+   low/mid/high device budget, dirty-rect helper, and render/thumb metrics. */
+const _perfProfileObj=(window.__perfProfile||(window.AvaPerf&&window.AvaPerf.profileDevice?window.AvaPerf.profileDevice():{thumbBudgetMs:7,thumbMaxEntries:60,thumbMaxPixels:4000000,maxDirtyRects:8}));
+const _perfDirtyObj=(window.AvaPerf&&window.AvaPerf.createDirtyTracker)?window.AvaPerf.createDirtyTracker(W,H,{maxRects:_perfProfileObj.maxDirtyRects||8}):null;
+if(_perfDirtyObj)window.__perfDirty=_perfDirtyObj;
+const _thumbCacheObj=(window.AvaPerf&&window.AvaPerf.createThumbCache)?window.AvaPerf.createThumbCache({maxEntries:_perfProfileObj.thumbMaxEntries,maxPixels:_perfProfileObj.thumbMaxPixels}):null;
+if(_thumbCacheObj){
+  window.__thumbCacheStats=()=>_thumbCacheObj.stats();
+  window.__thumbCacheResetStats=()=>_thumbCacheObj.resetStats();
+  window.__thumbCacheInvalidate=(i)=>_thumbCacheObj.invalidate(i);
+  window.__thumbCacheInvalidateAll=()=>_thumbCacheObj.invalidateAll();
+  window.__thumbCacheLimits=()=>({maxEntries:_thumbCacheObj.stats().maxEntries,maxPixels:_thumbCacheObj.stats().maxPixels});
+}
+function _thumbSig(i){
+  let lm='';
+  try{ if(typeof LM!=='undefined'&&LM){ for(let j=0;j<LM.length;j++){const m=LM[j]||{}; lm+=(m.v?1:0)+','+(m.o==null?1:m.o)+','+(m.blend||'')+','+(m.fx?1:0)+','+(m.hidden?1:0)+';';} } }catch(_){}
+  return W+'x'+H+'|'+bg+'|'+(frames[i]?frames[i].h:1)+'|'+lm;
+}
+function thumb(i){
+  const el=$('tl').children[i];if(!el)return;
+  const c=el.querySelector('canvas');if(!c)return;
+  const x=c.getContext('2d');
+  const t0=(typeof performance!=='undefined'?performance.now():0);
+  const sig=_thumbSig(i);
+  const cached=_thumbCacheObj?_thumbCacheObj.get(i,sig):null;
+  if(cached&&cached.width===c.width&&cached.height===c.height){
+    x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);x.drawImage(cached,0,0);
+    if(_perfMetricsObj)_perfMetricsObj.recordThumb((typeof performance!=='undefined'?performance.now():0)-t0,true);
+    return;
+  }
+  if(_perfDirtyObj&&!cached)_perfDirtyObj.mark({x:0,y:0,w:c.width,h:c.height});
+  let snap=null,target=x;
+  if(typeof document!=='undefined'&&document.createElement){
+    try{snap=document.createElement('canvas');snap.width=c.width;snap.height=c.height;const sctx=snap.getContext('2d');if(sctx)target=sctx;else snap=null;}catch(_){snap=null;target=x;}
+  }
+  target.setTransform(1,0,0,1,0,0);target.clearRect(0,0,c.width,c.height);target.fillStyle=bg;target.fillRect(0,0,c.width,c.height);
+  target.setTransform(c.width/W,0,0,c.width/W,0,0);
+  if(window.AvaRender&&window.AvaRender.composeFrame)window.AvaRender.composeFrame(target,frames[i],i,{compose:(LM&&LM[0]&&LM[0]._sceneScript)?{thumb:true}:{}});
+  else compose(frames[i],target,(LM&&LM[0]&&LM[0]._sceneScript)?{tFloat:i,thumb:true}:{tFloat:i});
+  if(snap&&target!==x){
+    x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);x.drawImage(snap,0,0);
+    if(_thumbCacheObj)_thumbCacheObj.put(i,sig,snap,c.width*c.height);
+  }
+  if(_perfMetricsObj)_perfMetricsObj.recordThumb((typeof performance!=='undefined'?performance.now():0)-t0,false);
+}
 /* Recomposing every timeline thumbnail inside a click handler was the main cause of slow
    INP on projects with many frames. Paint them in small animation-frame batches instead. */
 let _thumbQ=new Set(),_thumbRaf=0,_tlVisible=-1,_tlSig='',_framesRef=null;
-function markThumb(i){_thumbQ.add(i);if(!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)}
-function markAllThumbs(){for(let i=0;i<frames.length;i++)_thumbQ.add(i);if(!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)}
+function markThumb(i){if(_thumbCacheObj)_thumbCacheObj.invalidate(i);_thumbQ.add(i);if(!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)}
+function markAllThumbs(){if(_thumbCacheObj)_thumbCacheObj.invalidateAll();for(let i=0;i<frames.length;i++)_thumbQ.add(i);if(!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)}
 function flushThumbs(){
   _thumbRaf=0;
-  const end=performance.now()+7;
+  if(typeof document!=='undefined'&&document.visibilityState==='hidden'){return;}
+  const end=performance.now()+((window.__perfProfile&&window.__perfProfile.thumbBudgetMs)||7);
   while(_thumbQ.size){
     const i=_thumbQ.values().next().value;_thumbQ.delete(i);
     if(i>=0&&i<frames.length)thumb(i);
@@ -1289,6 +1361,7 @@ function flushThumbs(){
   }
   if(_thumbQ.size)_thumbRaf=requestAnimationFrame(flushThumbs);
 }
+if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden'&&_thumbQ.size&&!_thumbRaf)_thumbRaf=requestAnimationFrame(flushThumbs)});
 function renderFrameTags(){
   const host=document.getElementById('frameTags'); if(!host || typeof frames==='undefined') return;
   const tags=[];
@@ -1703,7 +1776,7 @@ let Z=1,PX=0,PY=0,pan=null,clip=null,ACX,ASRC,G1,G2,G3;const aud=new Audio(),aud
 const applyV=()=>{$('wrap').style.transform=`translate(${PX}px,${PY}px) scale(${Z})`};
 $('stage').addEventListener('wheel',e=>{e.preventDefault();const r=$('wrap').getBoundingClientRect(),a0=r.left+r.width/2,b0=r.top+r.height/2,nz=Math.min(8,Math.max(.25,Z*(e.deltaY<0?1.15:1/1.15))),ux=(e.clientX-a0)/Z,uy=(e.clientY-b0)/Z;PX+=e.clientX-ux*nz-a0;PY+=e.clientY-uy*nz-b0;Z=nz;applyV()},{passive:false});
 $('fit').onclick=()=>{Z=1;PX=PY=0;applyV()};
-const clone=f=>{const o={h:f.h,c:f.c.map(c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m}),v:f.v?JSON.parse(JSON.stringify(f.v)):{},rig:f.rig?Object.fromEntries(Object.entries(f.rig).map(([k,v])=>[k,rigCopy(v)])):undefined,fx:f.fx}; if(f.label) o.label=String(f.label); if(f.comment) o.comment=String(f.comment); if(f.labelColor) o.labelColor=String(f.labelColor); if(f.beat) o.beat=String(f.beat); if(Array.isArray(f.txt)&&f.txt.length) o.txt=JSON.parse(JSON.stringify(f.txt)); if(f.poseKey)o.poseKey=f.poseKey; if(window.__upgradeCloneFrame)window.__upgradeCloneFrame(f,o);return o};
+const clone=f=>{const o={h:f.h,c:f.c.map(c=>{const m=mk();m.getContext('2d').drawImage(c,0,0);if(c._t)m._t=[...c._t];return m}),v:f.v?JSON.parse(JSON.stringify(f.v)):{},rig:f.rig?Object.fromEntries(Object.entries(f.rig).map(([k,v])=>[k,rigCopy(v)])):undefined,fx:f.fx}; if(f.label) o.label=String(f.label); if(f.comment) o.comment=String(f.comment); if(f.labelColor) o.labelColor=String(f.labelColor); if(f.beat) o.beat=String(f.beat); if(Array.isArray(f.txt)&&f.txt.length) o.txt=JSON.parse(JSON.stringify(f.txt)); if(Array.isArray(f.actions)&&f.actions.length) o.actions=JSON.parse(JSON.stringify(f.actions)); if(f.poseKey)o.poseKey=f.poseKey; if(window.__upgradeCloneFrame)window.__upgradeCloneFrame(f,o);return o};
 const cloneLM = ()=>LM.map(m=>({ ...m, rig:m.rig?rigCopy(m.rig):m.rig }));
 $('fc').onclick=()=>{ 
   const _hasRange = (typeof window.__hasFrameRange==='function') ? window.__hasFrameRange() : false;
@@ -1722,5 +1795,5 @@ window.__largeAssetNote=function(kind,bytes){
   return 'Large image ('+mb.toFixed(1)+' MB): stored inside the project as a canvas, which may slow saving/autosave.';
 };
 $('ab').onclick=()=>$('au').click();
-$('au').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(window.__procBlock&&window.__procBlock())return;if(aud.src&&aud.src.startsWith('blob:'))URL.revokeObjectURL(aud.src);const sc=SC[si];aud.src=URL.createObjectURL(f);sc.au=aud.src;sc.auD=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});const _w=window.__largeAssetNote?window.__largeAssetNote('audio',f.size):'';$('info').textContent='Dialogue loaded: '+f.name+(_w?' - '+_w:'');save();drawWave();};
+$('au').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(window.__procBlock&&window.__procBlock())return;if(aud.src&&aud.src.startsWith('blob:'))URL.revokeObjectURL(aud.src);const sc=SC[si];aud.src=URL.createObjectURL(f);sc.au=aud.src;sc.auD=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.onerror=()=>r('');x.readAsDataURL(f)});let _dur=0;try{const _b=await decBuf(sc.auD);_dur=_b?_b.duration:0}catch(_){} sc.auName=f.name||'Dialogue'; sc.auDur=_dur; sc.lipSync=null; if(window.__audioLibAuto){try{const _a=await window.__audioLibAuto(sc.auName,sc.auD,{kind:'import',mime:f.type,size:f.size,dur:_dur});if(_a)sc.auId=_a.id}catch(_){}}const _w=window.__largeAssetNote?window.__largeAssetNote('audio',f.size):'';$('info').textContent='Dialogue loaded: '+f.name+(_w?' - '+_w:'');save();drawWave();};
 async function acx(){if(!ACX){ACX=new AudioContext();ASRC=ACX.createMediaElementSource(aud);aud.volume=1;G1=ACX.createGain();const _dv=+$('dv').value;const _dm=!!($('dm')&&$('dm').checked);G1.gain.value=_dm?0:((Number.isFinite(_dv)?_dv:100)/100);window.P1=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P1) window.P1.pan.value=((+$('dp').value||0)/100); ASRC.connect(G1); if(window.P1){G1.connect(window.P1); window.P1.connect(ACX.destination);} else {G1.connect(ACX.destination);} aud2.volume=1;const S2=ACX.createMediaElementSource(aud2);G2=ACX.createGain();const _mm=!!($('mm')&&$('mm').checked);G2.gain.value=_mm?0:((Number.isFinite(+$('mv').value)?+$('mv').value:40)/100);window.P2=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P2) window.P2.pan.value=((+$('mpan').value||0)/100); S2.connect(G2); if(window.P2){G2.connect(window.P2); window.P2.connect(ACX.destination);} else {G2.connect(ACX.destination);} aud3.volume=1;const S3=ACX.createMediaElementSource(aud3);G3=ACX.createGain();window.G3V=ACX.createGain();window.G3V.gain.value=1;const _fm=!!($('fm')&&$('fm').checked);G3.gain.value=_fm?0:((Number.isFinite(+$('fv').value)?+$('fv').value:70)/100);window.P3=ACX.createStereoPanner?ACX.createStereoPanner():null; if(window.P3) window.P3.pan.value=((+$('fxpan').value||0)/100); S3.connect(window.G3V); window.G3V.connect(G3); if(window.P3){G3.connect(window.P3); window.P3.connect(ACX.destination);} else {G3.connect(ACX.destination);} }await ACX.resume();try{if(window.__refreshAudioMixGains)window.__refreshAudioMixGains()}catch(e){}}

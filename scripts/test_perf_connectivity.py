@@ -86,6 +86,8 @@ def main():
       const orig = URL.createObjectURL.bind(URL);
       URL.createObjectURL = b => { if (b instanceof Blob) window.__blobs.push(b); return orig(b); };
     }""")
+    page.click('[data-menu="sceneMenu"]')
+    page.wait_for_selector('#ef', state='visible', timeout=5000)
     t0 = time.perf_counter()
     page.click('#ef')
     page.wait_for_function(
