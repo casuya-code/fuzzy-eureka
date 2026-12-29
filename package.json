@@ -1,10 +1,16 @@
 {
   "name": "flipbook-studio",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "check": "npm run check:js && npm run check:html-sync",
+    "check": "npm run check:js && npm run check:html-sync && npm run check:mojibake && npm run check:links",
     "check:js": "node scripts/check-js.js",
     "check:html-sync": "node scripts/check-html-sync.js",
+    "check:mojibake": "node scripts/check-mojibake.js",
+    "check:links": "node scripts/check-links.js",
+    "test": "node scripts/run-tests.js",
     "audit": "node scripts/closure_audit.js"
   }
 }

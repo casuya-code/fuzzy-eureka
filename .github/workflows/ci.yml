@@ -18,11 +18,17 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
         run: npm install --ignore-scripts
 
-      - name: Run checks
+      - name: Static checks
         run: npm run check
+
+      - name: Node tests
+        run: npm test
+
+      - name: Coverage audit
+        run: npm run audit

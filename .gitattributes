@@ -9,14 +9,22 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.toml text eol=lf
+*.py text eol=lf
+*.webmanifest text eol=lf
 package-lock.json text eol=lf
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.gif binary
 *.webp binary
+*.ico binary
 *.mp4 binary
 *.webm binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.flac binary
+*.task binary
 *.wav filter=lfs diff=lfs merge=lfs -text
 *.mp3 filter=lfs diff=lfs merge=lfs -text
 *.ogg filter=lfs diff=lfs merge=lfs -text
