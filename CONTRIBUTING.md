@@ -18,8 +18,9 @@
 Run the repository checks before committing:
 
 ```bash
-npm run check
-npm run audit
+npm run check   # syntax, HTML sync, UTF-8/mojibake, relative Markdown links
+npm test        # Node regression tests (scripts/test_*.js)
+npm run audit   # feature -> manual -> test coverage audit
 ```
 
 `npm run audit` runs the Queue 57 closure audit (feature -> manual -> test coverage matrix, plus the honest Definition/limits check). It should stay green when features, manual entries or tests change; regenerate `docs/QUEUE57_CLOSURE_REPORT.md` with `node scripts/closure_audit.js --write-report` when the matrix or status notes change.
