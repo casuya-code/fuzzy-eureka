@@ -826,7 +826,7 @@ How to use:
 - **Opacity:** controls visibility of reference image overlay.
 - **Off X / Off Y:** shifts the overlay in stage pixels from the stage center.
 - **Scale %:** scales the overlay from 10% to 400%.
-- **RotÂ°:** rotates the overlay from -180 to 180 degrees.
+- **Rot°:** rotates the overlay from -180 to 180 degrees.
 - **Flip H:** mirrors the overlay horizontally.
 - **Show:** temporarily hides or shows the overlay without clearing the imported image.
 - **Reset:** restores centered, 100% scale, no rotation, no flip and visible.
@@ -836,7 +836,7 @@ How to use:
   1. Click **Import** in Reference image section.
   2. Choose an image.
   3. Adjust opacity so you can trace/compare.
-  4. Use Off X, Off Y, Scale %, RotÂ°, Flip H and Show to line the reference up with your drawing; use Reset to start over.
+  4. Use Off X, Off Y, Scale %, Rot°, Flip H and Show to line the reference up with your drawing; use Reset to start over.
   5. Draw on your real layers.
   6. Click **Remove** when done.
 
@@ -1007,7 +1007,7 @@ Rig tools work on a Rig layer. Select rig layer first.
 - **Width:** limb and silhouette thickness (drives limb taper, hands and feet proportions).
 - **Head:** Solid or Hollow ring.
 - **Scale %:** body scale (head size follows it).
-- **Humanoid silhouette:** humanoid rigs render as a filled character silhouette â€” legs under the torso, crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle, thicker at hip/shoulder and thinner at ankle/wrist), a torso shape from shoulders to hips whose width follows the shoulder span, curved spine, detailed hands and feet. SVGs exported through `rigPoseToSVG` use the same geometry; quadruped/custom bone rigs keep their bone-chain rendering. Rig props stay raster in SVG export.
+- **Humanoid silhouette:** humanoid rigs render as a filled character silhouette — legs under the torso, crisp two-segment tapered limbs (straight thigh/shin and upper-arm/forearm bones meeting at a distinct knee/elbow angle, thicker at hip/shoulder and thinner at ankle/wrist), a torso shape from shoulders to hips whose width follows the shoulder span, curved spine, detailed hands and feet. SVGs exported through `rigPoseToSVG` use the same geometry; quadruped/custom bone rigs keep their bone-chain rendering. Rig props stay raster in SVG export.
 
 ### 14.5 Pivot X / Y (queue 39 pass 2)
 - Pivot point for rotate/scale transforms and selection transform handles (normalized 0-1 of canvas width/height, stored per layer as `px/py` in project JSON and used by Rotate/Scale tool actions).
@@ -1234,7 +1234,7 @@ How to place text:
 ### 17.12 Workspace layouts, tour, localization & accessibility (queue 42 pass 1 + pass 2)
 - **Layout presets (pass 2):** `Workspace` top-bar button opens a panel with built-in presets (Default, Animation, Assets, FX / Publish, Canvas Focus) plus Save current (captures panel visibility, active phase tab and card open/closed state into `fb.layout.presets`), Apply, Delete (user presets only; built-ins refused), Reset to Default and Reset layout. Active preset is `fb.layout.active`; the last layout is restored on reload from `fb.layout.state` (panel visibility remains in `fb.layout.panelHidden`). API: `window.__workspaceLayouts` (`list`, `capture`, `apply`, `save`, `remove`, `reset`).
 - **Guided tour (pass 2):** first-run tip has **Take tour** and the top bar has **Tour**; a 6-step dialog walks Canvas & stage, Tools, Layers, Timeline, Phase tabs and Help/layouts/shortcuts with a highlight ring, Back/Next/Skip and `fb.tour.done` persistence. API: `window.__tour` (`steps`, `start`, `next`, `prev`, `goto`, `stop`, `state`).
-- **Localization (pass 2):** Workspace language selector switches core chrome labels (top-bar buttons, phase tabs), workspace/tour controls and tour step text between English and EspaÃ±ol; stored in `fb.locale` and on `<html lang>`. API: `window.__i18n` (`available`, `getLocale`, `setLocale`, `t`, `strings`).
+- **Localization (pass 2):** Workspace language selector switches core chrome labels (top-bar buttons, phase tabs), workspace/tour controls and tour step text between English and Español; stored in `fb.locale` and on `<html lang>`. API: `window.__i18n` (`available`, `getLocale`, `setLocale`, `t`, `strings`).
 - **Accessibility (pass 2):** skip-to-canvas link, `:focus-visible` outlines, tool-rail aria-labels/titles, tablist/tab/tabpanel roles + `aria-controls`, status-bar `aria-live`, labelled landmarks, file-input labels. **Run accessibility check** (`window.__a11yAudit`) audits curated controls and landmarks, returning `{ok, checked, issues, passes}` and displaying the result in Workspace.
 - **Limits:** layout presets store panel/phase/card open state only (not canvas zoom or panel widths); localization covers core chrome and tour only (manual/AI/panels remain English); accessibility check is a targeted label/landmark audit rather than a full WCAG audit; tour is a 6-step highlight walkthrough.
 
@@ -1277,7 +1277,7 @@ How to place text:
 
 ### 17.17 Input events (queue 47 pass 2)
 - **Where:** Motion phase -> **Input Events** card (`js/app/43-input-events.js`; markup in `index.html` / `Flipbook Studio.html`; script loaded after `42-interactive-export.js`). Runtime validation/dispatch helpers live in `js/app/22-runtime-player.js`. No arbitrary JS/`eval`/`new Function`.
-- **Trigger model:** per-scene `scene.inputs` array of declarative JSON triggers `{id, kind:'pointer'|'key', event, target, key, enabled, action}`. Pointer events: click, dblclick, pointerdown, pointerup, pointermove, pointerenter, pointerleave, contextmenu with optional target id (default `stage`, wildcard when stage). Key events: keydown/keyup with canonical key names/aliases (`space`, `enter`, `escape`, `arrowleft`, `f1`â€“`f12`, letters/digits) and normalized modifier combos (`control+shift+k`, `meta+enter`). Actions are validated through the existing whitelist (`play`, `stop`, `pause`, `goto`/`gotoframe`/`gotoandplay`/`gotoandstop`, `label`/`gotolabel`, `nextframe`, `prevframe`, `setsymbolstate`, `setvariable`); unsafe fields (`code`, `script`, `eval`, `onclick`, `onkeydown`, `listener`, ...), unsafe types, unknown events/keys and duplicate ids are rejected, and definitions are capped at 200 per scene.
+- **Trigger model:** per-scene `scene.inputs` array of declarative JSON triggers `{id, kind:'pointer'|'key', event, target, key, enabled, action}`. Pointer events: click, dblclick, pointerdown, pointerup, pointermove, pointerenter, pointerleave, contextmenu with optional target id (default `stage`, wildcard when stage). Key events: keydown/keyup with canonical key names/aliases (`space`, `enter`, `escape`, `arrowleft`, `f1`–`f12`, letters/digits) and normalized modifier combos (`control+shift+k`, `meta+enter`). Actions are validated through the existing whitelist (`play`, `stop`, `pause`, `goto`/`gotoframe`/`gotoandplay`/`gotoandstop`, `label`/`gotolabel`, `nextframe`, `prevframe`, `setsymbolstate`, `setvariable`); unsafe fields (`code`, `script`, `eval`, `onclick`, `onkeydown`, `listener`, ...), unsafe types, unknown events/keys and duplicate ids are rejected, and definitions are capped at 200 per scene.
 - **Runtime helpers:** `validateInputTrigger`, `sanitizeInputTriggers`, `compileInputTriggers` (pointer/keydown/keyup maps), `normalizeKeyName`, `keyComboFromSpec`, `handlePointerEvent`, `handleKeyEvent`, `handleInputEvent`, `handleRuntimeInput`, `getSceneInputTriggers`. `handlePointerEvent(eventMap, eventType, targetId, context)` and `handleKeyEvent(keyMap, keyName, context)` keep legacy event-map compatibility while also accepting trigger arrays/compiled maps; every dispatched action goes through `executeAction` validation and handled events are recorded in `runtime.inputLog`. `createRuntimeState` tracks `inputsByScene`/`inputs`/`inputLog` and scene switching refreshes `runtime.inputs`; `createRuntimeAPI` adds `triggerInput(kindOrSpec, event, targetOrKey)`, `getInputLog()`, `getInputTriggers()`, `on('input'|'action')` dispatch and state snapshot fields (`inputs`, `inputLog`).
 - **Editor UI:** kind/event/id/enabled/target or key fields plus a whitelisted action selector with contextual target/symbol/variable inputs. `Add trigger`/`Update trigger` validates and writes `scene.inputs`; rows show summaries with Edit/Remove; `Validate` lists invalid entries and `Clean invalid` removes only invalid triggers. All edits use workspace undo history (`__wsBefore`/`__wsCommit`) and persist through `pack`/`packAsync`/`unpack`, `AvaProjectSchema` normalization/finalize and workspace snapshots. Trigger preview creates a fresh runtime player/API for the live scene and dispatches pointer or key specs through it, reporting variables/input log.
 - **Interactive export:** `42-interactive-export.js` sanitizes and includes `scene.inputs` in project JSON; the embedded runtime compiles triggers per scene, wires real DOM pointer listeners on the stage/component controls plus document keydown/keyup listeners (ignoring form fields), and adds `triggerInput`, `getInputLog`, `getInputTriggers`, `input` events and state snapshot fields to `window.AvaRuntimeAPI`. `08-frames-manual-boot.js` passes current scene inputs into the export project.
@@ -1538,7 +1538,7 @@ Gradient stops editor:
 ### 21.4 SVG frame export
 - **SVG frame** exports the current frame as an SVG file using the same frame/camera/layer timeline sample (`AvaRender` tFloat contract) as canvas exports.
 - Vector paths/fills/gradients remain real SVG paths; editable text objects export as SVG text.
-- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry via `rigPoseToSVG` â€” humanoid silhouettes with tapered limb outlines, torso shape, spine curve, hands/feet, head; quadruped/bone layers with custom-bone chains; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
+- Rig/Stickman layers (humanoid, quadruped template, bone layers) export as vector SVG geometry via `rigPoseToSVG` — humanoid silhouettes with tapered limb outlines, torso shape, spine curve, hands/feet, head; quadruped/bone layers with custom-bone chains; stretched joints are reflected. Rig props are embedded as a separate transparent PNG image on top of the vector rig.
 - Raster layers and caption/flash overlays are embedded as PNG images.
 - Limits: SVG rig geometry mirrors the canvas rig but does not include canvas glow/shadow/blur filters or live smear overlays; props remain raster.
 - Camera transform and depth-parallax layer offset are preserved.
@@ -1728,7 +1728,7 @@ Foundation step only:
 - Tells you where to click.
 - Gives QA/review feedback.
 - Runs safe predefined actions (rig presets, camera shake/flash, FPS, playback, motion paths, etc.).
-- Explains scene-script / rig-spec procedural previews, their dock, and the read-only guard (but cannot import a file for you â€” use **Open project**).
+- Explains scene-script / rig-spec procedural previews, their dock, and the read-only guard (but cannot import a file for you — use **Open project**).
 
 ### 23.2a Message display, Copy, Forward and Regenerate
 - Answers render as formatted chat bubbles (headings, bold, bullet/numbered lists, inline code, code blocks, links) with a timestamp and show animated thinking dots while generating.
@@ -1901,7 +1901,7 @@ These are JSON descriptions rendered on demand, not editable frame data. Open th
 - **Scene-script dock** (appears under the timeline only while a script scene is active):
   - **Act buttons:** jump to each act's start frame.
   - **Restart:** jumps to step 0.
-  - **Speed buttons:** default 0.5Ã— / 1Ã— / 2Ã— / 4Ã— (from `playback_speeds`); changing speed mid-playback keeps the clock continuous (no jump).
+  - **Speed buttons:** default 0.5× / 1× / 2× / 4× (from `playback_speeds`); changing speed mid-playback keeps the clock continuous (no jump).
   - **PRINT SPEED strip:** one thumbnail per second of film time with follower count; thumbnails draw lazily and refresh after fonts load. Click a thumbnail or use the mouse wheel over the strip to jump to that second.
   - **Readout:** step/total, time/duration, current second, live follower count; active second and act auto-highlight and auto-scroll.
 - **Audio cues:** `audio_cues` entries accept `time_sec` / `time` / `sec` / `step`, or a `step_range` with `every_steps_before_55s` / `every_steps_after_55s`, plus `type` and `freq_hz`. Cues fire in playback and are included in exports through the FX bus.
