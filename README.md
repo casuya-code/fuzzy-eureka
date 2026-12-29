@@ -62,6 +62,8 @@ The in-app **Manual** button is the authoritative guide to every control. Detail
 
 ## Demo reel
 
+Demo media (`*.flipbook.json`, `*.mp4`, audio `*.wav`) is stored with **Git LFS**. Install [Git LFS](https://git-lfs.com/) and run `git lfs pull` after cloning.
+
 `3-view-club.flipbook.json` loads a finished 12-second reel via **Open project** (540×960, 24 fps, 24 timeline frames held ×12 = 288 exposure frames; 53 UI stamps, 24 rig poses, 120 BPM music loop, 7 frame-placed SFX). `3-view-club.mp4` is the exported version with sound. Rebuild both with:
 
 ```bash
