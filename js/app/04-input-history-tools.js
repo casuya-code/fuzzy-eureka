@@ -251,20 +251,20 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
     const frW = frames[cur.f];
     const listW = frW && frW.v ? frW.v[cur.l] : null;
     if(Array.isArray(listW) && listW.length){
-      pushH();
+      if(typeof vecPush==='function') vecPush(); else pushH();
       drw = {boneWgt:1, bone:bname, last:p};
       const paintOne = (pt)=>{
-        const rad = Math.max(6, (+($('boneRadius') && $('boneRadius').value) || 60) * 0.35);
         const val = Math.max(0, Math.min(1, +(($('boneWgtVal')&&$('boneWgtVal').value)||1)));
-        let changed=0;
-        for(const sh of listW){ if(!sh||!Array.isArray(sh.p)) continue; if(!sh.boneWeights || typeof sh.boneWeights!=='object') sh.boneWeights={}; if(!Array.isArray(sh.boneWeights[bname])) sh.boneWeights[bname]=new Array(sh.p.length).fill(0);
-          for(let i=0;i<sh.p.length;i++){ const pp=sh.p[i]; if(!pp) continue; const d=Math.hypot((+pp[0]||0)-pt.x,(+pp[1]||0)-pt.y); if(d<=rad){ const t=1-(d/rad); sh.boneWeights[bname][i]=Math.max(+sh.boneWeights[bname][i]||0, +(val*t).toFixed(3)); changed++; } }
+        const opts = (typeof window.__rigWeightPaintOpts==='function') ? window.__rigWeightPaintOpts() : { mode:'replace', falloff:'smooth', radius:Math.max(6, (+($('boneRadius') && $('boneRadius').value) || 60) * 0.35) };
+        if(window.AvaRigEditor && typeof window.AvaRigEditor.paintWeights==='function'){
+          const res = window.AvaRigEditor.paintWeights(listW, bname, pt.x, pt.y, opts.radius, val, { mode: opts.mode, falloff: opts.falloff });
+          return res.changed;
         }
-        return changed;
+        return 0;
       };
       drw.paintOne = paintOne;
       const changed = paintOne(p);
-      if(changed){ if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1(); }
+      if(changed){ if(typeof save==='function') save(); if(typeof render==='function') render(); if(typeof sync1==='function') sync1(); if(window.__refreshRigEditor) window.__refreshRigEditor(); }
       return;
     } else if(tool!=='bone') {
       // allow falling through if not on vector layer; but inform
@@ -954,13 +954,22 @@ function flash(t){$('info').textContent=t}
       const name = window.__selBoneJoint;
       if(!name || !isCustomBone(name, pose)) { if(typeof flash==='function') flash('Select a custom bone joint first'); return false; }
       if(typeof pushH==='function') pushH();
-      // remove children recursively
-      const bones = pose.bones || {};
-      const toDel = new Set([name]);
-      let changed=true;
-      while(changed){ changed=false; for(const k of Object.keys(bones)){ if(!toDel.has(k) && bones[k] && toDel.has(bones[k].parent)){ toDel.add(k); changed=true; } } }
-      for(const k of toDel){ delete (pose.j||{})[k]; delete bones[k]; }
-      pose.bones = bones;
+      // remove children recursively (+ pole targets, bind pose, weight maps)
+      const RE = window.AvaRigEditor;
+      let toDel;
+      if(RE && typeof RE.deleteBoneSubtree==='function'){
+        const del = RE.deleteBoneSubtree(pose, name);
+        toDel = new Set(del.removed || [name]);
+        if(LM[cur.l] && LM[cur.l].bindPose) RE.deleteBoneSubtree(LM[cur.l].bindPose, name);
+        try{ if(Array.isArray(frames)) frames.forEach(f=>{ if(f&&f.v&&typeof f.v==='object') Object.keys(f.v).forEach(k=>{ if(Array.isArray(f.v[k])) RE.deleteBoneWeightsFromShapes(f.v[k], Array.from(toDel)); }); }); }catch(_){ }
+      } else {
+        const bones = pose.bones || {};
+        toDel = new Set([name]);
+        let changed=true;
+        while(changed){ changed=false; for(const k of Object.keys(bones)){ if(!toDel.has(k) && bones[k] && toDel.has(bones[k].parent)){ toDel.add(k); changed=true; } } }
+        for(const k of toDel){ delete (pose.j||{})[k]; delete bones[k]; if(pose.poleTargets) delete pose.poleTargets[k]; }
+        pose.bones = bones;
+      }
       if(typeof setRigPose==='function') setRigPose(cur.f, cur.l, pose);
       if(LM[cur.l]) LM[cur.l].rig = (typeof rigCopy==='function'?rigCopy(pose):JSON.parse(JSON.stringify(pose)));
       window.__selBoneJoint = null; if(window.__refreshBoneUI) window.__refreshBoneUI();

@@ -127,13 +127,20 @@ function updateSpringBones(pose, velocityX, velocityY, gravity, damping){
 }
 
 // Smooth Radial Falloff Bone Weight Painter for Vector Shapes
+// Vector shapes store points on shape.p (legacy callers may use shape.points).
 function paintBoneWeightsRadial(shape, boneName, cx, cy, radius, weight){
-  if (!shape || !Array.isArray(shape.points) || !shape.boneWeights) return;
-  shape.boneWeights[boneName] = shape.boneWeights[boneName] || new Array(shape.points.length).fill(0);
+  const pts = shape && (Array.isArray(shape.p) ? shape.p : (Array.isArray(shape.points) ? shape.points : null));
+  if (!shape || !pts) return;
+  if (window.AvaRigEditor && typeof window.AvaRigEditor.paintWeights === 'function') {
+    window.AvaRigEditor.paintWeights([shape], boneName, cx, cy, radius || 40, weight != null ? weight : 1, { mode: 'max', falloff: 'soft' });
+    return;
+  }
+  if (!shape.boneWeights) shape.boneWeights = {};
+  shape.boneWeights[boneName] = shape.boneWeights[boneName] || new Array(pts.length).fill(0);
   const wMap = shape.boneWeights[boneName];
   const r = Math.max(1, radius || 40);
   const targetW = Math.max(0, Math.min(1, weight != null ? weight : 1.0));
-  shape.points.forEach((pt, idx) => {
+  pts.forEach((pt, idx) => {
     const dist = Math.hypot(pt[0] - cx, pt[1] - cy);
     if (dist <= r) {
       const factor = Math.pow(1 - (dist / r), 1.5);

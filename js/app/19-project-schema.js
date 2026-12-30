@@ -150,6 +150,8 @@
       if (!m.type) m.type = m.rig ? 'rig' : 'raster';
       if (!m.blend) m.blend = 'source-over';
       if (m.open == null) m.open = true;
+      if (m.bindPose !== undefined && m.bindPose !== null && (!isObj(m.bindPose))) delete m.bindPose;
+      if (m.boneLayer) m.boneLayer = true; else delete m.boneLayer;
     });
     if (!isArr(s.frames)) {
       s.frames = [{ h: 1, c: [] }];

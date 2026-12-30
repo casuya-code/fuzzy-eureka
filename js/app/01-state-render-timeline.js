@@ -1222,6 +1222,7 @@ if(Array.isArray(frames)){const f=frames[cur.f]; const rp=f&&f.rig&&f.rig[cur.l]
 if(window.AvaRender&&window.AvaRender.composeFrame)window.AvaRender.composeFrame(cx,frames[cur.f],cur.f,{scene:(typeof SC!=='undefined'&&SC)?SC[si]:null});else{compose(frames[cur.f],cx,{tFloat:cur.f});if(window.__upgradeDraw)window.__upgradeDraw(cx,cur.f);}
 if(!playing&&!busy&&window.__editMultiFramesOn){ const _mt=window.__editMultiFrameTargets(); if(_mt.length){ cx.save(); for(let _mi=0;_mi<_mt.length;_mi++){ const _idx=_mt[_mi]; if(frames[_idx]) ghost(frames[_idx], _mi%2?'#ff4d8d':'#7df9ff', 0.26, _idx); } cx.restore(); } }
 if(!noOnion&&!playing&&!busy&&isRig(cur.l)&&LM[cur.l].v){const pose=rigPoseFor(cur.f,cur.l); if(pose){drawRigHandles(cx,pose)}}
+if(!noOnion&&!playing&&!busy&&window.__drawBoneWeightOverlay)window.__drawBoneWeightOverlay(cx);
 if(!noOnion&&!playing&&!busy&&window.__ergoDrawOverlay)window.__ergoDrawOverlay(cx);
 const _showCamBox = !!(document.getElementById('showCamBox') && document.getElementById('showCamBox').checked);
 const _camDrag = !!((typeof drw!=='undefined' && drw) && (drw.camBox || drw.cam));
