@@ -546,4 +546,33 @@ assert.strictEqual(SH.maskToContourShapes(new Uint8Array(mw * mh), mw, mh, {}).l
   assert.ok(barEdge.y <= 540 - 28 && barEdge.x + barEdge.w <= 536 && barEdge.x >= 4);
   assert.strictEqual(SH.gradientStopBarRect({ p: [] }, 540, 540), null);
 }
+// SVG optimizer helpers (post-57 C10): rounding, metadata strip, empty groups, defs dedupe.
+{
+  assert.strictEqual(typeof SH.optimizeSVG, 'function');
+  const src = '<svg xmlns="http://www.w3.org/2000/svg">  <!-- comment --><metadata>meta</metadata><title>t</title><desc>d</desc>' +
+    '<defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#00ff00"/></linearGradient>' +
+    '<linearGradient id="g2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#00ff00"/></linearGradient></defs>' +
+    '<g>   <rect x="1.23456" y="2.0" width="10.000" height="5.6789" fill="url(#g2)"/>   </g><g></g><g/></svg>';
+  const opt = SH.optimizeSVG(src, { precision: 2 });
+  assert.ok(!opt.includes('<!--') && !opt.includes('<metadata') && !opt.includes('<title') && !opt.includes('<desc'), opt);
+  assert.ok(!/<g>\s*<\/g>/.test(opt) && !opt.includes('<g/>'), opt);
+  assert.ok(opt.includes('x="1.23"') && opt.includes('y="2"') && opt.includes('width="10"') && opt.includes('height="5.68"'), opt);
+  assert.ok(opt.includes('id="g1"') && !opt.includes('id="g2"'), opt);
+  assert.ok(opt.includes('fill="url(#g1)"'), opt);
+  assert.strictEqual((opt.match(/linearGradient/g) || []).length, 2, 'one open + one close tag remain');
+  assert.ok(!/>\s+</.test(opt), 'inter-tag whitespace collapsed');
+  const opt0 = SH.optimizeSVG('<svg><rect x="1.6" y="2.4" width="3.5" height="4.5"/></svg>', { precision: 0 });
+  assert.ok(opt0.includes('x="2"') && opt0.includes('y="2"') && opt0.includes('width="4"') && opt0.includes('height="5"'), opt0);
+  const keep = SH.optimizeSVG('<svg><image href="data:image/png;base64,AAAA" x="1.234" width="2.345"/><rect x="1.234" fill="url(#keep)"/></svg>', { precision: 1, dedupeDefs: false, stripMetadata: false, stripEmptyGroups: false });
+  assert.ok(keep.includes('href="data:image/png;base64,AAAA"'), keep);
+  assert.ok(keep.includes('x="1.2"') && keep.includes('width="2.3"'), keep);
+  assert.ok(keep.includes('fill="url(#keep)"'), keep);
+  const node = SH.optimizeSVG('<svg><use href="#g2"/><rect x="0" y="0"/></svg>', { precision: 0 });
+  assert.ok(node.includes('href="#g2"'), 'unmapped href stays untouched');
+  // Router handles: transform lists still optimized numerically.
+  const tr = SH.optimizeSVG('<svg><g transform="translate(1.234 5.678) rotate(45)"><path d="M 10.126 20.444 L 30.987 40.123"/></g></svg>', { precision: 2 });
+  assert.ok(tr.includes('translate(1.23 5.68)') && tr.includes('rotate(45)'), tr);
+  assert.ok(tr.includes('d="M 10.13 20.44 L 30.99 40.12"'), tr);
+  assert.strictEqual(SH.optimizeSVG(''), '');
+}
 console.log('shape-engine tests OK');

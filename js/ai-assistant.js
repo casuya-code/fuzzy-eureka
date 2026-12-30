@@ -16,13 +16,13 @@
 
   function saveChat(){
     if(bootRestoring) return;
-    try{ localStorage.setItem(CHAT_KEY, JSON.stringify({history:history.slice(-12), messages:transcript.slice(-40)})); }catch(e){}
+    try{ localStorage.setItem(CHAT_KEY, JSON.stringify({history:history.slice(-24), messages:transcript.slice(-40)})); }catch(e){}
   }
   function clearSavedChat(){ try{ localStorage.removeItem(CHAT_KEY); }catch(e){} }
 
   function remember(userText, assistantText){
     history.push({role:'user',content:userText},{role:'assistant',content:assistantText});
-    if(history.length>12) history.splice(0,history.length-12);
+    if(history.length>24) history.splice(0,history.length-24);
     saveChat();
   }
 
@@ -173,17 +173,74 @@
   }
   function renderRich(raw){
     const lines=String(raw||'').split(/\r?\n/);
-    let html='', list=null, code=null;
+    let html='', list=null, code=null, table=null;
     const closeList=()=>{ if(list){ html+='</'+list+'>'; list=null; } };
     const flushCode=()=>{ if(code!==null){ html+='<pre><code>'+escHtml(code.join('\n'))+'</code></pre>'; code=null; } };
-    for(const line of lines){
+    const splitRow=row=>{
+      let r=String(row).trim();
+      if(r.startsWith('|')) r=r.slice(1);
+      if(r.endsWith('|')) r=r.slice(0,-1);
+      return r.split('|').map(c=>c.trim());
+    };
+    const isTableRow=trim=>/^\|.*\|$/.test(trim) || /^\|/.test(trim);
+    const isSepRow=trim=>/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(trim);
+    const closeTable=()=>{
+      if(!table) return;
+      const rows=table.rows;
+      if(table.hasHeader && rows.length){
+        const head=rows[0], bodyRows=rows.slice(1);
+        let h='<div class="ai-table-wrap"><table><thead><tr>';
+        for(const c of head) h+='<th>'+fmtInline(escHtml(c))+'</th>';
+        h+='</tr></thead><tbody>';
+        for(const r of bodyRows){
+          h+='<tr>';
+          for(let i=0;i<head.length;i++) h+='<td>'+fmtInline(escHtml(r[i]!==undefined?r[i]:''))+'</td>';
+          h+='</tr>';
+        }
+        h+='</tbody></table></div>';
+        html+=h;
+      } else {
+        // Not a valid table (no separator row): render rows as plain lines.
+        for(const r of rows) html+='<p>'+fmtInline(escHtml('| '+r.join(' | ')+' |'))+'</p>';
+      }
+      table=null;
+    };
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i];
       if(code!==null){
         if(/^```\s*$/.test(line.trim())) flushCode(); else code.push(line);
         continue;
       }
       const trim=line.trim();
-      if(/^```[\w-]*\s*$/.test(trim)){ closeList(); code=[]; continue; }
-      if(!trim){ closeList(); continue; }
+      if(/^```[\w-]*\s*$/.test(trim)){ closeList(); closeTable(); code=[]; continue; }
+      if(!trim){
+        // Tolerate blank lines between consecutive table rows (models often add them).
+        if(table){
+          let j=i+1;
+          while(j<lines.length && !lines[j].trim()) j++;
+          if(j<lines.length && isTableRow(lines[j].trim())){ i=j-1; continue; }
+          closeTable();
+        }
+        closeList(); continue;
+      }
+      if(table){
+        if(isTableRow(trim)){
+          if(isSepRow(trim)){ table.hasHeader=true; continue; }
+          table.rows.push(splitRow(trim)); continue;
+        }
+        // A new non-table line ends the table before normal processing.
+        closeTable();
+      }
+      if(isTableRow(trim) && (i+1<lines.length ? /^\s*\|?\s*:?-{2,}:?/.test(lines[i+1]||'') : false)){
+        // only start a table when a separator row follows (after optional blank lines)
+        let j=i+1;
+        while(j<lines.length && !lines[j].trim()) j++;
+        if(j<lines.length && isSepRow(lines[j].trim())){
+          closeList(); table={rows:[splitRow(trim)],hasHeader:false};
+          // consume separator (and any blanks) on next iterations
+          i=j-1; table.hasHeader=true; continue;
+        }
+      }
       if(/^#{1,5}\s+/.test(trim)){ closeList(); html+='<h4>'+fmtInline(escHtml(trim.replace(/^#{1,5}\s+/,'')))+'</h4>'; continue; }
       if(/^[-*•]\s+/.test(trim)){ if(list!=='ul'){ closeList(); html+='<ul>'; list='ul'; } html+='<li>'+fmtInline(escHtml(trim.replace(/^[-*•]\s+/,'')))+'</li>'; continue; }
       if(/^\d+[.)]\s+/.test(trim)){ if(list!=='ol'){ closeList(); html+='<ol>'; list='ol'; } html+='<li>'+fmtInline(escHtml(trim.replace(/^\d+[.)]\s+/,'')))+'</li>'; continue; }
@@ -193,6 +250,7 @@
       else html+='<p>'+fmtInline(escHtml(trim))+'</p>';
     }
     if(code!==null) flushCode();
+    closeTable();
     closeList();
     return html || '';
   }
@@ -777,7 +835,7 @@
     setSendStop(true);
     const body={
       message:s,
-      history:history.slice(-10),
+      history:history.slice(-20),
       projectContext:projectSnapshot(),
       actionSchema:{
         note:'Return JSON with {"reply":"...","actions":[...]} when user asks to create/generate/do animation actions. Actions are optional.',
@@ -905,7 +963,7 @@
       bootRestoring=false;
       transcript=msgs.map(m=>({who:m.who, text:m.text, ts:m.ts||Date.now()}));
       if(Array.isArray(saved.history)){
-        saved.history.slice(-12).forEach(h=>{ if(h && (h.role==='user'||h.role==='assistant') && typeof h.content==='string') history.push({role:h.role,content:h.content}); });
+        saved.history.slice(-24).forEach(h=>{ if(h && (h.role==='user'||h.role==='assistant') && typeof h.content==='string') history.push({role:h.role,content:h.content}); });
       }
       panel.dataset.init='1';
       log.scrollTop=log.scrollHeight;

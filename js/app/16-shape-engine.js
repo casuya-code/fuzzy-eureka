@@ -1336,7 +1336,135 @@
     return shape;
   }
 
+  /* SVG optimizer: optional coordinate rounding, metadata/comment stripping, empty group
+     removal, and dedupe of identical <defs> entries (rewriting url()/href references). */
+  function _optRoundNumber(tok, prec) {
+    const n = +tok;
+    if (!Number.isFinite(n)) return tok;
+    const f = Math.pow(10, Math.max(0, Math.min(8, prec)));
+    let r = Math.round((n + (n >= 0 ? 1e-12 : -1e-12)) * f) / f;
+    if (Object.is(r, -0)) r = 0;
+    let out = r.toFixed(Math.max(0, Math.min(8, prec)));
+    if (out.indexOf('.') >= 0) out = out.replace(/0+$/, '').replace(/\.$/, '');
+    if (out === '-0') out = '0';
+    return out;
+  }
+  function _optSplitDefChildren(str) {
+    const out = [];
+    let i = 0;
+    while (i < str.length) {
+      while (i < str.length && /\s/.test(str[i])) i++;
+      if (i >= str.length) break;
+      if (str.slice(i, i + 4) === '<!--') {
+        const ce = str.indexOf('-->', i);
+        if (ce < 0) { out.push(str.slice(i)); break; }
+        out.push(str.slice(i, ce + 3)); i = ce + 3; continue;
+      }
+      const rest = str.slice(i);
+      const m = /^<([A-Za-z][\w:-]*)\b[^>]*?(\/?)>/.exec(rest);
+      if (!m) { out.push(rest); break; }
+      const tag = m[1], selfClose = !!m[2], start = i;
+      i += m[0].length;
+      if (!selfClose) {
+        const re = new RegExp('<\\/?' + tag + '\\b[^>]*?(\\/?)>', 'g');
+        re.lastIndex = i;
+        let depth = 1, mm;
+        while ((mm = re.exec(str))) {
+          const isClose = mm[0].charAt(1) === '/';
+          const isSelf = !!mm[1];
+          if (isClose) depth--;
+          else if (!isSelf) depth++;
+          if (depth === 0) { i = re.lastIndex; break; }
+        }
+        if (depth !== 0) i = str.length;
+      }
+      out.push(str.slice(start, i));
+    }
+    return out;
+  }
+  function optimizeSVG(svg, opts) {
+    if (typeof svg !== 'string' || !svg) return svg || '';
+    opts = opts || {};
+    const precision = (opts.precision == null) ? 2 : Math.max(0, Math.min(8, +opts.precision || 0));
+    const doRound = opts.round !== false;
+    const doStripMeta = opts.stripMetadata !== false;
+    const doStripGroups = opts.stripEmptyGroups !== false;
+    const doDedupe = opts.dedupeDefs !== false;
+    let out = String(svg);
+    // Combine/rewrite <defs> blocks first so reference rewrites also hit defs content.
+    if (doDedupe) {
+      const blocks = [];
+      out = out.replace(/<defs\b[^>]*>([\s\S]*?)<\/defs>/gi, function (m, inner) {
+        blocks.push(inner || '');
+        return blocks.length === 1 ? '\u0000FBDEFS\u0000' : '';
+      });
+      if (blocks.length) {
+        const children = _optSplitDefChildren(blocks.join(''));
+        const uniq = [], canonByNorm = Object.create(null), seenStyle = Object.create(null);
+        const remap = Object.create(null);
+        for (let ci = 0; ci < children.length; ci++) {
+          let ch = children[ci];
+          const trimmed = ch.replace(/^\s+|\s+$/g, '');
+          if (!trimmed) continue;
+          if (trimmed.slice(0, 4) === '<!--') continue;
+          const tagM = /^<([A-Za-z][\w:-]*)\b/.exec(trimmed);
+          const idM = tagM ? (new RegExp('^<' + tagM[1] + '\\b[^>]*?\\sid="([^"]+)"').exec(trimmed)) : null;
+          if (idM) {
+            const id = idM[1];
+            const norm = trimmed.replace(/(<[A-Za-z][\w:-]*\b[^>]*?)\sid="[^"]*"/, '$1').replace(/\s+/g, ' ');
+            if (canonByNorm[norm]) {
+              if (canonByNorm[norm] !== id) remap[id] = canonByNorm[norm];
+              continue;
+            }
+            canonByNorm[norm] = id;
+          }
+          if (tagM && tagM[1].toLowerCase() === 'style') {
+            const normS = trimmed.replace(/\s+/g, ' ');
+            if (seenStyle[normS]) continue;
+            seenStyle[normS] = 1;
+          }
+          uniq.push(trimmed);
+        }
+        let defsOut = uniq.length ? '<defs>' + uniq.join('') + '</defs>' : '';
+        out = out.replace('\u0000FBDEFS\u0000', defsOut);
+        const remapIds = Object.keys(remap);
+        if (remapIds.length && defsOut) {
+          out = out.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g, function (m, q, id) {
+            return remap[id] ? 'url(#' + remap[id] + ')' : m;
+          });
+          out = out.replace(/\b(xlink:href|href)="#([^"]+)"/g, function (m, attr, id) {
+            return remap[id] ? (attr + '="#' + remap[id] + '"') : m;
+          });
+        }
+      }
+    }
+    if (doStripMeta) {
+      out = out.replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/gi, '');
+      out = out.replace(/<!--[\s\S]*?-->/g, '');
+      out = out.replace(/<(title|desc)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    }
+    if (doRound) {
+      const numTok = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
+      out = out.replace(/(\s(?:x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|fx|fy|width|height|offset|stroke-width|opacity|fill-opacity|stroke-opacity|stop-opacity|points|viewBox|d|transform)=")([^"]*)(")/g,
+        function (m, pre, val, post) {
+          if (val.indexOf('url(') >= 0 || val.indexOf('data:') >= 0) return m;
+          return pre + val.replace(numTok, function (t) { return _optRoundNumber(t, precision); }) + post;
+        });
+    }
+    if (doStripGroups) {
+      out = out.replace(/<defs\b[^>]*>\s*<\/defs>/gi, '');
+      for (let guard = 0; guard < 8; guard++) {
+        const next = out.replace(/<g\b[^>]*>\s*<\/g>/gi, '').replace(/<g\b[^>]*\/>/gi, '');
+        if (next === out) break;
+        out = next;
+      }
+    }
+    out = out.replace(/>\s+</g, '><').replace(/^\s+|\s+$/g, '');
+    return out;
+  }
+
   const api = {
+    optimizeSVG: optimizeSVG,
     clamp01: clamp01,
     fmt: fmt,
     escapeXml: escapeXml,
@@ -3287,6 +3415,19 @@
     return '<text data-text-object="1" data-text-baseline="top"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + ' font-family="' + font + '" font-size="' + fmt(fs) + '" fill="' + fill + '" text-anchor="' + anchor + '"' + (Math.abs(spacing) > 0.001 ? ' letter-spacing="' + fmt(spacing) + '"' : '') + (op < 1 ? ' opacity="' + fmt(op) + '"' : '') + stroke + '>' + spans + '</text>';
   }
   window.__textObjectToSVG = textObjectToSVG;
+  function _svgOptimizeRequested(opts) {
+    if (opts && opts.optimize != null) return !!opts.optimize;
+    try { const el = $('vsSvgOpt'); return !!(el && el.checked); } catch (_) { return false; }
+  }
+  function _svgMaybeOptimize(svg, opts) {
+    if (!_svgOptimizeRequested(opts)) return svg;
+    let prec = (opts && opts.optimizePrecision != null) ? +opts.optimizePrecision : null;
+    if (prec == null) {
+      try { const pe = $('vsSvgPrec'); prec = (pe && pe.value !== '') ? +pe.value : 2; } catch (_) { prec = 2; }
+    }
+    if (!Number.isFinite(prec)) prec = 2;
+    return SH.optimizeSVG(svg, { precision: Math.max(0, Math.min(8, prec)) });
+  }
   function exportFrameSVG(fi, opts) {
     opts = opts || {};
     if (typeof frames === 'undefined' || !frames || !frames.length) return '';
@@ -3328,11 +3469,16 @@
       return id;
     }
     const out = [];
-    if (!alpha && bgCol && bgCol !== 'transparent') out.push('<rect width="' + Wc + '" height="' + Hc + '" fill="' + SH.escapeXml(bgCol) + '"/>');
+    const _excludeLayers = (opts.excludeLayers && opts.excludeLayers.length) ? new Set(Array.from(opts.excludeLayers).map(Number)) : null;
+    const _onlyLayers = (opts.onlyLayers && opts.onlyLayers.length) ? new Set(Array.from(opts.onlyLayers).map(Number)) : null;
+    if (!alpha && !opts.skipBackground && bgCol && bgCol !== 'transparent') out.push('<rect width="' + Wc + '" height="' + Hc + '" fill="' + SH.escapeXml(bgCol) + '"/>');
     const layers = [];
     for (let i = 0; i < lm.length; i++) {
+      if (opts.skipLayers) break;
       const m = lm[i];
       if (!m || !m.v || m.type === 'folder' || m.maskRole || m.guide) continue;
+      if (_excludeLayers && _excludeLayers.has(i)) continue;
+      if (_onlyLayers && !_onlyLayers.has(i)) continue;
       if (_anySolo && !_soloVisible(i, 0)) continue;
       if (_groupHidden(i, 0)) continue;
       let sample = null;
@@ -3385,10 +3531,11 @@
       layers.push('<g data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '"' + (ex.length ? ' ' + ex.join(' ') : '') + '>' + inner + '</g>');
     }
     // Text objects (editable text objects rendered as SVG text; dynamic/spacing/path aware + embedded font CSS)
-    if (Array.isArray(fr.txt) && fr.txt.length) {
+    if (!opts.skipText && Array.isArray(fr.txt) && fr.txt.length) {
       const tparts = [], usedFonts = {};
       for (let ti = 0; ti < fr.txt.length; ti++) {
         const t = fr.txt[ti]; if (!t || t.hidden) continue;
+        if (t.layer != null && _excludeLayers && _excludeLayers.has(t.layer)) continue;
         if (t.layer != null && lm[t.layer] && (!lm[t.layer].v || lm[t.layer].type === 'folder')) continue;
         tparts.push(textObjectToSVG(t, { fi: fi, tf: tf }));
         if (t.font) usedFonts[t.font] = 1;
@@ -3416,7 +3563,7 @@
       if (Math.abs(xf - tf) < 0.0001) return true;
       return tf >= xf && tf < xf + 0.999999 && Math.floor(tf) === Math.floor(xf);
     });
-    if (hasCap || hasFlash) {
+    if (!opts.skipOverlays && (hasCap || hasFlash)) {
       if (typeof mk === 'function') {
         const oc = mk(), ox = oc.getContext('2d');
         try { if (hasCap && typeof capDraw === 'function') capDraw(ox, caps, tf); } catch (e) {}
@@ -3429,8 +3576,9 @@
       camera: cam ? { x: +cam.x, y: +cam.y, z: +cam.z, a: +cam.a || 0 } : null,
       alpha: alpha, source: _smp.source || 'frame'
     });
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-render-contract="' + (R ? R.CONTRACT : 'legacy') + '" data-tfloat="' + tf + '" data-frame-index="' + fi + '">' +
+    const svgRaw = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-render-contract="' + (R ? R.CONTRACT : 'legacy') + '" data-tfloat="' + tf + '" data-frame-index="' + fi + '">' +
       (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') + out.join('') + '</svg>';
+    return _svgMaybeOptimize(svgRaw, opts);
   }
   window.__exportFrameSVG = exportFrameSVG;
 
@@ -3457,52 +3605,341 @@
   }
   window.__exportSVGSequence = exportSVGSequence;
 
+  function _svgNamespaceIds(svg, prefix) {
+    if (!svg) return svg;
+    const ids = Object.create(null);
+    let out = String(svg).replace(/\bid="([^"]+)"/g, function (m, id) { ids[id] = 1; return 'id="' + prefix + id + '"'; });
+    out = out.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g, function (m, q, id) {
+      return ids[id] ? 'url(#' + prefix + id + ')' : m;
+    });
+    out = out.replace(/\b(xlink:href|href)="#([^"]+)"/g, function (m, attr, id) {
+      return ids[id] ? (attr + '="#' + prefix + id + '"') : m;
+    });
+    return out;
+  }
+  function _svgStripDefs(svg, defsOut) {
+    return String(svg).replace(/<defs>([\s\S]*?)<\/defs>/i, function (m, inner) {
+      if (defsOut && inner) defsOut.push(inner);
+      return '';
+    });
+  }
   function exportAnimatedSVG() {
     if (typeof busy !== 'undefined' && busy) return;
     if (typeof playing !== 'undefined' && playing && typeof stop === 'function') stop();
     if (typeof commit === 'function') commit();
     if (typeof LO !== 'function' || typeof HI !== 'function') return;
     const a = LO(), b = HI();
-    const fps = Math.max(1, (SC && SC[si] && +SC[si].fps) || +((typeof $==='function' && $('fps') && $('fps').value) || 12) || 12);
+    const scene = (typeof SC !== 'undefined' && SC && SC[si]) ? SC[si] : {};
+    const fps = Math.max(1, (SC && SC[si] && +SC[si].fps) || +((typeof $ === 'function' && $('fps') && $('fps').value) || 12) || 12);
     const Wc = (typeof W !== 'undefined') ? W : 960;
     const Hc = (typeof H !== 'undefined') ? H : 540;
-    const total = (function(){ let t=0; for(let i=a;i<=b;i++){ t += Math.max(1, +((frames[i]&&frames[i].h)||1)); } return Math.max(1,t); })();
-    const dur = total / fps;
-    const defs = [];
-    const groups = [];
-    let acc = 0;
+    const bgc = (SC && SC[si] && SC[si].bg) ? SC[si].bg : ((typeof bg !== 'undefined' && bg) ? bg : '#ffffff');
+    const frameIdx = [];
+    const holds = [];
+    const starts = [];
+    let total = 0;
     for (let fi = a; fi <= b; fi++) {
       if (!frames[fi]) continue;
-      const hold = Math.max(1, +((frames[fi]&&frames[fi].h)||1));
-      const begin = acc / fps;
-      const end = (acc + hold) / fps;
-      // reuse frame SVG content but strip outer svg wrapper
-      const raw = exportFrameSVG(fi);
-      const inner = String(raw)
-        .replace(/^<svg[^>]*>/i, '')
-        .replace(/<\/svg>\s*$/i, '')
-        .replace(/<defs>[\s\S]*?<\/defs>/i, function(m){ defs.push(m.replace(/^<defs>|<\/defs>$/gi,'')); return ''; });
-      const beginList = (fi===a ? ('0s;' + dur.toFixed(4) + 's') : begin.toFixed(4) + 's');
-      groups.push(
-        '<g opacity="0" data-frame="' + (fi+1) + '">' +
-        '<set attributeName="opacity" to="1" begin="' + beginList + '" end="' + (fi===b ? dur.toFixed(4)+'s' : end.toFixed(4)+'s') + '" />' +
-        inner +
-        '</g>'
-      );
-      acc += hold;
+      const hold = Math.max(1, +((frames[fi] && frames[fi].h) || 1));
+      frameIdx.push(fi); holds.push(hold); starts.push(total); total += hold;
     }
-    const bgc = (SC && SC[si] && SC[si].bg) ? SC[si].bg : ((typeof bg!=='undefined'&&bg)?bg:'#ffffff');
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-animated-svg="smil-flipbook" data-fps="' + fps + '" data-duration="' + dur.toFixed(4) + '">' +
-      (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') +
+    if (!frameIdx.length) { flashMsg('No frames to export'); return; }
+    total = Math.max(1, total);
+    const dur = total / fps;
+    // Sample timeline time at a frame number (fills across held frames linearly).
+    function timeNormAtFrame(f) {
+      f = Math.max(a, Math.min(b, +f));
+      let idx = 0;
+      for (let k = 0; k < frameIdx.length; k++) if (frameIdx[k] <= f) idx = k;
+      const frac = Math.max(0, Math.min(1, f - frameIdx[idx]));
+      const t = starts[idx] + frac * Math.min(holds[idx], idx + 1 < frameIdx.length ? (frameIdx[idx + 1] - frameIdx[idx]) : 1);
+      return Math.max(0, Math.min(1, t / total));
+    }
+    const R = (typeof window !== 'undefined') ? window.AvaRender : null;
+    const camOpts = (Array.isArray(scene.cameraTimeline) && scene.cameraTimeline.length) ? scene.cameraTimeline : ((scene.cam && scene.cam.length) ? scene.cam : (typeof CAM !== 'undefined' ? CAM : []));
+    function camAtFrame(fi) {
+      try { return (R && R.cameraAt) ? R.cameraAt(scene, fi, { cameras: camOpts }) : ((typeof camAt === 'function') ? camAt(fi, camOpts) : null); } catch (_) { return null; }
+    }
+    function camKey(c) { return c ? [Math.round((+c.x || 0) * 1000) / 1000, Math.round((+c.y || 0) * 1000) / 1000, Math.round((+c.z || 1) * 1000) / 1000, Math.round((+c.a || 0) * 1000) / 1000].join(',') : 'none'; }
+    let camConstant = true;
+    const c0 = camAtFrame(frameIdx[0]);
+    for (let k = 1; k < frameIdx.length; k++) {
+      if (camKey(camAtFrame(frameIdx[k])) !== camKey(c0)) { camConstant = false; break; }
+    }
+    const lm = (typeof LM !== 'undefined' && scene.LM === LM) ? LM : (scene.LM || (typeof LM !== 'undefined' ? LM : []));
+    const tl = scene.layerTimeline || {};
+    const anySolo = lm.some(function (m) { return m && m.solo; });
+    function groupHidden(idx, depth) {
+      if (depth > 8) return false;
+      const mm = lm[idx]; if (!mm || mm.group == null) return false;
+      const gf = lm[mm.group]; if (!gf || gf.type !== 'folder') return false;
+      if (!gf.v) return true;
+      return groupHidden(mm.group, depth + 1);
+    }
+    function soloVisible(idx, depth) {
+      if (depth > 8) return false;
+      const mm = lm[idx]; if (!mm) return false;
+      if (mm.solo) return true;
+      if (mm.group == null) return false;
+      return soloVisible(mm.group, depth + 1);
+    }
+    function visibleLayerIdx(i) {
+      const m = lm[i];
+      if (!m || !m.v || m.type === 'folder' || m.maskRole || m.guide) return false;
+      if (anySolo && !soloVisible(i, 0)) return false;
+      if (groupHidden(i, 0)) return false;
+      return true;
+    }
+    function layerOffsetAt(i, fi) {
+      const m = lm[i];
+      let off = [0, 0];
+      try { if (typeof window.__upgradeParentOffset === 'function') off = window.__upgradeParentOffset(i, frames[fi], m) || [0, 0]; } catch (_) {}
+      const cam = camAtFrame(fi);
+      if (cam) {
+        const depth = (m.depth == null ? 1 : +m.depth);
+        off = [off[0] + ((+cam.x || Wc / 2) - Wc / 2) * (1 - depth), off[1] + ((+cam.y || Hc / 2) - Hc / 2) * (1 - depth)];
+      }
+      return off;
+    }
+    // Find keyed vector layers with stable geometry across the exported range.
+    const tweenLayers = [];
+    if (camConstant) {
+      const textLayers = {};
+      for (let k = 0; k < frameIdx.length; k++) {
+        const txt = frames[frameIdx[k]] && frames[frameIdx[k]].txt;
+        if (Array.isArray(txt)) for (let ti = 0; ti < txt.length; ti++) {
+          const t = txt[ti]; if (t && !t.hidden && t.layer != null) textLayers[t.layer] = 1;
+        }
+      }
+      for (let i = 0; i < lm.length; i++) {
+        if (!visibleLayerIdx(i)) continue;
+        const m = lm[i];
+        if (m.type === 'rig' || m.type === 'bone') continue;
+        if (textLayers[i]) continue;
+        const tr = tl[i] || tl[String(i)];
+        if (!tr || !Array.isArray(tr.keyframes) || !tr.keyframes.length) continue;
+        let firstJson = null, ok = true;
+        for (let k = 0; k < frameIdx.length; k++) {
+          const list = frames[frameIdx[k]].v && frames[frameIdx[k]].v[i];
+          if (!Array.isArray(list) || !list.length) { ok = false; break; }
+          let js = '';
+          try { js = JSON.stringify(list); } catch (_) { ok = false; break; }
+          if (firstJson == null) firstJson = js;
+          else if (js !== firstJson) { ok = false; break; }
+        }
+        if (!ok) continue;
+        const off0 = layerOffsetAt(i, frameIdx[0]);
+        let offOk = true;
+        for (let k = 1; k < frameIdx.length; k++) {
+          const ok2 = layerOffsetAt(i, frameIdx[k]);
+          if (Math.abs(ok2[0] - off0[0]) > 1e-6 || Math.abs(ok2[1] - off0[1]) > 1e-6) { offOk = false; break; }
+        }
+        if (!offOk) continue;
+        tweenLayers.push({ i: i, tr: tr, off: off0, shapes: frames[frameIdx[0]].v[i] });
+      }
+    }
+    function emitAnimated(svgRaw) {
+      const outSvg = _svgMaybeOptimize(svgRaw);
+      try {
+        window.__lastAnimatedSVG = outSvg;
+        window.__lastAnimatedSVGFrames = { frames: frameIdx.length, tweenLayers: tweenLayers.length, fps: fps, duration: dur };
+      } catch (_) {}
+      const blob = new Blob([outSvg], { type: 'image/svg+xml' });
+      const img = document.createElement('img');
+      img.alt = 'Animated SVG preview';
+      img.src = URL.createObjectURL(blob);
+      const modeDesc = tweenLayers.length ? ('SMIL tweens for ' + tweenLayers.length + ' vector layer(s), frame-flip fallback for other content') : 'SMIL frame flipbook';
+      if (typeof show === 'function') show(img, 'Animated SVG exported (' + modeDesc + ', selected range).', { b: blob, n: 'anim-' + ((typeof si !== 'undefined' ? si : 0) + 1) + '.svg' });
+      flashMsg('Animated SVG exported (' + frameIdx.length + ' frames, ' + (tweenLayers.length ? 'SMIL tweens + fallback' : 'SMIL') + ')');
+      return outSvg;
+    }
+    // No tweenable keyed vector layers (or camera animates): frame-flip slide show.
+    if (!tweenLayers.length) {
+      const defs = [];
+      const groups = [];
+      let acc = 0;
+      for (let fi = a; fi <= b; fi++) {
+        if (!frames[fi]) continue;
+        const hold = Math.max(1, +((frames[fi] && frames[fi].h) || 1));
+        const begin = acc / fps;
+        const end = (acc + hold) / fps;
+        const raw = exportFrameSVG(fi);
+        const inner = _svgStripDefs(String(raw)
+          .replace(/^<svg[^>]*>/i, '')
+          .replace(/<\/svg>\s*$/i, ''), defs);
+        const beginList = (fi === a ? ('0s;' + dur.toFixed(4) + 's') : begin.toFixed(4) + 's');
+        groups.push(
+          '<g opacity="0" data-frame="' + (fi + 1) + '">' +
+          '<set attributeName="opacity" to="1" begin="' + beginList + '" end="' + (fi === b ? dur.toFixed(4) + 's' : end.toFixed(4) + 's') + '" />' +
+          inner +
+          '</g>'
+        );
+        acc += hold;
+      }
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-animated-svg="smil-flipbook" data-fps="' + fps + '" data-duration="' + dur.toFixed(4) + '">' +
+        (defs.length ? '<defs>' + defs.join('') + '</defs>' : '') +
+        '<rect width="100%" height="100%" fill="' + SH.escapeXml(bgc) + '"/>' +
+        groups.join('') +
+        '</svg>';
+      return emitAnimated(svg);
+    }
+    // Hybrid: keyed vector layers become SMIL-transformed static vector groups; other content
+    // stays a per-frame flipbook at the same z-order positions.
+    const defs = [];
+    let gid = 0;
+    const durStr = dur.toFixed(4) + 's';
+    const fmtN = function (n) { return SH.fmt(Number.isFinite(+n) ? +n : 0); };
+    const fmtT = function (t) { return (Math.round(t * 10000) / 10000).toString(); };
+    function animTransform(type, values, times) {
+      return '<animateTransform attributeName="transform" type="' + type + '" dur="' + durStr + '" repeatCount="indefinite" calcMode="linear" keyTimes="' + times.map(fmtT).join(';') + '" values="' + values.join(';') + '"/>';
+    }
+    function animOpacity(values, times) {
+      return '<animate attributeName="opacity" dur="' + durStr + '" repeatCount="indefinite" calcMode="linear" keyTimes="' + times.map(fmtT).join(';') + '" values="' + values.join(';') + '"/>';
+    }
+    function vary(vals) {
+      if (!vals.length) return false;
+      for (let k = 1; k < vals.length; k++) if (vals[k] !== vals[0]) return true;
+      return false;
+    }
+    function flipbookFrames(getFrameMarkup, layerAttr) {
+      const parts = [];
+      let acc = 0;
+      for (let k = 0; k < frameIdx.length; k++) {
+        const fi = frameIdx[k];
+        const hold = holds[k];
+        const begin = acc / fps;
+        const end = (acc + hold) / fps;
+        const markup = getFrameMarkup(fi, k);
+        if (!markup) { acc += hold; continue; }
+        const isFirst = parts.length === 0;
+        const beginList = isFirst ? ('0s;' + dur.toFixed(4) + 's') : begin.toFixed(4) + 's';
+        parts.push('<g opacity="0" data-frame="' + (fi + 1) + '">' +
+          '<set attributeName="opacity" to="1" begin="' + beginList + '" end="' + (fi === b ? dur.toFixed(4) + 's' : end.toFixed(4) + 's') + '" />' +
+          markup + '</g>');
+        acc += hold;
+      }
+      if (!parts.length) return '';
+      return '<g' + (layerAttr ? ' ' + layerAttr : '') + ' data-anim="flipbook">' + parts.join('') + '</g>';
+    }
+    const layerMarkup = [];
+    const tweenByIndex = {};
+    for (const T of tweenLayers) tweenByIndex[T.i] = T;
+    for (let i = 0; i < lm.length; i++) {
+      if (!visibleLayerIdx(i)) continue;
+      const m = lm[i];
+      const T = tweenByIndex[i];
+      if (T) {
+        // Build static vector inner markup with namespaced gradient defs.
+        const gprefix = 'tw' + i + '_';
+        let inner = '';
+        for (let si2 = 0; si2 < T.shapes.length; si2++) {
+          inner += SH.shapeToSVG(T.shapes[si2], { registerGradient: function (fill) {
+            const id = gprefix + 'grad' + (++gid);
+            defs.push(SH.gradientToSVG(fill, id));
+            return id;
+          } });
+        }
+        // Key times: range start, internal layer keyframes, range end (held to 100%).
+        const kf = T.tr.keyframes
+          .map(function (k) { return k && Number.isFinite(+k.f) ? { f: +k.f } : null; })
+          .filter(function (k) { return k && k.f > a && k.f < b; })
+          .sort(function (p, q) { return p.f - q.f; });
+        const keyFrames = [a];
+        for (let ki = 0; ki < kf.length; ki++) if (Math.abs(kf[ki].f - keyFrames[keyFrames.length - 1]) > 1e-6) keyFrames.push(kf[ki].f);
+        if (b - keyFrames[keyFrames.length - 1] > 1e-6) keyFrames.push(b);
+        const times = [], samples = [];
+        const TL = window.AvaTimeline;
+        for (let ki = 0; ki < keyFrames.length; ki++) {
+          let smp = null;
+          try { smp = (TL && TL.sampleLayerTrack) ? TL.sampleLayerTrack(T.tr, keyFrames[ki]) : null; } catch (_) {}
+          const p = (smp && smp.props) ? smp.props : {};
+          times.push(timeNormAtFrame(keyFrames[ki]));
+          samples.push({
+            x: +p.x || 0, y: +p.y || 0, rot: +p.rot || 0,
+            sx: p.scaleX == null ? 1 : (+p.scaleX || 0), sy: p.scaleY == null ? 1 : (+p.scaleY || 0),
+            skew: +p.skewX || 0,
+            op: SH.clamp01((m.o == null ? 1 : +m.o) * (p.opacity == null ? 1 : +p.opacity))
+          });
+        }
+        // Append held end sample at t=1 if range spans more than one frame start.
+        if (times.length && times[times.length - 1] < 1 - 1e-6) {
+          times.push(1);
+          samples.push(Object.assign({}, samples[samples.length - 1]));
+        }
+        if (!times.length) { times.push(0); samples.push({ x: 0, y: 0, rot: 0, sx: 1, sy: 1, skew: 0, op: 1 }); }
+        // Normalize keyTimes strictly increasing 0..1.
+        for (let ki = 0; ki < times.length; ki++) {
+          times[ki] = Math.max(0, Math.min(1, times[ki]));
+          if (ki === 0) times[ki] = 0;
+          else if (times[ki] <= times[ki - 1] + 1e-6) times[ki] = Math.min(1, times[ki - 1] + 1e-6);
+        }
+        if (times.length) times[times.length - 1] = 1;
+        const tx = samples.map(function (s) { return fmtN(s.x + T.off[0]) + ' ' + fmtN(s.y + T.off[1]); });
+        const rots = samples.map(function (s) { return fmtN(s.rot * 180 / Math.PI); });
+        const skews = samples.map(function (s) { return fmtN(Math.atan(s.skew) * 180 / Math.PI); });
+        const scales = samples.map(function (s) { return fmtN(s.sx) + ' ' + fmtN(s.sy); });
+        const ops = samples.map(function (s) { return fmtN(s.op); });
+        let node = inner;
+        if (vary(ops)) node = '<g opacity="' + ops[0] + '">' + animOpacity(ops, times) + node + '</g>';
+        else if (+ops[0] < 1) node = '<g opacity="' + ops[0] + '">' + node + '</g>';
+        node = '<g transform="scale(' + scales[0] + ')">' + (vary(scales) ? animTransform('scale', scales, times) : '') + node + '</g>';
+        node = '<g transform="skewX(' + skews[0] + ')">' + (vary(skews) ? animTransform('skewX', skews, times) : '') + node + '</g>';
+        node = '<g transform="rotate(' + rots[0] + ')">' + (vary(rots) ? animTransform('rotate', rots, times) : '') + node + '</g>';
+        node = '<g data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '" data-tween="vector" transform="translate(' + tx[0] + ')">' +
+          (vary(tx) ? animTransform('translate', tx, times) : '') + node + '</g>';
+        layerMarkup.push(node);
+        continue;
+      }
+      // Per-layer flipbook fallback.
+      const fallback = flipbookFrames(function (fi, k) {
+        const raw = exportFrameSVG(fi, { onlyLayers: [i], skipBackground: true, skipOverlays: true, skipText: true });
+        const prefix = 'f' + fi + 'l' + i + '_';
+        let cleaned = _svgStripDefs(raw, null);
+        const dm = String(raw).match(/<defs>([\s\S]*?)<\/defs>/i);
+        if (dm && dm[1]) defs.push(_svgNamespaceIds(dm[1], prefix));
+        cleaned = _svgNamespaceIds(cleaned, prefix);
+        const gm = cleaned.match(/<g data-layer="[^"]*"[^>]*>[\s\S]*?<\/g>/);
+        return gm ? gm[0] : '';
+      }, 'data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '"');
+      if (fallback) layerMarkup.push(fallback);
+    }
+    // Text objects per-frame fallback (kept in camera space, above vector layers).
+    const textFlip = flipbookFrames(function (fi) {
+      const raw = exportFrameSVG(fi, { skipLayers: true, skipBackground: true, skipOverlays: true });
+      const prefix = 'f' + fi + 'txt_';
+      const dm = String(raw).match(/<defs>([\s\S]*?)<\/defs>/i);
+      if (dm && dm[1]) defs.push(_svgNamespaceIds(dm[1], prefix));
+      const cleaned = _svgNamespaceIds(_svgStripDefs(raw, null), prefix);
+      const tm = cleaned.match(/<g id="text-objects">[\s\S]*?<\/g>/);
+      return tm ? tm[0] : '';
+    }, 'id="text-objects-anim"');
+    // Captions and flash overlays are post-camera; keep one flipbook layer when active.
+    const overlayFlip = flipbookFrames(function (fi) {
+      const raw = exportFrameSVG(fi, { skipLayers: true, skipText: true, skipBackground: true });
+      const prefix = 'f' + fi + 'ov_';
+      const cleaned = _svgNamespaceIds(_svgStripDefs(raw, null), prefix);
+      const om = cleaned.match(/<image id="overlay"[^>]*\/>/);
+      return om ? om[0] : '';
+    }, 'id="overlays-anim"');
+    // Camera wrapper from frame a (constant across range).
+    const camRaw = exportFrameSVG(frameIdx[0], { skipLayers: true, skipText: true, skipBackground: true, skipOverlays: true });
+    const camOpenM = String(camRaw).match(/<g id="camera"[^>]*>/);
+    const camOpen = camOpenM ? camOpenM[0] : '<g id="camera">';
+    defs.push('<linearGradient id="__never__"/>'); defs.pop();
+    const uniqDefs = [];
+    const seenDef = Object.create(null);
+    for (let di = 0; di < defs.length; di++) {
+      const s = String(defs[di]).trim();
+      if (!s || seenDef[s]) continue;
+      seenDef[s] = 1; uniqDefs.push(s);
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Wc + '" height="' + Hc + '" viewBox="0 0 ' + Wc + ' ' + Hc + '" data-animated-svg="smil-tween" data-tween-layers="' + tweenLayers.length + '" data-fps="' + fps + '" data-duration="' + dur.toFixed(4) + '">' +
+      (uniqDefs.length ? '<defs>' + uniqDefs.join('') + '</defs>' : '') +
       '<rect width="100%" height="100%" fill="' + SH.escapeXml(bgc) + '"/>' +
-      groups.join('') +
+      camOpen + layerMarkup.join('') + textFlip + '</g>' +
+      overlayFlip +
       '</svg>';
-    const blob = new Blob([svg], { type: 'image/svg+xml' });
-    const img = document.createElement('img');
-    img.alt = 'Animated SVG preview';
-    img.src = URL.createObjectURL(blob);
-    if (typeof show === 'function') show(img, 'Animated SVG exported (SMIL frame flipbook, selected range). Vector paths remain per frame; raster/rig/text overlays are embedded as images where needed.', { b: blob, n: 'anim-' + ((typeof si!=='undefined'?si:0)+1) + '.svg' });
-    flashMsg('Animated SVG exported (' + (b-a+1) + ' frames, SMIL)');
+    return emitAnimated(svg);
   }
   window.__exportAnimatedSVG = exportAnimatedSVG;
 
@@ -3609,12 +4046,84 @@
     };
   }
 
+  function parseSVGPatternDefs(doc) {
+    const map = {};
+    const nodes = Array.from(doc.querySelectorAll('pattern'));
+    for (const el of nodes) {
+      const id = el.getAttribute('id');
+      if (id) map[id] = el;
+    }
+    return map;
+  }
+  function _svgFilterNumList(v) {
+    return String(v == null ? '' : v).trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+  }
+  function _svgFilterColorAlpha(v, a) {
+    const s = String(v == null ? '' : v).trim();
+    let op = a;
+    if (s.charAt(0) === '#' && (s.length === 9 || s.length === 5)) {
+      const al = parseInt(s.length === 9 ? s.slice(7, 9) : (s[4] + s[4]), 16) / 255;
+      if (op == null || !Number.isFinite(+op)) op = al;
+    }
+    return { color: s.slice(0, s.length === 9 ? 7 : (s.length === 5 ? 4 : s.length)) || '#000000', alpha: op };
+  }
+  /* Best-effort mapping of SVG filter primitives to layer FX values: blur radius, drop shadow.
+     Unsupported primitives are flagged so the caller can warn about fidelity limits. */
+  function parseSVGFilterEffects(el) {
+    const fx = { blur: 0, shadow: null, unsupported: [] };
+    if (!el) return fx;
+    const kids = Array.from(el.children || []);
+    const tagOf = function (n) { return String((n && n.tagName) || '').toLowerCase(); };
+    const attr = function (n, name, dflt) { return n && n.getAttribute(name) != null ? n.getAttribute(name) : dflt; };
+    const styleOf = function (n) { return SH.parseSVGStyle(n && n.getAttribute('style')); };
+    let blur = 0, shadow = null, flood = null, offset = null, sawMerge = false, sawSource = false;
+    for (const ch of kids) {
+      const t = tagOf(ch);
+      if (t === 'fegaussianblur') {
+        const sd = _svgFilterNumList(attr(ch, 'stdDeviation', '0'));
+        const b = sd.length ? Math.max(sd[0] || 0, sd[1] == null ? sd[0] : sd[1]) : 0;
+        if (b > blur) blur = b;
+      } else if (t === 'fedropshadow') {
+        const st = styleOf(ch);
+        const dx = parseStyleNum(attr(ch, 'dx', '2'), 2), dy = parseStyleNum(attr(ch, 'dy', '2'), 2);
+        const sd = _svgFilterNumList(attr(ch, 'stdDeviation', '2'));
+        const shb = sd.length ? Math.max(sd[0] || 0, sd[1] == null ? sd[0] : sd[1]) : 2;
+        const ca = _svgFilterColorAlpha(st['flood-color'] != null ? st['flood-color'] : attr(ch, 'flood-color', '#000000'),
+          st['flood-opacity'] != null ? parseStyleNum(st['flood-opacity'], 1) : parseStyleNum(attr(ch, 'flood-opacity', '1'), 1));
+        shadow = { dx: dx, dy: dy, blur: shb, color: ca.color, alpha: ca.alpha };
+      } else if (t === 'feflood') {
+        const st = styleOf(ch);
+        const ca = _svgFilterColorAlpha(st['flood-color'] != null ? st['flood-color'] : attr(ch, 'flood-color', '#000000'),
+          st['flood-opacity'] != null ? parseStyleNum(st['flood-opacity'], 1) : parseStyleNum(attr(ch, 'flood-opacity', '1'), 1));
+        flood = ca;
+      } else if (t === 'feoffset') {
+        offset = { dx: parseStyleNum(attr(ch, 'dx', '0'), 0), dy: parseStyleNum(attr(ch, 'dy', '0'), 0) };
+      } else if (t === 'fegaussianblur') {
+        // handled above
+      } else if (t === 'femergenode') {
+        sawMerge = true;
+        const inp = String(attr(ch, 'in', '')).trim();
+        if (/^sources?graphic$/i.test(inp) || inp === '') sawSource = true;
+      } else if (t === 'fecolormatrix' || t === 'fecomponenttransfer' || t === 'fecomposite' || t === 'feblend' || t === 'feconvolvematrix' || t === 'feturbulence' || t === 'fedisplacementmap' || t === 'femorphology' || t === 'fediffuselighting' || t === 'fespecularlighting' || t === 'feimage') {
+        fx.unsupported.push(t);
+      }
+    }
+    if (!shadow && (flood || offset) && (sawMerge || sawSource || kids.length <= 3)) {
+      shadow = { dx: offset ? offset.dx : 0, dy: offset ? offset.dy : 0, blur: blur, color: flood ? flood.color : '#000000', alpha: flood ? flood.alpha : 1 };
+    }
+    fx.blur = blur > 80 ? 80 : blur;
+    fx.shadow = shadow;
+    fx.unsupported = Array.from(new Set(fx.unsupported));
+    return fx;
+  }
+
   function importSVGText(text, opts) {
     opts = opts || {};
     const parser = new DOMParser();
     const doc = parser.parseFromString(String(text||''), 'image/svg+xml');
     const out = [];
     const defs = parseSVGGradientDefs(doc);
+    const patternDefs = parseSVGPatternDefs(doc);
     const svgRoot = doc.documentElement;
     const vbRaw = String((svgRoot && svgRoot.getAttribute('viewBox')) || '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
     const hasVB = vbRaw.length === 4 && vbRaw[2] > 0 && vbRaw[3] > 0;
@@ -3655,19 +4164,36 @@
     })();
     const warnings = [];
     const textJobs = [];
+    const outlineTextMode = !!opts.outlineText;
+    const textObjectEls = [];
     try {
       const textEls = Array.from(doc.querySelectorAll('text'));
       const imageCount = doc.querySelectorAll('image').length;
       const unsupported = [];
       if (imageCount) unsupported.push('images (' + imageCount + ')');
       if (unsupported.length) warnings.push('SVG import skipped unsupported elements: ' + unsupported.join(', ') + '.');
-      const clipCount = doc.querySelectorAll('clipPath,mask,pattern,filter').length;
-      if (clipCount) warnings.push('SVG import ignored clip/mask/pattern/filter features (' + clipCount + ' element(s)); basic clipPath is applied only in limited cases.');
-      // collect text for async outline conversion
-      for (const te of textEls) textJobs.push(te);
+      const clipCount = doc.querySelectorAll('clipPath').length;
+      const maskCount = doc.querySelectorAll('mask').length;
+      const filterCount = doc.querySelectorAll('filter').length;
+      if (clipCount) warnings.push('SVG clipPath (' + clipCount + ') is applied as boolean-intersection clipping; curved/filtered clip edges are approximated.');
+      if (maskCount) warnings.push('SVG mask (' + maskCount + ') is approximated as geometric clipping from mask shapes (luminance/alpha not evaluated).');
+      if (filterCount) warnings.push('SVG filter (' + filterCount + ') mapped to layer Blur/Drop shadow where possible; unsupported primitives are skipped.');
+      // collect text for outline or editable text object conversion
+      for (const te of textEls) {
+        let anc = te.parentNode, skip = false;
+        while (anc && anc.getAttribute) {
+          const at = String(anc.tagName || '').toLowerCase();
+          if (['defs', 'clippath', 'mask', 'pattern', 'symbol', 'marker'].includes(at)) { skip = true; break; }
+          if (anc === svgRoot) break;
+          anc = anc.parentNode;
+        }
+        if (skip) continue;
+        if (outlineTextMode) textJobs.push(te); else textObjectEls.push(te);
+      }
     } catch (_) {}
     out.__warnings = warnings;
     out.__textJobs = textJobs;
+    out.__textObjectEls = textObjectEls;
     const INHERIT = ['fill', 'stroke', 'stroke-width', 'fill-opacity', 'stroke-opacity', 'stroke-linecap', 'stroke-linejoin', 'display', 'visibility'];
 
     function getById(id){ try { return doc.getElementById(id) || doc.querySelector('[id="'+CSS.escape(id)+'"]'); } catch(_) { return doc.getElementById(id); } }
@@ -3700,10 +4226,10 @@
         if (ref) {
           const rtag = String(ref.tagName||'').toLowerCase();
           if (isShapeTag(rtag)) {
-            // apply <use> presentation attrs as overrides on the referenced shape
-            pushShapeNode(ref, useMat, node);
+            // apply the referenced shape's own transform, then <use> presentation overrides
+            pushShapeNode(ref, matMul(useMat, nodeTransform(ref)), node);
           } else if (rtag === 'symbol' || rtag === 'g' || rtag === 'svg' || rtag === 'a') {
-            let refMat = useMat;
+            let refMat = matMul(useMat, nodeTransform(ref));
             if (rtag === 'symbol' || rtag === 'svg') {
               const refVBraw = String(ref.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
               const refVB = (refVBraw.length===4 && refVBraw[2]>0 && refVBraw[3]>0) ? {x:refVBraw[0],y:refVBraw[1],w:refVBraw[2],h:refVBraw[3]} : null;
@@ -3711,10 +4237,10 @@
               const uh = parseStyleNum(node.getAttribute('height'), 0) || (refVB ? refVB.h : 0);
               if (refVB && uw > 0 && uh > 0) {
                 const par = node.getAttribute('preserveAspectRatio') || ref.getAttribute('preserveAspectRatio') || '';
-                refMat = matMul(useMat, viewBoxToViewportMat(refVB, 0, 0, uw, uh, par));
+                refMat = matMul(refMat, viewBoxToViewportMat(refVB, 0, 0, uw, uh, par));
               } else if (refVB) {
                 // no explicit use size: map viewBox origin
-                refMat = matMul(useMat, [1,0,0,1,-refVB.x,-refVB.y]);
+                refMat = matMul(refMat, [1,0,0,1,-refVB.x,-refVB.y]);
               }
             }
             const kids = Array.from(ref.children || []);
@@ -3820,6 +4346,256 @@
       return '';
     }
 
+    const TEXT_INHERIT = ['font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', 'letter-spacing', 'display', 'visibility'];
+    function computedTextProps(el) {
+      const chain = [];
+      let cur = el;
+      while (cur && cur.getAttribute) {
+        chain.push(cur);
+        if (String(cur.tagName || '').toLowerCase() === 'svg') break;
+        cur = cur.parentNode;
+      }
+      chain.reverse();
+      const props = {};
+      let opacity = 1;
+      for (const node of chain) {
+        const decl = SH.parseSVGStyle(node.getAttribute('style'));
+        for (const key of TEXT_INHERIT) {
+          const v = decl[key] != null ? decl[key] : node.getAttribute(key);
+          if (v != null && String(v).trim() !== '') props[key] = String(v).trim();
+        }
+        const op = decl['opacity'] != null ? decl['opacity'] : node.getAttribute('opacity');
+        if (op != null && op !== '') {
+          const ov = parseFloat(op);
+          opacity *= Number.isFinite(ov) ? Math.max(0, Math.min(1, ov)) : 1;
+        }
+      }
+      props.opacity = opacity;
+      return props;
+    }
+    function svgTextPaintColor(raw, fallback) {
+      const p = parsePaint(raw);
+      if (!p || p.type === 'none') return null;
+      if (p.type === 'color') return p.color;
+      const def = buildSVGGradient(defs, p.id);
+      if (def && def.stops && def.stops.length) return def.stops[0].color || fallback;
+      if (p.fallback) return svgTextPaintColor(p.fallback, fallback);
+      return fallback;
+    }
+    function collectSVGTextObjects() {
+      const arr = [];
+      let skippedRotated = 0;
+      for (const te of textObjectEls) {
+        try {
+          const props = Object.assign({}, computedProps(te), computedTextProps(te));
+          if (props.display === 'none' || props.visibility === 'hidden') continue;
+          const baseFs = Math.max(8, Math.min(300, parseStyleNum(props['font-size'], 16) || 16));
+          const anchor = String(props['text-anchor'] || 'start').trim().toLowerCase();
+          const align = anchor === 'middle' ? 'center' : (anchor === 'end' ? 'right' : 'left');
+          const px0 = parseStyleNum(te.getAttribute('x'), 0), py0 = parseStyleNum(te.getAttribute('y'), 0);
+          let curX = px0, curY = py0;
+          const lines = [];
+          function appendText(txt, ownX, ownY, ownFs) {
+            const s = String(txt == null ? '' : txt).replace(/\s+/g, ' ');
+            if (!s.trim()) return;
+            const last = lines.length ? lines[lines.length - 1] : null;
+            if (last && Math.abs(ownY - last.y) < 1e-6 && Math.abs(ownX - last.x) < 1e-6 && Math.abs(ownFs - last.fs) < 0.01) last.text += s;
+            else lines.push({ text: s, x: ownX, y: ownY, fs: ownFs });
+          }
+          const flow = [];
+          for (const ch of Array.from(te.childNodes || [])) {
+            const nt = ch.nodeType;
+            if (nt === 3) { flow.push({ text: ch.nodeValue || '', x: curX, y: curY, fs: baseFs }); }
+            else if (nt === 1 && String(ch.tagName || '').toLowerCase() === 'tspan') {
+              const dx = parseStyleNum(ch.getAttribute('dx'), 0), dy = parseStyleNum(ch.getAttribute('dy'), 0);
+              const hasX = ch.getAttribute('x') != null, hasY = ch.getAttribute('y') != null;
+              if (hasX) curX = parseStyleNum(ch.getAttribute('x'), curX);
+              if (hasY) curY = parseStyleNum(ch.getAttribute('y'), curY);
+              else if (dy) curY += dy;
+              if (ch.getAttribute('dx') != null) curX += dx;
+              const tp = computedTextProps(ch);
+              const fsT = Math.max(8, Math.min(300, parseStyleNum(tp['font-size'], baseFs) || baseFs));
+              flow.push({ text: ch.textContent || '', x: curX, y: curY, fs: fsT });
+            }
+          }
+          for (const seg of flow) appendText(seg.text, seg.x, seg.y, seg.fs);
+          const cleaned = [];
+          for (const ln of lines) {
+            const tx = String(ln.text || '').replace(/^\s+|\s+$/g, '');
+            if (tx) cleaned.push({ text: tx, x: ln.x, y: ln.y, fs: ln.fs });
+          }
+          if (!cleaned.length) continue;
+          const first = cleaned[0];
+          let lineHeight = 1.2;
+          if (cleaned.length > 1) {
+            for (let i = 1; i < cleaned.length; i++) {
+              const dyL = cleaned[i].y - cleaned[i - 1].y;
+              if (dyL > 0.5) { lineHeight = Math.max(0.6, Math.min(3, dyL / first.fs)); break; }
+            }
+          }
+          const m = cumulativeMat(te);
+          if (Math.abs(m[1]) > 1e-3 || Math.abs(m[2]) > 1e-3) skippedRotated++;
+          const p = SH.applyMatrix(m, first.x, first.y);
+          const sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+          const fs = Math.max(8, Math.min(300, first.fs * sc));
+          const fillCol = svgTextPaintColor(props.fill != null ? props.fill : '#16202b', '#16202b') || '#16202b';
+          const strokeCol = svgTextPaintColor(props.stroke != null ? props.stroke : 'none', null);
+          const fstyle = /italic|oblique/i.test(props['font-style'] || '') ? (props['font-style'] + ' ') : '';
+          const fweight = (props['font-weight'] && !/^(normal|400)$/i.test(String(props['font-weight']).trim())) ? (props['font-weight'] + ' ') : '';
+          const ffamily = String(props['font-family'] || 'sans-serif').trim();
+          const spacingRaw = props['letter-spacing'];
+          const spacing = (spacingRaw && spacingRaw !== 'normal' && Number.isFinite(parseFloat(spacingRaw))) ? parseFloat(spacingRaw) * sc : 0;
+          const obj = {
+            text: cleaned.map(function (l) { return l.text; }).join('\n'),
+            x: p[0], y: p[1] - fs * 0.8, size: fs,
+            font: fstyle + fweight + ffamily,
+            color: fillCol, stroke: strokeCol || '#000000', outline: !!strokeCol,
+            align: align, lineHeight: lineHeight, opacity: Math.max(0, Math.min(1, props.opacity == null ? 1 : props.opacity)),
+            spacing: spacing
+          };
+          arr.push(obj);
+        } catch (_) {}
+      }
+      if (arr.length) warnings.push('Imported ' + arr.length + ' SVG text object(s) as editable text (baseline/anchor approximated); load a glyph font and re-import with outline mode for exact glyph shapes.');
+      if (skippedRotated) warnings.push('SVG text with rotation/skew transforms was imported unrotated (' + skippedRotated + ' element(s)); text objects store position and scale only.');
+      return arr;
+    }
+
+    function cloneShapeBasic(sh) {
+      return Object.assign({}, sh, { p: Array.isArray(sh.p) ? sh.p.map(function (n) { return Array.isArray(n) ? n.slice() : n; }) : [] });
+    }
+    function patternLength(val, base, dflt) {
+      if (val == null || val === '') return dflt;
+      const str = String(val).trim();
+      if (str.endsWith('%')) {
+        const n = parseFloat(str);
+        return Number.isFinite(n) ? (n / 100) * base : dflt;
+      }
+      const n = parseFloat(str);
+      return Number.isFinite(n) ? n : dflt;
+    }
+    function shapeDForPattern(el) {
+      if (!el || !el.tagName) return '';
+      const tag = String(el.tagName).toLowerCase();
+      if (tag === 'path') return el.getAttribute('d') || '';
+      if (tag === 'rect') { const x = parseStyleNum(el.getAttribute('x'), 0), y = parseStyleNum(el.getAttribute('y'), 0), w = parseStyleNum(el.getAttribute('width'), 0), h = parseStyleNum(el.getAttribute('height'), 0); return `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`; }
+      if (tag === 'circle') { const cxp = parseStyleNum(el.getAttribute('cx'), 0), cy = parseStyleNum(el.getAttribute('cy'), 0), r = parseStyleNum(el.getAttribute('r'), 0); const kk = 0.5522847498 * r; return `M ${cxp - r} ${cy} C ${cxp - r} ${cy - kk} ${cxp - kk} ${cy - r} ${cxp} ${cy - r} C ${cxp + kk} ${cy - r} ${cxp + r} ${cy - kk} ${cxp + r} ${cy} C ${cxp + r} ${cy + kk} ${cxp + kk} ${cy + r} ${cxp} ${cy + r} C ${cxp - kk} ${cy + r} ${cxp - r} ${cy + kk} ${cxp - r} ${cy} Z`; }
+      if (tag === 'ellipse') { const cxp = parseStyleNum(el.getAttribute('cx'), 0), cy = parseStyleNum(el.getAttribute('cy'), 0), rx = parseStyleNum(el.getAttribute('rx'), 0), ry = parseStyleNum(el.getAttribute('ry'), 0); const kx = 0.5522847498 * rx, ky = 0.5522847498 * ry; return `M ${cxp - rx} ${cy} C ${cxp - rx} ${cy - ky} ${cxp - kx} ${cy - ry} ${cxp} ${cy - ry} C ${cxp + kx} ${cy - ry} ${cxp + rx} ${cy - ky} ${cxp + rx} ${cy} C ${cxp + rx} ${cy + ky} ${cxp + kx} ${cy + ry} ${cxp} ${cy + ry} C ${cxp - kx} ${cy + ry} ${cxp - rx} ${cy + ky} ${cxp - rx} ${cy} Z`; }
+      if (tag === 'line') { return `M ${parseStyleNum(el.getAttribute('x1'), 0)} ${parseStyleNum(el.getAttribute('y1'), 0)} L ${parseStyleNum(el.getAttribute('x2'), 0)} ${parseStyleNum(el.getAttribute('y2'), 0)}`; }
+      if (tag === 'polygon' || tag === 'polyline') {
+        const pts = String(el.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
+        if (pts.length < 4) return '';
+        let d = `M ${pts[0]} ${pts[1]}`;
+        for (let k = 2; k < pts.length; k += 2) d += ` L ${pts[k]} ${pts[k + 1]}`;
+        return tag === 'polygon' ? d + ' Z' : d;
+      }
+      return '';
+    }
+    /* Tiled SVG <pattern> fill approximation: build tile children, map through the pattern
+       transform into final coordinates, and boolean-intersect each tile with the target shape. */
+    function getPatternTileShapes(paintId, targetFinal, mat, targetFillOpacity) {
+      const pat = patternDefs[paintId];
+      if (!pat) return null;
+      const bbox = SH.shapeBounds(targetFinal);
+      if (!bbox || !(bbox.w > 0) || !(bbox.h > 0)) return null;
+      const units = String(pat.getAttribute('patternUnits') || 'objectBoundingBox').trim();
+      const cunits = String(pat.getAttribute('patternContentUnits') || 'userSpaceOnUse').trim();
+      const obb = units === 'objectBoundingBox';
+      const tw = patternLength(pat.getAttribute('width'), obb ? 1 : viewport.w, 0);
+      const th = patternLength(pat.getAttribute('height'), obb ? 1 : viewport.h, 0);
+      if (!(tw > 0) || !(th > 0)) return null;
+      const px = patternLength(pat.getAttribute('x'), obb ? 1 : 1, 0);
+      const py = patternLength(pat.getAttribute('y'), obb ? 1 : 1, 0);
+      const originSpace = obb ? [bbox.w, 0, 0, bbox.h, bbox.x, bbox.y] : [1, 0, 0, 1, 0, 0];
+      const base = matMul(mat, originSpace);
+      const patT = pat.getAttribute('patternTransform') ? parseSVGTransform(pat.getAttribute('patternTransform')) : [1, 0, 0, 1, 0, 0];
+      const items = [];
+      function col(node, m, depth) {
+        if (!node || !node.tagName || depth > 10) return;
+        const tag = String(node.tagName).toLowerCase();
+        const local = matMul(m, nodeTransform(node));
+        if (isShapeTag(tag)) { items.push({ el: node, mat: local }); return; }
+        if (tag === 'g' || tag === 'a' || tag === 'svg') {
+          const ks = Array.from(node.children || []);
+          for (let ki = 0; ki < ks.length; ki++) col(ks[ki], local, depth + 1);
+        }
+      }
+      const patKids = Array.from(pat.children || []);
+      for (let ki = 0; ki < patKids.length; ki++) col(patKids[ki], [1, 0, 0, 1, 0, 0], 0);
+      if (!items.length) return null;
+      const pre = matMul(base, patT);
+      const inv = SH.invertMatrix(pre) || [1, 0, 0, 1, 0, 0];
+      const corners = [[bbox.x, bbox.y], [bbox.x + bbox.w, bbox.y], [bbox.x, bbox.y + bbox.h], [bbox.x + bbox.w, bbox.y + bbox.h]];
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let ci = 0; ci < corners.length; ci++) {
+        const q = SH.applyMatrix(inv, corners[ci][0], corners[ci][1]);
+        minX = Math.min(minX, q[0]); maxX = Math.max(maxX, q[0]); minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]);
+      }
+      const k0 = Math.floor((minX - px) / tw), k1 = Math.ceil((maxX - px) / tw);
+      const j0 = Math.floor((minY - py) / th), j1 = Math.ceil((maxY - py) / th);
+      if (!Number.isFinite(k0) || !Number.isFinite(k1) || !Number.isFinite(j0) || !Number.isFinite(j1)) return null;
+      if ((k1 - k0 + 1) * (j1 - j0 + 1) > 600) { out.__warnings.push('SVG pattern #' + paintId + ' tile grid too large (skipped).'); return []; }
+      const contentBase = cunits === 'objectBoundingBox' ? [bbox.w, 0, 0, bbox.h, bbox.x, bbox.y] : [1, 0, 0, 1, 0, 0];
+      const targetClosed = !!targetFinal.closed;
+      const boolFn = (typeof booleanShapes === 'function') ? booleanShapes : (SH && SH.booleanShapes);
+      const res = [];
+      for (let j = j0; j <= j1; j++) {
+        for (let k = k0; k <= k1; k++) {
+          const tileM = matMul(matMul(base, [1, 0, 0, 1, px + k * tw, py + j * th]), matMul(patT, contentBase));
+          for (let ii = 0; ii < items.length; ii++) {
+            const it = items[ii];
+            const props = computedProps(it.el);
+            if (props.display === 'none' || props.visibility === 'hidden') continue;
+            const tag = String(it.el.tagName || '').toLowerCase();
+            const d = shapeDForPattern(it.el);
+            if (!d) continue;
+            const parts = (SH.parsePathD || parsePathD)(d);
+            const fillPaint = parsePaint(props.fill != null ? props.fill : '#000000');
+            const strokePaint = parsePaint(props.stroke != null ? props.stroke : 'none');
+            const strokeW = Math.max(0, parseStyleNum(props['stroke-width'], 1));
+            const cap = (props['stroke-linecap'] || '').toLowerCase();
+            const join = (props['stroke-linejoin'] || '').toLowerCase();
+            const opacity = Math.max(0, Math.min(1, props.opacity == null ? 1 : props.opacity));
+            const fillOpacity = Math.max(0, Math.min(1, parseStyleNum(props['fill-opacity'], 1) * opacity * (targetFillOpacity == null ? 1 : targetFillOpacity)));
+            const strokeOpacity = Math.max(0, Math.min(1, parseStyleNum(props['stroke-opacity'], 1) * opacity));
+            const sc = strokeColor(strokePaint);
+            const localMat = matMul(it.mat, tileM);
+            for (let pi = 0; pi < parts.length; pi++) {
+              const s = parts[pi];
+              const f = resolveFillPaint(fillPaint, s, localMat);
+              s.fill = f || null; s.closed = true; s.c = 'none'; s.w = 0;
+              if (sc && strokeW > 0) {
+                s.c = sc; s.w = strokeW;
+                if (['butt', 'round', 'square'].includes(cap)) s.cap = cap;
+                if (['miter', 'round', 'bevel'].includes(join)) s.join = join;
+              }
+              applyMatrixToShape(s, localMat);
+              let shards = [s];
+              if (targetClosed && s.closed && s.w === 0 && boolFn) {
+                try {
+                  const r = boolFn([targetFinal, s], 'intersect', { steps: 12 });
+                  if (r && r.ok) shards = (r.shapes || []).filter(function (sh) { const bb = SH.shapeBounds(sh); return bb.w > 0.01 && bb.h > 0.01; });
+                } catch (_) {}
+              }
+              for (let si = 0; si < shards.length; si++) {
+                const sh = shards[si];
+                if (f) { sh.fill = f; if (fillOpacity < 1) sh.fillA = fillOpacity; else delete sh.fillA; }
+                if (sc && strokeW > 0) {
+                  sh.c = sc; sh.w = strokeW;
+                  if (['butt', 'round', 'square'].includes(cap)) sh.cap = cap;
+                  if (['miter', 'round', 'bevel'].includes(join)) sh.join = join;
+                  if (strokeOpacity < 1) sh.sA = strokeOpacity;
+                }
+                res.push(sh);
+                if (res.length >= 1200) return res;
+              }
+            }
+          }
+        }
+      }
+      return res;
+    }
+
     function addShape(d, el, mat, props) {
       if (!d) return;
       if (props.display === 'none' || props.visibility === 'hidden') return;
@@ -3833,36 +4609,79 @@
       const fillOpacity = Math.max(0, Math.min(1, parseStyleNum(props['fill-opacity'], 1) * opacity));
       const strokeOpacity = Math.max(0, Math.min(1, parseStyleNum(props['stroke-opacity'], 1) * opacity));
       const sc = strokeColor(strokePaint);
+      const boolFn = (typeof booleanShapes === 'function') ? booleanShapes : (SH && SH.booleanShapes);
+      const isPattern = !!(fillPaint && fillPaint.type === 'url' && patternDefs[fillPaint.id]);
       for (const s of parts) {
-        const f = resolveFillPaint(fillPaint, s, mat);
-        if (f) { s.fill = f; s.closed = true; }
-        s.c = 'none'; s.w = 0;
-        if (sc && strokeW > 0) {
-          s.c = sc; s.w = strokeW;
-          if (['butt', 'round', 'square'].includes(cap)) s.cap = cap;
-          if (['miter', 'round', 'bevel'].includes(join)) s.join = join;
-        }
-        if (f && fillOpacity < 1) s.fillA = fillOpacity;
-        if (s.w > 0 && strokeOpacity < 1) s.sA = strokeOpacity;
-        if (mat) applyMatrixToShape(s, mat);
-        // basic clipPath support (single shape, userSpaceOnUse)
-        let toPush = [s];
-        const clipShapes = resolveClipShapes(el, (typeof shapeBounds==='function'?shapeBounds:SH.shapeBounds)(s));
-        const _boolFn = (typeof booleanShapes === 'function') ? booleanShapes : (SH && typeof SH.booleanShapes === 'function' ? SH.booleanShapes : null);
-        if (clipShapes && clipShapes.length && _boolFn) {
-          try {
-            const clipped = [];
-            for (const cs of clipShapes) {
-              const res = _boolFn([s, cs], 'intersect', { steps: 20 });
-              if (res && res.ok && Array.isArray(res.shapes) && res.shapes.length) {
-                for (const r of res.shapes) { r.c = s.c; r.w = s.w; r.fill = s.fill; r.fillA = s.fillA; r.sA = s.sA; r.cap = s.cap; r.join = s.join; clipped.push(r); }
-              }
+        let toPush = [];
+        const probe = cloneShapeBasic(s);
+        applyMatrixToShape(probe, mat);
+        const hintBounds = SH.shapeBounds(probe);
+        if (isPattern) {
+          const patShapes = getPatternTileShapes(fillPaint.id, probe, mat, fillOpacity);
+          if (patShapes && patShapes.length) {
+            toPush = patShapes;
+            if (sc && strokeW > 0) {
+              const outline = cloneShapeBasic(probe);
+              outline.fill = null; outline.c = sc; outline.w = strokeW;
+              if (['butt', 'round', 'square'].includes(cap)) outline.cap = cap;
+              if (['miter', 'round', 'bevel'].includes(join)) outline.join = join;
+              if (strokeOpacity < 1) outline.sA = strokeOpacity;
+              toPush.push(outline);
             }
-            if (clipped.length) toPush = clipped;
-            else { out.__warnings.push('SVG clipPath produced no visible result for a shape (skipped).'); toPush = []; }
-          } catch (_) { out.__warnings.push('SVG clipPath intersect failed for a shape (imported unclipped).'); }
-        } else if (clipShapes && clipShapes.length && !_boolFn) {
-          out.__warnings.push('SVG clipPath found but boolean engine unavailable (imported unclipped).');
+          }
+        }
+        if (!toPush.length) {
+          const f = resolveFillPaint(fillPaint, s, mat);
+          if (f) { s.fill = f; s.closed = true; }
+          s.c = 'none'; s.w = 0;
+          if (sc && strokeW > 0) {
+            s.c = sc; s.w = strokeW;
+            if (['butt', 'round', 'square'].includes(cap)) s.cap = cap;
+            if (['miter', 'round', 'bevel'].includes(join)) s.join = join;
+          }
+          if (f && fillOpacity < 1) s.fillA = fillOpacity;
+          if (s.w > 0 && strokeOpacity < 1) s.sA = strokeOpacity;
+          if (mat) applyMatrixToShape(s, mat);
+          toPush = [s];
+        }
+        // Clip path and mask: boolean-intersect each produced shape with the clipping geometry.
+        const clipShapes = resolveClipShapes(el, hintBounds, false);
+        const maskShapes = resolveClipShapes(el, hintBounds, true);
+        for (const [defShapes, isMask] of [[clipShapes, false], [maskShapes, true]]) {
+          if (!defShapes || !defShapes.length) continue;
+          const next = [];
+          for (const sh of toPush) {
+            if (boolFn && sh.closed) {
+              try {
+                let pieces = [sh];
+                for (const cs of defShapes) {
+                  const after = [];
+                  for (const piece of pieces) {
+                    const res = boolFn([piece, cs], 'intersect', { steps: 20 });
+                    if (res && res.ok) {
+                      for (const r of (res.shapes || [])) {
+                        const rb = SH.shapeBounds(r);
+                        if (!(rb.w > 0.01 && rb.h > 0.01)) continue;
+                        r.c = piece.c; r.w = piece.w; r.fill = piece.fill; r.fillA = piece.fillA; r.sA = piece.sA;
+                        r.cap = piece.cap; r.join = piece.join; r.closed = piece.closed;
+                        after.push(r);
+                      }
+                    } else {
+                      after.push(piece);
+                    }
+                  }
+                  pieces = after;
+                  if (!pieces.length) break;
+                }
+                for (const piece of pieces) next.push(piece);
+              } catch (_) { next.push(sh); }
+            } else next.push(sh);
+          }
+          if (next.length) toPush = next;
+          else {
+            out.__warnings.push('SVG ' + (isMask ? 'mask' : 'clipPath') + ' produced no visible result for a shape (skipped).');
+            toPush = [];
+          }
         }
         for (const ps of toPush) out.push(ps);
       }
@@ -3891,52 +4710,78 @@
       const subs = (SH.parsePathD || parsePathD)(d);
       return subs && subs[0] ? subs[0] : null;
     }
-    function resolveClipShapes(el, shapeBoundsHint) {
+    function resolveClipShapes(el, shapeBoundsHint, maskMode) {
       try {
-        let raw = String((el.getAttribute && (el.getAttribute('clip-path') || el.getAttribute('clipPath'))) || '').trim();
-        let styleRaw = String((el.getAttribute && el.getAttribute('style')) || '');
-        let sm = styleRaw.match(/clip-path\s*:\s*url\(#([^\)]+)\)/i);
-        let m = raw.match(/url\(#([^\)]+)\)/i) || sm;
-        // clip-path is inherited; walk up ancestors if not found
-        if (!m) {
-          let p = el && el.parentNode;
-          while (p && p.getAttribute && !m) {
-            raw = String(p.getAttribute('clip-path') || p.getAttribute('clipPath') || '').trim();
-            styleRaw = String(p.getAttribute('style') || '');
-            sm = styleRaw.match(/clip-path\s*:\s*url\(#([^\)]+)\)/i);
-            m = raw.match(/url\(#([^\)]+)\)/i) || sm;
-            if (m) break;
-            p = p.parentNode;
+        const what = maskMode ? 'mask' : 'clipPath';
+        const propName = maskMode ? 'mask' : 'clip-path';
+        function findRef(node) {
+          let cur = node;
+          const styleRe = maskMode
+            ? /(?:^|[;\s])mask\s*:\s*url\(\s*['"]?#([^)'"\s]+)['"]?\s*\)/i
+            : /(?:^|[;\s])clip-path\s*:\s*url\(\s*['"]?#([^)'"\s]+)['"]?\s*\)/i;
+          while (cur && cur.getAttribute) {
+            const styleRaw = String(cur.getAttribute('style') || '');
+            const raw = String(cur.getAttribute(propName) || (maskMode ? cur.getAttribute('mask') : cur.getAttribute('clipPath')) || '').trim();
+            const m = raw.match(/url\(\s*['"]?#([^)'"\s]+)['"]?\s*\)/i) || styleRaw.match(styleRe);
+            if (m) return m[1];
+            if (cur === svgRoot) break;
+            cur = cur.parentNode;
           }
+          return '';
         }
-        if (!m) return null;
-        const cp = getById(m[1]);
-        if (!cp) { out.__warnings.push('SVG clipPath #' + m[1] + ' not found.'); return null; }
-        const units = String(cp.getAttribute('clipPathUnits') || 'userSpaceOnUse').trim();
-        const kids = Array.from(cp.children || []).filter(n => n && n.tagName);
-        if (!kids.length) { out.__warnings.push('SVG clipPath was empty (skipped).'); return null; }
+        const refId = findRef(el);
+        if (!refId) return null;
+        const cp = getById(refId);
+        if (!cp) { out.__warnings.push('SVG ' + what + ' #' + refId + ' not found.'); return null; }
+        const units = String(cp.getAttribute(maskMode ? 'maskContentUnits' : 'clipPathUnits') || 'userSpaceOnUse').trim();
         const clipParts = [];
-        for (const cEl of kids) {
-          const cShape = shapeFromElementSimple(cEl);
-          if (!cShape) { out.__warnings.push('SVG clipPath contains unsupported shape type (partial).'); continue; }
-          let cMat = [1,0,0,1,0,0];
-          const cpt = cp.getAttribute('transform'); if (cpt) cMat = matMul(cMat, parseSVGTransform(cpt));
-          const ct = cEl.getAttribute('transform'); if (ct) cMat = matMul(cMat, parseSVGTransform(ct));
-          if (units === 'objectBoundingBox') {
-            const bb = shapeBoundsHint;
-            if (!bb || !(bb.w > 0) || !(bb.h > 0)) { out.__warnings.push('SVG clipPath objectBoundingBox needs shape bounds (skipped).'); return null; }
-            cMat = matMul([bb.w,0,0,bb.h,bb.x,bb.y], cMat);
-          } else if (units !== 'userSpaceOnUse') {
-            out.__warnings.push('SVG clipPath units "' + units + '" not supported (skipped).'); return null;
+        function collect(node, mat, depth) {
+          if (!node || !node.tagName || depth > 12) return;
+          const tag = String(node.tagName).toLowerCase();
+          const local = matMul(mat, nodeTransform(node));
+          if (isShapeTag(tag)) {
+            const cs = shapeFromElementSimple(node);
+            if (!cs) return;
+            if (maskMode) {
+              const pr = computedProps(node);
+              if (pr.display === 'none' || pr.visibility === 'hidden') return;
+              if (pr.opacity != null && +pr.opacity <= 0) return;
+              const fp = parsePaint(pr.fill != null ? pr.fill : '#000000');
+              if (!fp || fp.type === 'none') return;
+              if (fp.type === 'color' && /^(#000(?:000)?|#000000ff|black|rgb\(\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(String(fp.color || '').trim())) return;
+            }
+            applyMatrixToShape(cs, local);
+            cs.closed = true;
+            if (!cs.fill) cs.fill = { type: 'solid', color: '#000' };
+            clipParts.push(cs);
+          } else if (tag === 'use') {
+            const href = parseHref(node);
+            const ref = href.startsWith('#') ? getById(href.slice(1)) : null;
+            if (ref) {
+              const rx = parseStyleNum(node.getAttribute('x'), 0), ry = parseStyleNum(node.getAttribute('y'), 0);
+              const um = (rx || ry) ? matMul(local, [1, 0, 0, 1, rx, ry]) : local;
+              collect(ref, um, depth + 1);
+            }
+          } else if (tag === 'g' || tag === 'svg' || tag === 'symbol' || tag === 'a') {
+            const kids = Array.from(node.children || []);
+            for (let ki = 0; ki < kids.length; ki++) collect(kids[ki], local, depth + 1);
           }
-          applyMatrixToShape(cShape, cMat);
-          cShape.closed = true;
-          if (!cShape.fill) cShape.fill = { type: 'solid', color: '#000' };
-          clipParts.push(cShape);
         }
+        let baseMat = [1, 0, 0, 1, 0, 0];
+        if (units === 'objectBoundingBox') {
+          const bb = shapeBoundsHint;
+          if (!bb || !(bb.w > 0) || !(bb.h > 0)) { out.__warnings.push('SVG ' + what + ' objectBoundingBox needs shape bounds (skipped).'); return null; }
+          baseMat = [bb.w, 0, 0, bb.h, bb.x, bb.y];
+        } else if (units !== 'userSpaceOnUse') {
+          out.__warnings.push('SVG ' + what + ' units "' + units + '" not supported (skipped).');
+          return null;
+        }
+        const kids = Array.from(cp.children || []).filter(function (n) { return n && n.tagName; });
+        if (!kids.length) { out.__warnings.push('SVG ' + what + ' was empty (skipped).'); return null; }
+        for (let ki = 0; ki < kids.length; ki++) collect(kids[ki], baseMat, 0);
         if (!clipParts.length) return null;
         if (clipParts.length === 1) return [clipParts[0]];
-        // SVG clipPath is the union of its children (basic)
+        // SVG clipPath/mask geometry is the union of its children (basic).
         const _boolFn2 = (typeof booleanShapes === 'function') ? booleanShapes : (SH && typeof SH.booleanShapes === 'function' ? SH.booleanShapes : null);
         if (_boolFn2) {
           try {
@@ -3944,7 +4789,7 @@
             for (let i = 1; i < clipParts.length; i++) {
               const res = _boolFn2(unioned.concat([clipParts[i]]), 'union', { steps: 20 });
               if (res && res.ok && Array.isArray(res.shapes) && res.shapes.length) unioned = res.shapes;
-              else unioned.push(clipParts[i]); // fallback: keep as extra clip part
+              else unioned.push(clipParts[i]);
             }
             return unioned;
           } catch (_) { return clipParts; }
@@ -3969,6 +4814,43 @@
       // (best-effort: if an ancestor svg has viewBox and size, apply it)
       return m;
     }
+
+    // Editable text objects for <text>/<tspan> (unless callers explicitly request glyph outlines).
+    if (!outlineTextMode) {
+      try {
+        const txtObjs = collectSVGTextObjects();
+        if (txtObjs.length) out.__textObjects = txtObjs;
+      } catch (_) {}
+    }
+    // Basic SVG filter primitive collection (mapped to layer FX by the import dialog).
+    try {
+      const seenFilters = {};
+      const agg = { blur: 0, shadow: null, unsupported: [] };
+      const fEls = Array.from(doc.querySelectorAll('*'));
+      for (const fe of fEls) {
+        let ref = '';
+        const attr = String(fe.getAttribute('filter') || '');
+        const m1 = attr.match(/url\(\s*['"]?#([^)'"\s]+)['"]?\s*\)/i);
+        if (m1) ref = m1[1];
+        if (!ref) {
+          const st = String(fe.getAttribute('style') || '');
+          const m2 = st.match(/(?:^|[;\s])filter\s*:\s*url\(\s*['"]?#([^)'"\s]+)['"]?\s*\)/i);
+          if (m2) ref = m2[1];
+        }
+        if (!ref || seenFilters[ref]) continue;
+        seenFilters[ref] = 1;
+        const fdef = getById(ref);
+        if (!fdef) { warnings.push('SVG filter #' + ref + ' not found.'); continue; }
+        const fx = parseSVGFilterEffects(fdef);
+        if (fx.blur > agg.blur) agg.blur = fx.blur;
+        if (fx.shadow && !agg.shadow) agg.shadow = fx.shadow;
+        for (const u of fx.unsupported) if (agg.unsupported.indexOf(u) < 0) agg.unsupported.push(u);
+      }
+      if (Object.keys(seenFilters).length) {
+        out.__layerFilters = agg;
+        if (agg.unsupported.length) warnings.push('SVG filter primitives without a layer-FX mapping were skipped: ' + agg.unsupported.join(', ') + '.');
+      }
+    } catch (_) {}
 
     for (const item of nodes) {
       const el = item.el;
@@ -4075,21 +4957,62 @@
       const f = inp.files && inp.files[0]; if (!f) return;
       try {
         const text = await f.text();
-        const shapes = importSVGText(text);
+        const outlineEl = document.getElementById('vsSvgOutline');
+        const shapes = importSVGText(text, { outlineText: !!(outlineEl && outlineEl.checked) });
         const warnings = (shapes && shapes.__warnings) ? shapes.__warnings : [];
-        if (!shapes.length) {
+        const textObjs = (shapes && Array.isArray(shapes.__textObjects)) ? shapes.__textObjects : [];
+        const layerFilters = (shapes && shapes.__layerFilters) ? shapes.__layerFilters : null;
+        if (!shapes.length && !textObjs.length) {
           flashMsg(warnings.length ? warnings[0] : 'No supported SVG vector paths found');
           if (warnings.length > 1) console.warn('[SVG import]', warnings.join(' | '));
           return;
         }
-        if (typeof vecPush === 'function') vecPush();
-        const list = vlistFor(cur.f, cur.l, true);
-        for (const s of shapes) list.push(s);
-        if (typeof PATH !== 'undefined') { PATH.sel = Math.max(0, list.length - shapes.length); PATH.node = -1; }
-        if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
+        let changed = false;
+        if (shapes.length) {
+          if (typeof vecPush === 'function') vecPush();
+          const list = vlistFor(cur.f, cur.l, true);
+          for (const s of shapes) list.push(s);
+          if (typeof PATH !== 'undefined') { PATH.sel = Math.max(0, list.length - shapes.length); PATH.node = -1; }
+          if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
+          changed = true;
+        }
+        if (textObjs.length) {
+          if (!frames[cur.f].txt) frames[cur.f].txt = [];
+          for (const to of textObjs) {
+            const obj = Object.assign({}, to, {
+              id: 'txt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+              layer: cur.l, dynamic: false
+            });
+            frames[cur.f].txt.push(obj);
+            window.__selTextId = obj.id;
+          }
+          if (typeof thumb === 'function') thumb(cur.f);
+          changed = true;
+        }
+        if (layerFilters) {
+          const lm = (typeof LM !== 'undefined' && LM && LM[cur.l]) ? LM[cur.l] : null;
+          if (lm && lm.type !== 'folder' && !lm.guide) {
+            if (layerFilters.blur > 0) lm.blur = Math.max(+lm.blur || 0, Math.min(80, +layerFilters.blur));
+            if (layerFilters.shadow) {
+              lm.shadow = Math.max(+lm.shadow || 0, Math.max(0.05, Math.min(1, +layerFilters.shadow.alpha || 1)));
+              lm.sx = +layerFilters.shadow.dx || 0;
+              lm.sy = +layerFilters.shadow.dy || 0;
+              if (layerFilters.shadow.color) lm.shadowColor = layerFilters.shadow.color;
+            }
+            if (window.__fxStackSyncLegacy) {
+              if (layerFilters.blur > 0) window.__fxStackSyncLegacy(lm, 'blur');
+              if (layerFilters.shadow) window.__fxStackSyncLegacy(lm, 'shadow');
+            }
+            if (window.__renderFilterStackUI) window.__renderFilterStackUI();
+          }
+        }
         if (typeof save === 'function') save();
         if (typeof sync === 'function') sync();
-        const msg = 'Imported ' + shapes.length + ' SVG shape(s)' + (warnings.length ? ' (warning: ' + warnings[0] + ')' : '');
+        const parts = [];
+        if (shapes.length) parts.push(shapes.length + ' shape(s)');
+        if (textObjs.length) parts.push(textObjs.length + ' text object(s)');
+        if (layerFilters && (layerFilters.blur > 0 || layerFilters.shadow)) parts.push('layer filter(s)');
+        const msg = 'Imported ' + parts.join(' + ') + ' from SVG' + (warnings.length ? ' (warning: ' + warnings[0] + ')' : '');
         flashMsg(msg);
         if (warnings.length) console.warn('[SVG import]', warnings.join(' | '));
       } catch (e) { console.error(e); flashMsg('SVG import failed'); }
@@ -4110,7 +5033,8 @@
       '<div class="rigRow"><label style="flex:1">Fill type<select id="vsFillType"><option value="solid">Solid</option><option value="linear">Linear gradient</option><option value="radial">Radial gradient</option><option value="none">None</option></select></label></div>' +
       '<div class="rigRow"><label>Color A<input type="color" id="vsColorA" value="#3e9fe8"></label><label>Color B<input type="color" id="vsColorB" value="#6e56cf"></label><label>Angle<input type="number" id="vsAngle" value="0" min="-360" max="360" style="width:56px"></label></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:4px"><button id="vsFillApply">Apply fill</button><button id="vsFillClear">Clear fill</button><button id="vsSvgFrame">SVG frame</button><button id="vsSvgSeq">SVG seq</button></div>' +
-      '<div class="btn-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:4px"><button id="vsSvgAnim" title="Export animated SVG (SMIL) for selected frame range">SVG anim</button><button id="vsSvgImport">Import SVG</button><button id="vsCopyPath" title="Copy selected vector shape as SVG path d">Copy path</button><button id="vsAlignL" title="Align selected shapes left">Align L</button></div>' +
+      '<div class="btn-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:4px"><button id="vsSvgAnim" title="Export animated SVG (SMIL tweens for keyed vector layers, frame-flip fallback) for selected frame range">SVG anim</button><button id="vsSvgImport">Import SVG</button><button id="vsCopyPath" title="Copy selected vector shape as SVG path d">Copy path</button><button id="vsAlignL" title="Align selected shapes left">Align L</button></div>' +
+      '<div class="rigRow" style="margin-top:4px"><label title="Convert incoming SVG text to vector outlines when a glyph font is loaded; otherwise text imports as editable text objects"><input type="checkbox" id="vsSvgOutline"> Outline SVG text</label><label title="Round coordinates, strip metadata/comments/empty groups and dedupe defs for SVG frame, sequence and animated export"><input type="checkbox" id="vsSvgOpt"> Optimize SVG</label><label>Precision<input type="number" id="vsSvgPrec" value="2" min="0" max="8" step="1" style="width:56px"></label></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:4px"><button id="vsAlignHC" title="Align selected shapes horizontal center">Align HC</button><button id="vsAlignR" title="Align selected shapes right">Align R</button><button id="vsAlignT" title="Align selected shapes top">Align T</button><button id="vsAlignVC" title="Align selected shapes vertical center">Align VC</button></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsAlignB" title="Align selected shapes bottom">Align B</button><button id="vsDistH" title="Distribute selected shapes horizontally">Dist H</button><button id="vsDistV" title="Distribute selected shapes vertically">Dist V</button></div>' +
       '<div id="vsStopsBox" style="margin-top:4px"><div style="color:var(--mu);font-size:11px">Gradient stops</div><div id="vsStopsList"></div><div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:2px"><button id="vsStopAdd">Add stop</button><button id="vsStopReset">Reset to 2 stops</button></div><span id="vsStopsInfo" style="color:var(--mu);font-size:11px"></span></div>' +

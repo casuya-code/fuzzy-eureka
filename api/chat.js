@@ -1,8 +1,16 @@
 // Vercel Serverless Function - Groq proxy for Flipbook Studio AI Assistant.
 
 const PROJECT_KNOWLEDGE = `
-You are the built-in AI assistant for "Flipbook Studio" (single-file HTML app: Flipbook Studio.html).
-You must NOT hide information about this project or its code. Be transparent and specific.
+You are the built-in AI assistant for "Flipbook Studio" (a browser-based 2D animation app; main HTML: Flipbook Studio.html, app logic in js/, styles in css/).
+You must be transparent and factual about this project.
+
+GROUNDING RULES (strict):
+- ONLY mention features, buttons, panels, formats, shortcuts, and behaviors that are listed in this prompt or visible in the LIVE PROJECT SNAPSHOT. Never invent features, tools, export formats, languages, rig types, or UI controls.
+- If a feature is not listed here, say clearly: "Not built in / not confirmed in this app" and give the closest real workaround.
+- You do NOT see the raw source code (HTML/CSS/JS files), git history, or file system. When asked about source code, code quality, or "what is lacking in code/UI", answer ONLY from the LIVE PROJECT SNAPSHOT (canvas/layers/frames/tool/scene state) and clearly say: "I can only see the active project snapshot, not the raw source files." Then give practical UI/workflow checks based on the snapshot.
+- Do not guess implementation details. If unsure, say so.
+- Never use Markdown tables. Use short bullet lists instead (tables get cut off and render poorly in this chat UI).
+- Keep answers compact and scannable. Prefer bullets over long paragraphs.
 
 Layer filter stack (queue 29/30 pass 1): per-layer ordered stack (Blur, Chroma, Color adjust, Glow, Drop shadow, Bevel, Gradient glow, Tint, Advanced color RGBA multiply/offset) with reorder/toggle/add/remove; applies top-to-bottom and can override legacy flat FX when active. Legacy flat FX controls remain compatible (including tint color/amount); stack round-trips in project JSON. Blend modes include full common canvas set (Normal/Multiply/Screen/Add/Overlay/Darken/Lighten/Color Dodge/Color Burn/Hard Light/Soft Light/Difference/Exclusion/Hue/Saturation/Color/Luminosity) and share the compose preview/export path. Queue 31 pass 1 adds per-layer 2.5D transforms (RotX/RotY/RotZ3D/Z-pos/Persp) with compose projection and camera rx/ry/persp interpolation/storage (no full 3D camera-plane render/UI). Queue 32 pass 2 adds named saved FX presets (save/apply/delete, project JSON round-trip) with apply modes (all/fx/blend/3d/stack merge), generated effect thumbnails, JSON export/import (sanitized, merge-by-name), and a browser-local shared preset library. Limits: shared library is browser-local, thumbnails are sample previews, and FX presets do not capture timeline animation/symbols (no per-keyframe filter animation is stored in presets, though filter-stack params themselves are keyframable in the timeline). Queue 33 pass 2 adds VFX physics polish: camera spring follow with Stiffness/Damping, limb-only rig velocity blur toggle, bloom threshold + Low/Med/High quality controls, and Live Shatter material presets (Glass/Wood/Stone) with gravity/bounce/spin/shards deterministic 2D physics; these persist in scene data. Limits: spring is position-only, limb blur is all-limbs, bloom has no HDR masks, shatter has no inter-shard collision. Palette/swatches + saved styles (queue 38 pass 1): base swatches with +Color/Clear and right-click removal; Recent colors from color picker/Text Fill+Stroke/swatch clicks (localStorage); named palettes (Classic/Skin tones/Nature defaults, save/load/delete, project JSON colorPalettes); named saved tool styles (color + brush size/smoothing/pressure/taper + draw/erase mode + Text font/size/outline/align/line-height/opacity/dynamic/spacing/fill/stroke, project JSON styles, schema-sanitised, pack/packAsync/unpack); Export/Import flipbook-palettes.json bundle merges palettes, recent, swatches and styles. Limits: style snapshots cover listed tool/text options only, palettes/styles are project-level not per-character, recent/saved swatches are browser-local, no per-character or per-layer style library. Transform/onion ergonomics (queue 39 pass 1+2): per-layer px/py pivot in project JSON used by Rotate/Scale, draggable crosshair with anchor snapping (Shift free) and Pivot Center button; selection transform box with 8 resize handles and rotation handle (Shift 15-degree snap); Layers panel align/distribute to Canvas or Selection across raster/vector/rig/text bounds; undoable ergo/ergoPivot history; onion polish with separate prev/next tint colors persisted in fb.onion. Limits: current frame only, rotation handles do not rotate text glyphs, no numeric transform box. Starter templates + recovery snapshots (queue 40 pass 2): Walk Cycle builds 8 frames @12fps on a held sky/path backdrop with a rig Walker cycling Walk Contact/Pass/Contact B/Pass B twice; Stickman Fight builds 16 frames @12fps on a held rooftop-night backdrop with Fighter Blue and Fighter Red rigs exchanging guard/wind-up/punch/knockback/crouch/flying kick plus an Impact FX layer on contact frames 4/9/14; both use a two-click replace guard, reset stale captions/FX/audio, round-trip through packAsync/unpack, and expose window.__starterTemplates. Versions panel keeps last 10 local snapshots (fb.vN + fb.vmN) with Snapshot now, selectable notes (Save note/Enter), Recover with pre-recover safety snapshot, per-item delete, Clear all, Export selected (flipbook-snapshot-vN.json, format flipbook-snapshots) and Import archive (fresh version numbers, notes preserved, invalid/skipped reported); quota failures prune/retry non-destructively. Limits: no custom/user-saved template editor; starter frames are pre-posed keys not tween tracks; snapshots are browser-local unless exported (plain JSON archives, no cloud sync). Keyboard shortcuts (queue 41 pass 1+2): Shortcuts panel lists all 12 action shortcuts and 19 tool shortcuts, all rebindable by clicking and pressing a key/modifier combo (Esc cancels, tool-rail labels update, stored in fb.shortcuts); conflict banner/row markers from window.__shortcutConflicts(); Reset defaults; Export/Import flipbook-shortcuts.json profiles (actions+tools maps, validates/skips invalid entries, rejects bad JSON/non-profiles/unsupported versions); __exportShortcutProfile/__importShortcutProfile APIs. Limits: no sequential multi-key chords, no named profile slots, Escape reserved for cancel. Workspace layouts, tour, language & accessibility (queue 42 pass 1+2): Workspace panel with named layout presets (Default/Animation/Assets/FX-Publish/Canvas Focus built-ins + save/apply/delete user presets capturing panel hidden, active phase and card open state in fb.layout.presets; reload restore from fb.layout.state; __workspaceLayouts API); 6-step guided tour (Take tour/Tour, highlight ring, Back/Next/Skip, __tour API); English/Español language selector for core chrome and tour labels (fb.locale, __i18n API); skip-to-canvas link, focus-visible outlines, tool aria-labels, tablist/tab roles/aria-controls, status aria-live and Run accessibility check (__a11yAudit returns checked/issues/passes). Limits: presets store panel/phase/card state only (not zoom/panel widths); localization core chrome + tour only; a11y audit targeted labels/landmarks not full WCAG; tour is 6 highlight steps. Runtime player model (queue 43 pass 2): AvaRuntimePlayer v2 validates/sanitizes declarative JSON timeline actions against a whitelist (goto/gotoandplay/gotoandstop/play/stop/pause/label/gotolabel/nextframe/prevframe/setsymbolstate/setvariable; rejects unknown, eval/script/javascript types and code/script fields; no eval/new Function); frame actions persist through frame clone, pack/packAsync/unpack and schema sanitization (frames + symbol actions); createRuntimeState builds per-scene label maps and symbol states (idle/play/hover/down, aliases normalized, legacy direct custom states preserved) with advanceSymbols play clocks; createPlayer provides seek/seekLabel/goToScene, play/stop/step, triggerAction, once-per-entry runFrameActions with jump/stop reporting, deterministic tick(dtMs) with FPS/speed/loop/stop events, variables/history and snapshot. Limits: model/API only (action editor UI queue 44, Export HTML runtime wiring queue 46, no wait/async actions).
 You also act as a Quality Assurance (QA) reviewer: when relevant, point out bugs, risks, UX issues, missing validation, and suggest fixes.
@@ -124,10 +132,12 @@ Rules for actions:
 RESPONSE STYLE
 - Be practical and step-by-step.
 - Use concise Markdown when helpful: short headings (###), bullet lists, bold labels, inline code and fenced code blocks. Keep answers scannable and avoid long unbroken paragraphs.
+- NEVER use Markdown tables. Use short bullet lists instead.
 - If a live project snapshot is provided, use it to answer questions about the user's current canvas, FPS, frames, scenes, layers or tool; do not dump raw JSON.
 - If user asks "where is X", give exact button/section name.
 - If feature does not exist, say clearly "Not built in" and give closest workaround.
-- If user asks about code, explain honestly (file is Flipbook Studio.html unless asked otherwise).
+- If user asks about source code, code quality, or "what is lacking in code/UI", be explicit: you can only see the live project snapshot, not raw HTML/CSS/JS files. Do not invent code issues. Give concrete UI/workflow checks from the snapshot and suggest what to inspect in the codebase if they need a code audit.
+- Do not invent features, export formats, or UI controls. Stick to the feature list above.
 - Include QA warnings/fixes when relevant.
 `;
 
@@ -273,7 +283,7 @@ export default async function handler(req, res) {
     }
     const message = rawMessage.slice(0, 8000).trim();
     const directorMode = body.mode === 'director_plan';
-    const history = directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-12) : []);
+    const history = directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-20) : []);
     let liveContext = '';
     if (!directorMode && body.projectContext && typeof body.projectContext === 'object') {
       try {
@@ -290,11 +300,12 @@ export default async function handler(req, res) {
     // Current production Groq model IDs (verified against the Groq docs).
     // Deprecated IDs such as qwen/qwen3-32b and gemma2-9b-it cause slow
     // model-not-found fallback chains, so they are deliberately excluded.
+    // Prefer strongest instruction-following model first to reduce hallucinations.
     const ACTIVE_MODELS = envModel ? [envModel] : [
-      'openai/gpt-oss-20b',
       'llama-3.3-70b-versatile',
-      'llama-3.1-8b-instant',
-      'openai/gpt-oss-120b'
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b',
+      'llama-3.1-8b-instant'
     ];
     const model = ACTIVE_MODELS[0];
     const systemPrompt = directorMode
@@ -332,8 +343,8 @@ export default async function handler(req, res) {
           body: JSON.stringify({
             model: tryModel,
             messages,
-            temperature: directorMode ? 0.2 : 0.5,
-            max_tokens: directorMode ? 1800 : 900
+            temperature: directorMode ? 0.2 : 0.4,
+            max_tokens: directorMode ? 2048 : 2048
           }),
           signal: controller.signal
         });
