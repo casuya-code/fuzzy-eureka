@@ -181,6 +181,66 @@
     return { x: minX, y: minY, w: Math.max(0, maxX - minX), h: Math.max(0, maxY - minY), cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
   }
 
+  /* Apply an affine transform to a shape's geometry in place: anchors, bezier
+     handles (relative vectors), gradient coordinates and variable-width
+     profiles. Used by the multi-selection transform box (post-57 C6). */
+  function transformShapeGeometry(s, xf) {
+    if (!s || typeof s !== 'object') return s;
+    xf = xf || {};
+    const sx = Number.isFinite(+xf.scaleX) ? +xf.scaleX : 1;
+    const sy = Number.isFinite(+xf.scaleY) ? +xf.scaleY : 1;
+    const ox = Number.isFinite(+xf.originX) ? +xf.originX : 0;
+    const oy = Number.isFinite(+xf.originY) ? +xf.originY : 0;
+    const rot = Number.isFinite(+xf.rotate) ? +xf.rotate : 0;
+    const tx = Number.isFinite(+xf.translateX) ? +xf.translateX : 0;
+    const ty = Number.isFinite(+xf.translateY) ? +xf.translateY : 0;
+    const cos = Math.cos(rot), sin = Math.sin(rot);
+    const lx = function (dx, dy) {
+      const a = dx * sx, b = dy * sy;
+      return [a * cos - b * sin, a * sin + b * cos];
+    };
+    const mapPt = function (x, y) {
+      const r = lx((+x || 0) - ox, (+y || 0) - oy);
+      return [ox + r[0] + tx, oy + r[1] + ty];
+    };
+    if (Array.isArray(s.p)) {
+      for (let i = 0; i < s.p.length; i++) {
+        const n = s.p[i];
+        if (!Array.isArray(n)) continue;
+        const np = mapPt(n[0], n[1]);
+        n[0] = np[0]; n[1] = np[1];
+        if (n.length > 4) {
+          const hi = lx(+n[3] || 0, +n[4] || 0);
+          n[3] = hi[0]; n[4] = hi[1];
+        }
+        if (n.length > 6) {
+          const ho = lx(+n[5] || 0, +n[6] || 0);
+          n[5] = ho[0]; n[6] = ho[1];
+        }
+      }
+    }
+    const wScale = Math.sqrt(Math.max(1e-9, Math.abs(sx * sy)));
+    if (xf.scaleWidths !== false && Array.isArray(s.widths)) {
+      for (let i = 0; i < s.widths.length; i++) {
+        const w = +s.widths[i];
+        if (Number.isFinite(w)) s.widths[i] = Math.max(0.05, Math.round(w * wScale * 10000) / 10000);
+      }
+    }
+    if (s.fill && typeof s.fill === 'object') {
+      const f = s.fill;
+      if (f.type === 'linear') {
+        if ([f.x0, f.y0].every(Number.isFinite)) { const a = mapPt(f.x0, f.y0); f.x0 = a[0]; f.y0 = a[1]; }
+        if ([f.x1, f.y1].every(Number.isFinite)) { const b = mapPt(f.x1, f.y1); f.x1 = b[0]; f.y1 = b[1]; }
+      } else if (f.type === 'radial') {
+        if ([f.cx, f.cy].every(Number.isFinite)) { const c = mapPt(f.cx, f.cy); f.cx = c[0]; f.cy = c[1]; }
+        if (Number.isFinite(+f.fx) && Number.isFinite(+f.fy)) { const q = mapPt(+f.fx, +f.fy); f.fx = q[0]; f.fy = q[1]; }
+        if (Number.isFinite(+f.r1)) f.r1 = Math.max(1, +f.r1 * wScale);
+        if (Number.isFinite(+f.r2)) f.r2 = Math.max(1, +f.r2 * wScale);
+      }
+    }
+    return s;
+  }
+
   function normalizeStops(stops, colorA, colorB) {
     if (Array.isArray(stops) && stops.length) {
       return stops.map(function (st, i) {
@@ -1077,6 +1137,7 @@
     shapeHintMap: shapeHintMap,
     shapeEase: shapeEase,
     shapeBounds: shapeBounds,
+    transformShapeGeometry: transformShapeGeometry,
     normalizeFill: normalizeFill,
     normalizeStops: normalizeStops,
     sortGradientStops: sortGradientStops,

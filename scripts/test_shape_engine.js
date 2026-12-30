@@ -329,4 +329,59 @@ assert.strictEqual(tshapes.length, 2);
 assert.strictEqual(SH.maskToContourShapes(new Uint8Array(mw * mh), mw, mh, {}).length, 0);
 
 }
+// ---------------- post-57 C6: affine geometry transform (multi-selection box) ----------------
+{
+  const mkShape = () => ({
+    p: [
+      [10, 20, .6, -4, 2, 6, -3, 'smooth'],
+      [50, 20, .6, 2, 1, 5, 4, 'smooth'],
+      [50, 60, .6, 0, 0, 0, 0, 'corner']
+    ],
+    closed: true,
+    w: 6,
+    widths: [0.5, 1, 2],
+    fill: { type: 'linear', x0: 10, y0: 20, x1: 50, y1: 60, stops: [{ o: 0, c: '#000', a: 1 }, { o: 1, c: '#fff', a: 1 }] }
+  });
+  // Uniform scale 2x around origin (100, 100): anchors and gradient map, handles double, widths scale.
+  const a = mkShape();
+  SH.transformShapeGeometry(a, { originX: 100, originY: 100, scaleX: 2, scaleY: 2 });
+  assert.deepStrictEqual(a.p[0].slice(0, 7), [-80, -60, .6, -8, 4, 12, -6]);
+  assert.deepStrictEqual(a.p[1].slice(0, 2), [0, -60]);
+  assert.strictEqual(a.p[2][0], 0);
+  assert.strictEqual(a.p[2][1], 20);
+  assert.strictEqual(a.fill.x0, -80); assert.strictEqual(a.fill.y0, -60);
+  assert.strictEqual(a.fill.x1, 0); assert.strictEqual(a.fill.y1, 20);
+  assert.deepStrictEqual(a.widths, [1, 2, 4]);
+  // Non-uniform scale around origin (0,0): sx=3, sy=0.5, width factor sqrt(1.5).
+  const b = mkShape();
+  SH.transformShapeGeometry(b, { scaleX: 3, scaleY: 0.5 });
+  assert.deepStrictEqual(b.p[0].slice(0, 2), [30, 10]);
+  assert.deepStrictEqual(b.p[0].slice(3, 5), [-12, 1]);
+  assert.deepStrictEqual(b.p[0].slice(5, 7), [18, -1.5]);
+  assert.ok(Math.abs(b.widths[1] - Math.sqrt(1.5)) < 1e-3);
+  assert.ok(Math.abs(b.widths[2] - 2 * Math.sqrt(1.5)) < 1e-3);
+  // Rotation 90deg around pivot (50,50) rotates anchors and relative handles; widths unchanged.
+  const c = mkShape();
+  SH.transformShapeGeometry(c, { originX: 50, originY: 50, rotate: Math.PI / 2 });
+  assert.ok(Math.abs(c.p[0][0] - 80) < 1e-9 && Math.abs(c.p[0][1] - 10) < 1e-9, JSON.stringify(c.p[0]));
+  assert.ok(Math.abs(c.p[0][3] + 2) < 1e-9 && Math.abs(c.p[0][4] + 4) < 1e-9, JSON.stringify(c.p[0]));
+  assert.ok(Math.abs(c.p[0][5] - 3) < 1e-9 && Math.abs(c.p[0][6] - 6) < 1e-9, JSON.stringify(c.p[0]));
+  assert.deepStrictEqual(c.widths, [0.5, 1, 2]);
+  // Translation only affects anchors/gradient, not handles/widths.
+  const d = mkShape();
+  SH.transformShapeGeometry(d, { translateX: 15, translateY: -5 });
+  assert.deepStrictEqual(d.p[0].slice(0, 8), [25, 15, .6, -4, 2, 6, -3, 'smooth']);
+  assert.strictEqual(d.fill.x0, 25); assert.strictEqual(d.fill.y1, 55);
+  assert.deepStrictEqual(d.widths, [0.5, 1, 2]);
+  // Radial gradient center/focus/radius transform; scaleWidths:false keeps widths.
+  const e = mkShape();
+  e.fill = { type: 'radial', cx: 30, cy: 40, fx: 20, fy: 10, r1: 10, stops: [] };
+  SH.transformShapeGeometry(e, { scaleX: 2, scaleY: 2, scaleWidths: false });
+  assert.strictEqual(e.fill.cx, 60); assert.strictEqual(e.fill.cy, 80);
+  assert.strictEqual(e.fill.fx, 40); assert.strictEqual(e.fill.fy, 20);
+  assert.strictEqual(e.fill.r1, 20);
+  assert.deepStrictEqual(e.widths, [0.5, 1, 2]);
+  // Empty/invalid shape is safe.
+  assert.strictEqual(SH.transformShapeGeometry(null, {}), null);
+}
 console.log('shape-engine tests OK');

@@ -1631,6 +1631,11 @@ Shape hints (v2):
 ### 21.14 Pick from shape
 - Copies selected vector shape fill/stroke/cap/join/taper settings into the Vector shapes & SVG controls.
 
+### 21.15b Vector multi-selection transform box (queue 15 pass 2, post-57 C6)
+- **Where:** `js/app/16-shape-engine.js` (`transformShapeGeometry` pure affine transform: anchors, relative bezier handles, linear/radial gradient coords, variable-width profile); `js/app/13-vector-path-editor.js` (multi-selection transform box with 8 scale handles, rotation handle, draggable pivot, interior move, snapshot/restore per drag, single `vecPush` history entry); Manual `2026-12-29.214`.
+- **Behavior:** When more than one vector shape is selected in Vector tool (Shift-click or shape list buttons), the selection draws a shared box with 8 scale handles, a rotation handle and a pivot marker (dashed outline + pivot cross). Corner/edge drags transform every selected shape together around the opposite anchor (edges scale one axis), scaling points, relative bezier handle deltas, linear/radial gradient coordinates and `widths` profiles (geometric-mean scale). Rotation rotates anchors/handles/gradients around the box pivot (or a custom pivot dragged with the pivot marker) and leaves widths intact. Interior drag moves all selected shapes and gradients. Each box transform is a single undo step; the custom pivot is transient and not saved. Box transform is explicitly scoped: individual node/handle edits still use a single selection; Shift-click still toggles selection.
+- **Tests:** `node scripts/test_shape_engine.js` (affine transform anchors/handles/gradients/widths/rotation/translation/scaleWidths), `python scripts/smoke_vector_multiselect.py` (18 checks: overlay handles, corner/edge scaling with history, single undo, rotation, custom pivot, interior move, shift toggling), `python scripts/test_vector_shapes.py` regression (10/10).
+
 ### 21.15 Vector path editing (basic)
 In Vector tool:
 - **Prev/Next stroke:** select a stroke.
@@ -1658,7 +1663,7 @@ This is an Animate-class foundation slice, not full parity:
 - no full SVG import fidelity (patterns, clip/mask paths, <use> instances, text, filters, nested viewBox scaling)
 - no on-canvas gradient stop/opacity handles (edit stops in panel list instead)
 - no full symbol/text engine parity yet
-- vector multi-select basics exist (Shift-click / shape list buttons)
+- vector multi-select + transform box exist (Shift-click / shape list buttons; 8 scale handles, rotation, pivot, single undo; box transform scoped to multi-selection)
 - basic per-node stroke width profiles exist in Vector shapes panel
 
 ---
