@@ -186,6 +186,11 @@
         s.audioCues = cleanCues;
       }
     }
+    if (s.audFollow !== undefined) s.audFollow = !!s.audFollow;
+    if (s.audExclude !== undefined) {
+      if (isObj(s.audExclude)) s.audExclude = { d: !!s.audExclude.d, m: !!s.audExclude.m, f: !!s.audExclude.f };
+      else delete s.audExclude;
+    }
     return s;
   }
 

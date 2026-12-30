@@ -84,8 +84,10 @@
       fadeIn: pos(c.fadeIn != null ? c.fadeIn : c.fadeInSec),
       fadeOut: pos(c.fadeOut != null ? c.fadeOut : c.fadeOutSec),
       pan: Math.max(-1, Math.min(1, num(c.pan, 0))),
-      muted: !!c.muted
+      muted: !!c.muted,
+      loop: !!c.loop
     };
+    if (typeof c.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.color)) out.color = c.color;
     if (!out.id) out.id = (key || 'd') + '-' + (idx || 0) + '-' + Math.round(start * 1000);
     if (c.sync != null && c.sync !== '') out.sync = normSync(c.sync);
     if (typeof c.srcKey === 'string' && c.srcKey) out.srcKey = c.srcKey;
@@ -248,6 +250,8 @@
       sourceDur: sourceDur,
       anySolo: anySolo(amix),
       pan: Math.max(-1, Math.min(1, num(c.pan, 0))),
+      loop: !!c.loop,
+      color: c.color || null,
       keys: Array.isArray(c.keys) && c.keys.length ? c.keys.slice() : null,
       panKeys: Array.isArray(c.panKeys) && c.panKeys.length ? c.panKeys.slice() : null,
       stoppedBy: o.stoppedBy || null
@@ -271,16 +275,61 @@
       }
       if (srcDur == null || !(srcDur > 0)) srcDur = o.sourceDur != null ? o.sourceDur : (c.sourceDur || 0);
       const stopAt = it.stopAt != null ? delay + it.stopAt : null;
+      const mode = c.sync || (o.mode != null ? normSync(o.mode) : 'stream');
+      if (c.loop && srcDur > 0 && srcDur > c.offset) {
+        // Loop cue (C4): repeat the source window across scene end / Stop target / clip dur.
+        const avail = Math.max(1e-6, srcDur - c.offset);
+        const startScene0 = delay + c.start;
+        const sceneEnd = o.sceneDur > 0 ? o.sceneDur : Infinity;
+        const stopT = stopAt != null ? stopAt : Infinity;
+        const durLimit = c.dur > 0 ? startScene0 + c.dur : Infinity;
+        const endLimit = Math.min(sceneEnd, stopT, durLimit);
+        let rep = 0;
+        for (; rep < 256; rep++) {
+          const synthStart = c.start + rep * avail;
+          if (delay + synthStart >= endLimit - 1e-9) break;
+          const remaining = endLimit - (delay + synthStart);
+          const synthDur = (Number.isFinite(remaining) && remaining < avail) ? Math.max(0, remaining) : 0;
+          const synth = Object.assign({}, c, { id: c.id, start: synthStart, loop: false, dur: synthDur });
+          const p2 = cuePlan(synth, {
+            key: key, amix: o.amix, muted: o.muted, vol: o.vol, trackVol: o.trackVol,
+            delay: delay, sourceDur: srcDur, sceneDur: o.sceneDur, afIn: o.afIn, afOut: o.afOut,
+            stopAt: stopAt, stoppedBy: it.stoppedBy
+          });
+          if (!p2 || p2.empty || p2.end <= p2.start + 1e-9) break;
+          out.push({ id: c.id, cue: synth, plan: p2, mode: mode, stoppedBy: it.stoppedBy, loopIndex: rep, loopOf: c });
+          if (delay + synthStart + avail >= endLimit - 1e-6) break;
+        }
+        continue;
+      }
       const plan = cuePlan(c, {
         key: key, amix: o.amix, muted: o.muted, vol: o.vol, trackVol: o.trackVol,
         delay: delay, sourceDur: srcDur, sceneDur: o.sceneDur, afIn: o.afIn, afOut: o.afOut,
         stopAt: stopAt, stoppedBy: it.stoppedBy
       });
       if (!plan) continue;
-      const mode = c.sync || (o.mode != null ? normSync(o.mode) : 'stream');
       out.push({ id: c.id, cue: c, plan: plan, mode: mode, stoppedBy: it.stoppedBy });
     }
     return out;
+  }
+
+  /* Update one cue in a list by id (never mutates input; returns {list, cue} or null). */
+  function patchCueList(list, id, patch, key) {
+    const l = normCueList(list || [], key || 'd');
+    const i = l.findIndex(function (c) { return c.id === id; });
+    if (i < 0) return null;
+    const merged = Object.assign({}, l[i], patch || {});
+    if (patch && patch.sync === null) delete merged.sync;
+    if (patch && patch.stopTarget === null) delete merged.stopTarget;
+    if (patch && patch.color === null) delete merged.color;
+    const n = normCue(merged, key || 'd', i);
+    if (!n) return null;
+    l[i] = n;
+    return { list: l, cue: n };
+  }
+
+  function removeCueFromList(list, id, key) {
+    return normCueList(list || [], key || 'd').filter(function (c) { return c.id !== id; });
   }
 
   function normTrack(t) {
@@ -713,6 +762,8 @@
     resolveCues: resolveCues,
     cuePlan: cuePlan,
     planCues: planCues,
+    patchCueList: patchCueList,
+    removeCueFromList: removeCueFromList,
     breakpoints: breakpoints,
     slice: slice,
     frameTime: frameTime,
@@ -937,6 +988,445 @@
     el.addEventListener('change', function () { handler(true); });
   }
   window.__syncAudioMixUI();
+
+  /* ---------------- C4: multi-clip waveform editor, per-clip properties, audition options ---------------- */
+  const TRACK_COLOR = { d: '#4fb0ff', m: '#7ee787', f: '#ffb86b' };
+  const LEGACY_DATA = { d: 'auD', m: 'au2D', f: 'au3D' };
+  const LEGACY_DUR = { d: 'auDur', m: 'au2Dur', f: 'au3Dur' };
+  let selCue = window.__selCue = window.__selCue || { key: 'd', id: null };
+  function S() {
+    if (!window.__selCue || typeof window.__selCue !== 'object') window.__selCue = { key: 'd', id: null };
+    if (window.__selCue !== selCue) selCue = window.__selCue;
+    return selCue;
+  }
+
+  function ensureCueBank(s, k) {
+    if (!s) return [];
+    if (!s.audioCues || typeof s.audioCues !== 'object') s.audioCues = {};
+    if (!Array.isArray(s.audioCues[k])) s.audioCues[k] = AM.sceneCues(s, k);
+    else s.audioCues[k] = AM.normCueList(s.audioCues[k], k);
+    return s.audioCues[k];
+  }
+  function writeCues(s, k, list) {
+    if (!s) return;
+    if (!s.audioCues || typeof s.audioCues !== 'object') s.audioCues = {};
+    s.audioCues[k] = AM.normCueList(list || [], k);
+  }
+  function uniqueCueId(list, base) {
+    let id = base || 'cue', n = 2;
+    while (list.some(function (c) { return c.id === id; })) id = (base || 'cue') + '-' + (n++);
+    return id;
+  }
+  function playheadSec() {
+    try { if (typeof tOf === 'function' && typeof cur !== 'undefined') return Math.max(0, +tOf(cur.f) || 0); } catch (_) {}
+    return 0;
+  }
+  function snapSec(sec) {
+    try {
+      const s = currentScene();
+      const fps = (+$('fps').value) || (s && s.fps) || 12;
+      const fl = (s && s.frames) || (typeof frames !== 'undefined' ? frames : []) || [];
+      sec = Math.max(0, +sec || 0);
+      let t = 0, best = 0, bd = Infinity;
+      for (let i = 0; i < fl.length; i++) {
+        if (Math.abs(t - sec) < bd) { bd = Math.abs(t - sec); best = t; }
+        t += (+fl[i].h || 1) / fps;
+      }
+      if (Math.abs(t - sec) < bd) best = t;
+      return best;
+    } catch (_) { return Math.max(0, +sec || 0); }
+  }
+  function cueDelay(s, k) { return k === 'd' ? (+s.d1 || 0) : k === 'm' ? (+s.d2 || 0) : (+s.d3 || 0); }
+  function cueVisualEnd(s, k, c, totalDur) {
+    const delay = cueDelay(s, k);
+    const start = delay + (+c.start || 0);
+    if (c.sync === 'stop') return start;
+    if (c.loop) return Math.max(start, totalDur);
+    const srcDur = (+(c.sourceDur || 0)) || (+(s[LEGACY_DUR[k]] || 0)) || 0;
+    const len = c.dur > 0 ? c.dur : (srcDur > 0 ? Math.max(0, srcDur - (+c.offset || 0)) : 0);
+    const end = len > 0 ? start + len : Math.max(start, totalDur);
+    return Math.min(Math.max(start, totalDur), end);
+  }
+  function sceneTotalSec() {
+    try {
+      const s = currentScene();
+      const fl = (s && s.frames) || (typeof frames !== 'undefined' ? frames : []) || [];
+      const fps = (+$('fps').value) || (s && s.fps) || 12;
+      return fl.reduce(function (a, f) { return a + ((+f.h || 1) / fps); }, 0);
+    } catch (_) { return 0; }
+  }
+  function cueEditorBlocked() {
+    if (window.__procBlock && window.__procBlock()) {
+      try { if (typeof flash === 'function') flash('Clips editor is unavailable in procedural scenes'); } catch (_) {}
+      return true;
+    }
+    return false;
+  }
+  function commitCueUI(msg) {
+    try { if (typeof save === 'function') save(); } catch (_) {}
+    try { if (typeof drawWave === 'function') drawWave(); } catch (_) {}
+    if (msg && typeof flash === 'function') flash(msg);
+  }
+  function setField(id, prop, val) {
+    const el = $(id);
+    if (!el || document.activeElement === el) return;
+    if (el[prop] !== val) el[prop] = val;
+  }
+  function setSelectOptions(sel, opts, value) {
+    const sig = opts.map(function (o) { return o.value + '\u0001' + o.label; }).join('\u0002');
+    if (sel.dataset.cueSig !== sig) {
+      sel.innerHTML = opts.map(function (o) {
+        const esc = String(o.label).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        return '<option value="' + String(o.value).replace(/"/g, '&quot;') + '">' + esc + '</option>';
+      }).join('');
+      sel.dataset.cueSig = sig;
+    }
+    sel.value = value == null ? '' : String(value);
+  }
+  function syncCuePanel() {
+    const s = currentScene();
+    const trackEl = $('cueTrack'), selEl = $('cueSel');
+    if (!s || !trackEl || !selEl) return;
+    if (['d', 'm', 'f'].indexOf(trackEl.value) < 0) trackEl.value = 'd';
+    const k = trackEl.value;
+    if (S().key !== k) { S().key = k; S().id = null; }
+    const cues = AM.sceneCues(s, k);
+    if (!cues.some(function (c) { return c.id === S().id; })) S().id = null;
+    const opts = [{ value: '', label: '? clip ?' }].concat(cues.map(function (c) {
+      const tag = c.sync === 'stop' ? 'STOP' : 'clip';
+      return { value: c.id, label: '[' + tag + '] ' + (c.name || c.id) + ' @' + (+c.start || 0).toFixed(2) + 's' };
+    }));
+    setSelectOptions(selEl, opts, S().id || '');
+    const c = cues.find(function (x) { return x.id === S().id; }) || null;
+    if (c) {
+      setField('cueName', 'value', c.name || '');
+      setField('cueStart', 'value', String(c.start || 0));
+      setField('cueOffset', 'value', String(c.offset || 0));
+      setField('cueDur', 'value', String(c.dur || 0));
+      setField('cueGain', 'value', String(c.gain == null ? 1 : c.gain));
+      setField('cueFi', 'value', String(c.fadeIn || 0));
+      setField('cueFo', 'value', String(c.fadeOut || 0));
+      setField('cuePan', 'value', String(c.pan || 0));
+      setField('cueSync', 'value', c.sync || '');
+      setField('cueLoop', 'checked', !!c.loop);
+      setField('cueMute', 'checked', !!c.muted);
+      setField('cueColor', 'value', c.color || TRACK_COLOR[k]);
+      const info = $('cueInfo');
+      if (info) info.textContent = c.sync === 'stop'
+        ? ('Stop marker' + (c.stopTarget ? (' -> ' + c.stopTarget) : ' (all earlier)'))
+        : ((c.keys && c.keys.length ? c.keys.length + ' gain key(s)' : 'no keys') + (c.loop ? ' \u00b7 loop' : ''));
+      const stop = c.sync === 'stop';
+      ['cueOffset', 'cueGain', 'cueFi', 'cueFo', 'cuePan', 'cueLoop', 'cueKeyAdd', 'cueKeyDel'].forEach(function (id) {
+        const el = $(id); if (el) el.disabled = stop;
+      });
+    } else {
+      const info = $('cueInfo'); if (info) info.textContent = '';
+      ['cueOffset', 'cueGain', 'cueFi', 'cueFo', 'cuePan', 'cueLoop', 'cueKeyAdd', 'cueKeyDel'].forEach(function (id) {
+        const el = $(id); if (el) el.disabled = true;
+      });
+    }
+  }
+  function selectCue(key, id, silent) {
+    if (key && ['d', 'm', 'f'].indexOf(key) >= 0) {
+      S().key = key;
+      const tr = $('cueTrack'); if (tr) tr.value = key;
+    }
+    S().id = id || null;
+    syncCuePanel();
+    if (!silent) { try { if (typeof drawWave === 'function') drawWave(); } catch (_) {} }
+  }
+  window.__selCue = S();
+  window.__cueSelect = selectCue;
+  window.__syncCuePanel = syncCuePanel;
+
+  function editableSelectedCue() {
+    const s = currentScene();
+    if (!s || !S().id) return null;
+    const k = S().key;
+    const list = ensureCueBank(s, k);
+    const c = list.find(function (x) { return x.id === S().id; }) || null;
+    return c ? { s: s, k: k, list: list, cue: c } : null;
+  }
+  function readCueFieldsAndApply() {
+    const ctx = editableSelectedCue();
+    if (!ctx) return null;
+    const patch = {
+      name: $('cueName') ? $('cueName').value : ctx.cue.name,
+      start: Math.max(0, +($('cueStart') ? $('cueStart').value : ctx.cue.start) || 0),
+      offset: Math.max(0, +($('cueOffset') ? $('cueOffset').value : ctx.cue.offset) || 0),
+      dur: Math.max(0, +($('cueDur') ? $('cueDur').value : ctx.cue.dur) || 0),
+      gain: Math.max(0, +($('cueGain') ? $('cueGain').value : ctx.cue.gain) || 0),
+      fadeIn: Math.max(0, +($('cueFi') ? $('cueFi').value : ctx.cue.fadeIn) || 0),
+      fadeOut: Math.max(0, +($('cueFo') ? $('cueFo').value : ctx.cue.fadeOut) || 0),
+      pan: Math.max(-1, Math.min(1, +($('cuePan') ? $('cuePan').value : ctx.cue.pan) || 0)),
+      muted: !!($('cueMute') && $('cueMute').checked),
+      loop: !!($('cueLoop') && $('cueLoop').checked),
+      sync: ($('cueSync') && $('cueSync').value) ? $('cueSync').value : null
+    };
+    if ($('cueColor') && /^#[0-9a-fA-F]{6}$/.test($('cueColor').value)) patch.color = $('cueColor').value;
+    if (ctx.cue.sync === 'stop') {
+      // Stop markers only expose name/start/sync/color meaningfully.
+      delete patch.offset; delete patch.dur; delete patch.gain; delete patch.fadeIn; delete patch.fadeOut; delete patch.pan; delete patch.loop;
+    }
+    const r = AM.patchCueList(ctx.list, ctx.cue.id, patch, ctx.k);
+    if (!r) return null;
+    writeCues(ctx.s, ctx.k, r.list);
+    return r.cue;
+  }
+  function addCueFromSource() {
+    const s = currentScene(); if (!s) return;
+    const k = S().key;
+    const list = ensureCueBank(s, k);
+    let srcKey = '', src = '', sourceDur = 0, name = 'Clip ' + (list.length + 1);
+    const sel = list.find(function (x) { return x.id === S().id; });
+    if (sel && sel.sync !== 'stop' && (sel.src || sel.srcKey)) {
+      src = sel.src || ''; srcKey = sel.srcKey || ''; sourceDur = sel.sourceDur || 0;
+    }
+    if (!src && !srcKey) {
+      const dataField = LEGACY_DATA[k];
+      if (s[dataField]) { srcKey = dataField; sourceDur = +(s[LEGACY_DUR[k]] || 0) || 0; }
+    }
+    if (!src && !srcKey) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const c0 = list[i];
+        if (c0 && c0.sync !== 'stop' && (c0.src || c0.srcKey)) { src = c0.src || ''; srcKey = c0.srcKey || ''; sourceDur = c0.sourceDur || 0; break; }
+      }
+    }
+    if (!src && !srcKey) {
+      if (typeof flash === 'function') flash('Import audio on this track first');
+      return;
+    }
+    const cue = {
+      id: uniqueCueId(list, k + '-clip-' + Math.round(snapSec(playheadSec()) * 1000)),
+      name: name, start: snapSec(playheadSec()), offset: 0, dur: 0, gain: 1, fadeIn: 0, fadeOut: 0,
+      pan: 0, muted: false, loop: false, color: TRACK_COLOR[k]
+    };
+    if (src) cue.src = src; else cue.srcKey = srcKey;
+    if (sourceDur > 0) cue.sourceDur = sourceDur;
+    list.push(cue);
+    writeCues(s, k, list);
+    S().id = cue.id;
+    commitCueUI('Added clip on ' + (k === 'f' ? 'FX' : k.toUpperCase()) + ' track');
+    syncCuePanel();
+  }
+  function duplicateSelectedCue() {
+    const ctx = editableSelectedCue(); if (!ctx) return;
+    const c = ctx.cue;
+    const copy = JSON.parse(JSON.stringify(c));
+    copy.id = uniqueCueId(ctx.list, (c.id || ctx.k) + '-copy');
+    copy.start = snapSec((+c.start || 0) + (c.sync === 'stop' ? 0.25 : Math.max(0.25, Math.min(c.dur > 0 ? c.dur : 1, 2))));
+    copy.name = (c.name || 'Clip') + ' copy';
+    ctx.list.push(copy);
+    writeCues(ctx.s, ctx.k, ctx.list);
+    S().id = copy.id;
+    commitCueUI('Duplicated clip');
+    syncCuePanel();
+  }
+  function deleteSelectedCue() {
+    const ctx = editableSelectedCue(); if (!ctx) return;
+    const next = AM.removeCueFromList(ctx.list, ctx.cue.id, ctx.k);
+    writeCues(ctx.s, ctx.k, next);
+    S().id = null;
+    commitCueUI('Deleted clip');
+    syncCuePanel();
+  }
+  function addStopMarker() {
+    const s = currentScene(); if (!s) return;
+    const k = S().key;
+    const list = ensureCueBank(s, k);
+    const curSel = list.find(function (x) { return x.id === S().id; });
+    const target = (curSel && curSel.sync !== 'stop') ? curSel.id : '';
+    const t = snapSec(playheadSec());
+    const cue = {
+      id: uniqueCueId(list, 'stop-' + Math.round(t * 1000)),
+      name: target ? ('Stop ' + (curSel.name || target)) : 'Stop all',
+      start: t, offset: 0, dur: 0, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false,
+      loop: false, sync: 'stop', color: '#ff6b6b'
+    };
+    if (target) cue.stopTarget = target;
+    list.push(cue);
+    writeCues(s, k, list);
+    S().id = cue.id;
+    commitCueUI('Added Stop marker' + (target ? (' targeting ' + target) : ' (all earlier clips)'));
+    syncCuePanel();
+  }
+  function cueKeyAdd() {
+    const ctx = editableSelectedCue(); if (!ctx || ctx.cue.sync === 'stop') return;
+    const c = ctx.cue;
+    const rel = Math.max(0, playheadSec() - (cueDelay(ctx.s, ctx.k) + (+c.start || 0)));
+    const keys = Array.isArray(c.keys) ? c.keys.slice() : [];
+    const val = Math.max(0, +($('cueGain') ? $('cueGain').value : c.gain) || 0);
+    const at = keys.findIndex(function (kk) { return Math.abs(kk.t - rel) < 0.04; });
+    if (at >= 0) keys[at] = { t: keys[at].t, v: val };
+    else keys.push({ t: Math.round(rel * 1000) / 1000, v: val });
+    keys.sort(function (a, b) { return a.t - b.t; });
+    const r = AM.patchCueList(ctx.list, c.id, { keys: keys }, ctx.k);
+    if (r) { writeCues(ctx.s, ctx.k, r.list); commitCueUI('Gain key set at ' + rel.toFixed(2) + 's'); syncCuePanel(); }
+  }
+  function cueKeyDel() {
+    const ctx = editableSelectedCue(); if (!ctx || ctx.cue.sync === 'stop') return;
+    const c = ctx.cue;
+    const keys = Array.isArray(c.keys) ? c.keys.slice() : [];
+    if (!keys.length) return;
+    const rel = Math.max(0, playheadSec() - (cueDelay(ctx.s, ctx.k) + (+c.start || 0)));
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < keys.length; i++) { const d = Math.abs(keys[i].t - rel); if (d < bd) { bd = d; bi = i; } }
+    if (bd > 0.35) { if (typeof flash === 'function') flash('No gain key near the playhead'); return; }
+    keys.splice(bi, 1);
+    const r = AM.patchCueList(ctx.list, c.id, { keys: keys.length ? keys : null }, ctx.k);
+    if (r) {
+      if (!keys.length) delete r.list.find(function (x) { return x.id === c.id; }).keys;
+      writeCues(ctx.s, ctx.k, r.list);
+      commitCueUI('Removed gain key');
+      syncCuePanel();
+    }
+  }
+  window.__cueHandleDrag = function (h, info) {
+    const s = currentScene(); if (!s || !h || !info) return false;
+    const k = h.key;
+    if (['d', 'm', 'f'].indexOf(k) < 0) return false;
+    const list = ensureCueBank(s, k);
+    const c = list.find(function (x) { return x.id === h.cueId; });
+    if (!c) return false;
+    const delay = cueDelay(s, k);
+    const total = sceneTotalSec();
+    const sec = Math.max(0, Math.min(total, +info.sec || 0));
+    const patch = {};
+    if (h.kind === 'cueMove') {
+      const dxSec = (info.clientX - h.startX) / Math.max(1, info.waveWidth || 1) * Math.max(0.001, total);
+      patch.start = Math.max(0, snapSec(delay + (+h.baseStart || 0) + dxSec) - delay);
+    } else if (h.kind === 'cueL') {
+      const newStart = Math.max(0, snapSec(sec) - delay);
+      const oldEnd = delay + (+c.start || 0) + (c.loop ? Math.max(0, total - (delay + (+c.start || 0))) : (c.dur > 0 ? c.dur : Math.max(0.02, (c.sourceDur || total) - (+c.offset || 0) - (+c.start || 0))));
+      const endScene = Math.max(delay + newStart + 0.02, delay + (+c.start || 0) + (c.dur > 0 ? c.dur : Math.max(0.02, oldEnd - (delay + (+c.start || 0)))));
+      const oldStartScene = delay + (+c.start || 0);
+      const oldDur = c.dur > 0 ? c.dur : (c.loop ? Math.max(0, total - oldStartScene) : Math.max(0, (c.sourceDur || total) - (+c.offset || 0)));
+      const endLimit = oldStartScene + oldDur;
+      const nsStartScene = Math.min(endLimit - 0.02, Math.max(0, snapSec(sec)));
+      const delta = nsStartScene - oldStartScene;
+      patch.start = Math.max(0, nsStartScene - delay);
+      patch.offset = Math.max(0, (+c.offset || 0) + delta);
+      patch.dur = c.loop ? 0 : Math.max(0.02, endLimit - nsStartScene);
+      if (c.loop) patch.loop = false;
+    } else if (h.kind === 'cueR') {
+      const startScene = delay + (+c.start || 0);
+      const endScene = Math.max(startScene + 0.02, Math.min(total, snapSec(sec)));
+      patch.dur = Math.max(0.02, endScene - startScene);
+      patch.loop = false;
+    } else if (h.kind === 'cueFi') {
+      const startScene = delay + (+c.start || 0);
+      const len = c.loop ? Math.max(0, total - startScene) : (c.dur > 0 ? c.dur : Math.max(0, (c.sourceDur || total) - (+c.offset || 0)));
+      patch.fadeIn = Math.max(0, Math.min(len, sec - startScene));
+    } else if (h.kind === 'cueFo') {
+      const startScene = delay + (+c.start || 0);
+      const len = c.loop ? Math.max(0, total - startScene) : (c.dur > 0 ? c.dur : Math.max(0, (c.sourceDur || total) - (+c.offset || 0)));
+      const endScene = startScene + len;
+      patch.fadeOut = Math.max(0, Math.min(len, endScene - sec));
+    } else if (h.kind === 'cueKey') {
+      const keys = Array.isArray(c.keys) ? c.keys.slice() : [];
+      if (h.index < 0 || h.index >= keys.length) return false;
+      const startScene = delay + (+c.start || 0);
+      const rel = Math.max(0, Math.max(0, sec - startScene));
+      const gy = Math.max(0, Math.min(1.5, ((h.rowTop + h.rowH - (info.y || 0)) / Math.max(1, h.rowH)) * 1.5));
+      keys[h.index] = { t: Math.round(rel * 1000) / 1000, v: Math.round(gy * 1000) / 1000 };
+      keys.sort(function (a, b) { return a.t - b.t; });
+      patch.keys = keys;
+    } else return false;
+    const r = AM.patchCueList(list, c.id, patch, k);
+    if (!r) return false;
+    writeCues(s, k, r.list);
+    if (S().id !== c.id || S().key !== k) { S().key = k; S().id = c.id; }
+    return true;
+  };
+  window.__cueBodyPick = function (e) {
+    const rects = window.__cueRects || [];
+    const wave = $('wave'); if (!wave) return null;
+    const r = wave.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    for (let i = rects.length - 1; i >= 0; i--) {
+      const q = rects[i];
+      if (x >= q.x0 - 2 && x <= q.x1 + 2 && y >= q.y0 && y <= q.y1) return q;
+    }
+    return null;
+  };
+
+  function syncAuditionSceneUI() {
+    const s = currentScene(); if (!s) return;
+    const f = $('audFollowTimeline'); if (f && document.activeElement !== f) f.checked = !!s.audFollow;
+    const ex = (s.audExclude && typeof s.audExclude === 'object') ? s.audExclude : {};
+    const setEx = function (id, v) { const el = $(id); if (el && document.activeElement !== el) el.checked = !!v; };
+    setEx('audExD', ex.d); setEx('audExM', ex.m); setEx('audExF', ex.f);
+  }
+  window.__syncAuditionSceneUI = syncAuditionSceneUI;
+
+  function bindCueUI() {
+    const bind = function (id, ev, fn) {
+      const el = $(id); if (!el || el.dataset.cueBound === '1') return;
+      el.dataset.cueBound = '1';
+      el.addEventListener(ev, function (e) { if (cueEditorBlocked()) { syncCuePanel(); return; } fn(e); });
+    };
+    const trackEl = $('cueTrack');
+    if (trackEl && trackEl.dataset.cueBound !== '1') {
+      trackEl.dataset.cueBound = '1';
+      trackEl.addEventListener('change', function () {
+        S().key = trackEl.value;
+        S().id = null;
+        syncCuePanel();
+        try { if (typeof drawWave === 'function') drawWave(); } catch (_) {}
+      });
+    }
+    const selEl = $('cueSel');
+    if (selEl && selEl.dataset.cueBound !== '1') {
+      selEl.dataset.cueBound = '1';
+      selEl.addEventListener('change', function () {
+        S().id = selEl.value || null;
+        syncCuePanel();
+        try { if (typeof drawWave === 'function') drawWave(); } catch (_) {}
+      });
+    }
+    ['cueName', 'cueStart', 'cueOffset', 'cueDur', 'cueGain', 'cueFi', 'cueFo', 'cuePan', 'cueSync', 'cueLoop', 'cueMute', 'cueColor'].forEach(function (id) {
+      bind(id, 'change', function () {
+        const c = readCueFieldsAndApply();
+        if (c) { commitCueUI(); syncCuePanel(); }
+      });
+    });
+    bind('cueAdd', 'click', addCueFromSource);
+    bind('cueDup', 'click', duplicateSelectedCue);
+    bind('cueDel', 'click', deleteSelectedCue);
+    bind('cueStop', 'click', addStopMarker);
+    bind('cueKeyAdd', 'click', cueKeyAdd);
+    bind('cueKeyDel', 'click', cueKeyDel);
+    const follow = $('audFollowTimeline');
+    if (follow && follow.dataset.cueBound !== '1') {
+      follow.dataset.cueBound = '1';
+      follow.addEventListener('change', function () {
+        const s = currentScene(); if (!s) return;
+        if (window.__procBlock && window.__procBlock()) { follow.checked = !!s.audFollow; return; }
+        s.audFollow = !!follow.checked;
+        try { if (typeof save === 'function') save(); } catch (_) {}
+        if (typeof flash === 'function') flash(s.audFollow ? 'Audition follows timeline: on' : 'Audition follows timeline: off');
+      });
+    }
+    [['audExD', 'd'], ['audExM', 'm'], ['audExF', 'f']].forEach(function (pair) {
+      const el = $(pair[0]); if (!el || el.dataset.cueBound === '1') return;
+      el.dataset.cueBound = '1';
+      el.addEventListener('change', function () {
+        const s = currentScene(); if (!s) return;
+        if (window.__procBlock && window.__procBlock()) { syncAuditionSceneUI(); return; }
+        const ex = (s.audExclude && typeof s.audExclude === 'object') ? s.audExclude : {};
+        ex[pair[1]] = !!el.checked;
+        s.audExclude = { d: !!ex.d, m: !!ex.m, f: !!ex.f };
+        try { if (typeof save === 'function') save(); } catch (_) {}
+        if (typeof flash === 'function') flash((pair[1] === 'f' ? 'FX' : pair[1].toUpperCase()) + ' track ' + (el.checked ? 'excluded from' : 'included in') + ' audition');
+      });
+    });
+    syncCuePanel();
+    syncAuditionSceneUI();
+  }
+  if (typeof document !== 'undefined') {
+    bindCueUI();
+    window.__syncCuePanel = function () { try { syncCuePanel(); } catch (_) {} };
+  }
 })();
 
 /* --------------------- Shared offline mixdown (MP4 / WebM-WAV / HTML runtime) --------------------- */

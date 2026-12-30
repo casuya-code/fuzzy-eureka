@@ -287,7 +287,7 @@ const hasAud=()=>!!(aud.getAttribute('src')||aud2.getAttribute('src')||aud3.getA
 const LO=()=>Math.min(frames.length,Math.max(1,+$('rf').value||1))-1,HI=()=>Math.min(frames.length,Math.max(LO()+1,+$('rt').value||frames.length))-1;
 const tOf=i=>frames.slice(0,i).reduce((s,f)=>s+f.h,0)/(+$('fps').value||12);
 let adt=[];
-function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||0,scene){
+function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||0,scene,opts){
   adt.forEach(clearTimeout); adt=[];
   try{ if(typeof ACX!=='undefined' && !ACX && typeof acx==='function') acx(); }catch(e){}
   const AM=window.AvaAudioMix;
@@ -442,6 +442,12 @@ function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||
     const a=tr.el;
     if(!a) continue;
     const kind=tr.kind;
+    if(opts&&opts.audition&&cs&&cs.audExclude&&cs.audExclude[kind]){
+      try{ a.pause(); }catch(_){ }
+      try{ if(tr.g) clearNode(tr.g); }catch(_){ }
+      if(kind==='f'&&tr.voice) try{ clearNode(tr.voice); }catch(_){ }
+      continue;
+    }
     if(cs&&cs.audioCues&&Array.isArray(cs.audioCues[kind])){
       try{ a.pause(); }catch(_){}
       try{ clearNode(tr.g); }catch(_){}
@@ -706,6 +712,8 @@ window.__stopAudition=function(silent,previewOnly){
       st.active=false; st.mode=null; st.token=0; st.loops=0;
     }
     if(window.__audScrubT){ clearTimeout(window.__audScrubT); window.__audScrubT=0; }
+    if(window.__auditionFollowTimer){ try{ clearInterval(window.__auditionFollowTimer); }catch(_){ } window.__auditionFollowTimer=0; }
+    if(window.__auditionFollowRaf){ try{ cancelAnimationFrame(window.__auditionFollowRaf); }catch(_){ } window.__auditionFollowRaf=0; }
     try{ if(typeof adt!=='undefined'&&adt) adt.forEach(clearTimeout), adt=[]; }catch(_){ }
     try{ if(typeof stopFx==='function') stopFx(); }catch(_){ }
     try{ aud.pause(); }catch(_){ }
@@ -726,8 +734,8 @@ window.__auditionTracksAt=function(sec,opts){
   const fl=(s&&Array.isArray(s.frames)&&s.frames.length)?s.frames:((typeof frames!=='undefined'&&frames)||[]);
   const fxc=(opts.fx||s.fx||((typeof FX!=='undefined'&&FX)?FX:[])||[]);
   const t=Math.max(0,+sec||0);
-  try{ if(typeof playAud==='function') playAud(t, +s.d1||0, +s.d2||0, +s.d3||0, s); }catch(_){ }
-  if(opts.includeFx!==false&&fxc&&fxc.length){ try{ if(typeof playFx==='function') playFx(t, fl, fps, fxc); }catch(_){ } }
+  try{ if(typeof playAud==='function') playAud(t, +s.d1||0, +s.d2||0, +s.d3||0, s, {audition:true}); }catch(_){ }
+  if(opts.includeFx!==false&&fxc&&fxc.length){ try{ if(typeof playFx==='function') playFx(t, fl, fps, fxc, {audition:true}); }catch(_){ } }
   if(window.__audScrubT){ clearTimeout(window.__audScrubT); window.__audScrubT=0; }
   if(!opts.continuous){
     const ms=Math.max(40,+opts.briefMs||350);
@@ -777,9 +785,9 @@ window.__startAudition=async function(opts){
     if(!st.active||st.token!==token) return;
     const t=timeAt(fi);
     try{ if(typeof acx==='function') acx(); }catch(_){ }
-    try{ if(typeof playAud==='function') playAud(t, +s.d1||0, +s.d2||0, +s.d3||0, s); }catch(_){ }
+    try{ if(typeof playAud==='function') playAud(t, +s.d1||0, +s.d2||0, +s.d3||0, s, {audition:true}); }catch(_){ }
     const fxList=(SC&&SC[si]&&SC[si].fx)||s.fx||((typeof FX!=='undefined'&&FX)?FX:[]);
-    if(fxList&&fxList.length){ try{ if(typeof playFx==='function') playFx(t, fl, fps, fxList); }catch(_){ } }
+    if(fxList&&fxList.length){ try{ if(typeof playFx==='function') playFx(t, fl, fps, fxList, {audition:true}); }catch(_){ } }
     else { try{ if(typeof stopFx==='function') stopFx(); }catch(_){ } }
   };
   const scheduleEnd=function(){
@@ -794,6 +802,31 @@ window.__startAudition=async function(opts){
       try{ if(typeof drawWave==='function') drawWave(); }catch(_){ }
     }, Math.max(30,dur*1000));
   };
+  const followEl=(typeof document!=='undefined')?document.getElementById('audFollowTimeline'):null;
+  const followTimeline=!!((s&&s.audFollow)||(followEl&&followEl.checked));
+  if(window.__auditionFollowRaf){ try{ cancelAnimationFrame(window.__auditionFollowRaf); }catch(_){ } window.__auditionFollowRaf=0; }
+  if(window.__auditionFollowTimer){ try{ clearInterval(window.__auditionFollowTimer); }catch(_){ } window.__auditionFollowTimer=0; }
+  if(followTimeline){
+    const frameTimes=[]; let accT=0;
+    for(let k=0;k<fl.length;k++){ frameTimes.push(accT); accT+=Math.max(1,+fl[k].h||1)/fps; }
+    const loopDur=Math.max(0.03,dur);
+    const followStart=(typeof performance!=='undefined'?performance.now():Date.now());
+    const tickFollow=function(){
+      if(!st.active||st.token!==token){ if(window.__auditionFollowTimer){ try{ clearInterval(window.__auditionFollowTimer); }catch(_){ } window.__auditionFollowTimer=0; } return; }
+      const elapsed=((typeof performance!=='undefined'?performance.now():Date.now())-followStart)/1000;
+      const local=st.loop?(elapsed%loopDur):Math.min(loopDur,elapsed);
+      const targetSec=fromSec+local;
+      let fi=a;
+      for(let k=0;k<fl.length;k++){ if(frameTimes[k]<=targetSec+1e-6) fi=k; else break; }
+      fi=Math.max(a,Math.min(b,fi));
+      try{
+        if(typeof cur!=='undefined'&&cur&&cur.f!==fi){
+          if(typeof go==='function') go(fi); else { cur.f=fi; if(typeof sync==='function') sync(); }
+        }
+      }catch(_){ }
+    };
+    try{ window.__auditionFollowTimer=setInterval(tickFollow,25); tickFollow(); }catch(_){ window.__auditionFollowTimer=0; }
+  }
   startAt(a);
   scheduleEnd();
   try{ if(window.__syncTransportUI) window.__syncTransportUI(); }catch(_){ }
@@ -816,7 +849,7 @@ window.__toggleTransportMode=function(){ return window.__setTransportMode((windo
 
 let fxs=[];
 function stopFx(){fxs.forEach(n=>{try{n.stop()}catch(e){}});fxs=[]}
-function playFx(t,fr,fps,clips){stopFx();if(!ACX||!G3||!clips||!clips.length)return;const AM=window.AvaAudioMix;const sc=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;const mode=AM&&AM.normSync?AM.normSync(sc&&sc.fSync):'event';if(mode==='stop')return;const now=ACX.currentTime+.03;for(const c of clips){if(!c.b)continue;let ts=0;for(let i=0;i<c.f&&i<fr.length;i++)ts+=Math.max(1,+fr[i].h||1)/fps;const p=AM&&AM.clipPlan?AM.clipPlan({clip:c,start:ts,sourceDur:c.b.duration,sceneDur:0,trackVol:1,trackMuted:false,amix:null,afIn:0,afOut:0}):null;if(!p){const off=t-ts;if(off>=c.b.duration)continue;const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();g.gain.value=c.v==null?1:c.v;src.connect(g);g.connect(G3);if(off>0)src.start(now,off);else src.start(now-off);fxs.push(src);continue}if(!p.audible)continue;if((mode==='event'||mode==='start')&&p.start<t-1e-6)continue;const from=Math.max(t,p.start),to=p.end;if(!(to>from+1e-4))continue;const bp=AM.breakpoints(p,from,to,1);if(!bp.length)continue;const when=now+Math.max(0,p.start-t);const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();for(let i=0;i<bp.length;i++){const gt=Math.max(when,when+(bp[i][0]-from));const gv=Math.max(0,+bp[i][1]||0);if(i===0)g.gain.setValueAtTime(gv,when);else g.gain.linearRampToValueAtTime(gv,gt)}src.connect(g);g.connect(G3);const off=Math.max(0,from-p.start),dur=to-from;try{src.start(when,off,dur);src.stop(when+dur)}catch(e){try{src.start(when,off)}catch(_){}}fxs.push(src)}}
+function playFx(t,fr,fps,clips,opts){stopFx();if(!ACX||!G3||!clips||!clips.length)return;const AM=window.AvaAudioMix;const sc=(typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;if(opts&&opts.audition&&sc&&sc.audExclude&&sc.audExclude.f)return;const mode=AM&&AM.normSync?AM.normSync(sc&&sc.fSync):'event';if(mode==='stop')return;const now=ACX.currentTime+.03;for(const c of clips){if(!c.b)continue;let ts=0;for(let i=0;i<c.f&&i<fr.length;i++)ts+=Math.max(1,+fr[i].h||1)/fps;const p=AM&&AM.clipPlan?AM.clipPlan({clip:c,start:ts,sourceDur:c.b.duration,sceneDur:0,trackVol:1,trackMuted:false,amix:null,afIn:0,afOut:0}):null;if(!p){const off=t-ts;if(off>=c.b.duration)continue;const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();g.gain.value=c.v==null?1:c.v;src.connect(g);g.connect(G3);if(off>0)src.start(now,off);else src.start(now-off);fxs.push(src);continue}if(!p.audible)continue;if((mode==='event'||mode==='start')&&p.start<t-1e-6)continue;const from=Math.max(t,p.start),to=p.end;if(!(to>from+1e-4))continue;const bp=AM.breakpoints(p,from,to,1);if(!bp.length)continue;const when=now+Math.max(0,p.start-t);const src=ACX.createBufferSource();src.buffer=c.b;const g=ACX.createGain();for(let i=0;i<bp.length;i++){const gt=Math.max(when,when+(bp[i][0]-from));const gv=Math.max(0,+bp[i][1]||0);if(i===0)g.gain.setValueAtTime(gv,when);else g.gain.linearRampToValueAtTime(gv,gt)}src.connect(g);g.connect(G3);const off=Math.max(0,from-p.start),dur=to-from;try{src.start(when,off,dur);src.stop(when+dur)}catch(e){try{src.start(when,off)}catch(_){}}fxs.push(src)}}
 function fxUI(){const g=$('fxl');if(!g)return;g.innerHTML='';FX.forEach((c,i)=>{const r=document.createElement('div');r.className='ly';const b=document.createElement('button');b.textContent='Fr '+(c.f+1);b.title='Go to this frame';b.onclick=()=>go(c.f);const n=document.createElement('span');n.textContent=c.n;n.title=c.n;n.style.cssText='flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';const v=document.createElement('input');v.type='range';v.min=5;v.max=100;v.value=(c.v==null?1:c.v)*100;v.oninput=()=>{if(window.__procBlock&&window.__procBlock()){v.value=String((c.v==null?1:c.v)*100);return}c.v=v.value/100};const x=document.createElement('button');x.textContent='✕';x.title='Remove this effect';x.onclick=()=>{if(window.__procBlock&&window.__procBlock())return;FX.splice(i,1);fxUI();buildTL();save()};r.append(b,n,v,x);g.append(r)})}
 $('fxa').onclick=()=>{if(busy)return;$('fxf').click()};
 $('fxf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;if(window.__procBlock&&window.__procBlock())return;const _wfB=window.__wsBefore&&window.__wsBefore();const f0=cur.f,sc=SC[si];let _warn='';for(const f of fs){const d=await new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(f)});const b=await decBuf(d);if(!b){flash('Could not read '+f.name);continue}let _a=null;if(window.__audioLibAuto){try{_a=await window.__audioLibAuto(f.name,d,{kind:'import',mime:f.type,size:f.size,dur:b.duration})}catch(_){}}(SC[si]===sc?FX:(sc.fx=sc.fx||[])).push({n:f.name,f:f0,d,b,v:1,dur:b.duration,...(_a?{aId:_a.id}:{})});if(!_warn&&window.__largeAssetNote)_warn=window.__largeAssetNote('audio',f.size);}fxUI();buildTL();save();if(window.__wsCommit)window.__wsCommit(_wfB,'Add audio effect clip');flash('Effect added at frame '+(f0+1)+(_warn?' - '+_warn:'')); drawWave();};

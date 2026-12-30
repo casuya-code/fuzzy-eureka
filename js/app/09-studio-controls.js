@@ -260,7 +260,16 @@ wave.onpointerdown=e=>{
   const p=waveFrameFromEvent(e);
   const hp = (!e.altKey && !e.shiftKey) ? waveHandlePick(e) : null;
   if(hp){
+    if(String(hp.kind||'').indexOf('cue')===0 && window.__cueSelect) { try{ window.__cueSelect(hp.key, hp.cueId, true); }catch(_){ } }
     waveDragHandle=hp; waveScrub=true; showWaveTime(p); return;
+  }
+  const cbody = (!e.altKey && !e.shiftKey && window.__cueBodyPick) ? window.__cueBodyPick(e) : null;
+  if(cbody){
+    if(window.__cueSelect) window.__cueSelect(cbody.key, cbody.id, true);
+    waveDragHandle={kind:'cueMove',key:cbody.key,cueId:cbody.id,startX:e.clientX,baseStart:cbody.cueStart};
+    waveScrub=true; showWaveTime(p);
+    if(typeof drawWave==='function') drawWave();
+    return;
   }
   const cq = (!e.altKey && !e.shiftKey && window.__fwWaveCuePick) ? window.__fwWaveCuePick(e) : null;
   if(cq){
@@ -301,7 +310,7 @@ wave.onpointermove=e=>{
   if(!waveScrub){
     try{
       let cur='crosshair';
-      if(!e.altKey && !e.shiftKey && (waveHandlePick(e) || (window.__fwWaveCuePick && window.__fwWaveCuePick(e)))) cur='pointer';
+      if(!e.altKey && !e.shiftKey && (waveHandlePick(e) || (window.__cueBodyPick && window.__cueBodyPick(e)) || (window.__fwWaveCuePick && window.__fwWaveCuePick(e)))) cur='pointer';
       else if(waveRangePick(e)) cur='ew-resize';
       else if(!e.altKey && !e.shiftKey && waveBodyPick(e)) cur='grab';
       wave.style.cursor=cur;
@@ -312,6 +321,14 @@ wave.onpointermove=e=>{
   if(waveDragHandle){
     const sec = waveSecFromEvent(e);
     const s = (typeof SC!=='undefined'&&SC&&SC[si])?SC[si]:null;
+    if(String(waveDragHandle.kind||'').indexOf('cue')===0){
+      const wr=wave.getBoundingClientRect();
+      if(window.__cueHandleDrag) window.__cueHandleDrag(waveDragHandle,{sec:sec,frame:p.f,x:e.clientX-wr.left,y:e.clientY-wr.top,clientX:e.clientX,clientY:e.clientY,waveWidth:wr.width});
+      showWaveTime({t:sec,f:p.f});
+      if(window.__syncCuePanel) try{ window.__syncCuePanel(); }catch(_){ }
+      if(typeof drawWave==='function') drawWave();
+      return;
+    }
     if(s){
       const amix = window.AvaAudioMix ? window.AvaAudioMix.normAmix(s.amix) : (s.amix||{});
       const t = amix[waveDragHandle.k] || (amix[waveDragHandle.k] = {solo:false,fi:0,fo:0,ti:0,to:0});

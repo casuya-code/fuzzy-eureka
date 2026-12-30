@@ -208,6 +208,50 @@ def main():
         stopped = page.evaluate("() => !(window.__auditionState && window.__auditionState.active)")
         ok('waveform pointerdown stops an active audition', stopped, stopped)
 
+        # ---- post-57 C4: audition follows timeline + per-track audition exclusion ----
+        follow = page.evaluate("""async () => {
+          const s = SC[si];
+          $('rf').value = '2'; $('rt').value = '5';
+          $('rf').dispatchEvent(new Event('change', { bubbles: true }));
+          $('rt').dispatchEvent(new Event('change', { bubbles: true }));
+          const af = $('audFollowTimeline');
+          af.checked = true; af.dispatchEvent(new Event('change', { bubbles: true }));
+          if (window.__setTransportMode) window.__setTransportMode('scrub', true);
+          if (window.__stopAudition) window.__stopAudition(true);
+          cur.f = 1; if (typeof sync === 'function') sync();
+          const started = await window.__startAudition({ mode: 'scrub', loop: true, source: 'smoke-follow' });
+          await new Promise(r => setTimeout(r, 300));
+          const during = { f: cur.f, active: !!(window.__auditionState && window.__auditionState.active), flag: !!s.audFollow };
+          if (window.__stopAudition) window.__stopAudition(true);
+          await new Promise(r => setTimeout(r, 40));
+          return { started, during, rafCleared: !window.__auditionFollowRaf, saved: !!s.audFollow };
+        }""")
+        ok('audition follows timeline advances playhead while audio-only audition runs',
+           follow['started'] and follow['during']['active'] and follow['during']['flag']
+           and follow['during']['f'] > 1 and follow['rafCleared'] and follow['saved'], follow)
+
+        excl = page.evaluate("""() => {
+          const s = SC[si];
+          const tiny = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+          s.audioCues = { d: [], m: [{ id: 'm1', name: 'Music', src: tiny, sourceDur: 1, start: 0, dur: 1, gain: 1, sync: 'stream' }], f: [] };
+          const box = $('audExM');
+          box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+          if (window.__stopCuePreview) window.__stopCuePreview();
+          if (typeof playAud === 'function') playAud(0, 0, 0, 0, s, { audition: true });
+          const excludedNodes = (window.__cuePreviewNodes || []).length;
+          if (window.__stopCuePreview) window.__stopCuePreview();
+          if (typeof playAud === 'function') playAud(0, 0, 0, 0, s, { audition: false });
+          const normalNodes = (window.__cuePreviewNodes || []).length;
+          if (window.__stopCuePreview) window.__stopCuePreview();
+          if (typeof save === 'function') save();
+          const ps = pack().scenes[0];
+          return { flag: !!(s.audExclude && s.audExclude.m), excludedNodes, normalNodes,
+                   packEx: !!(ps.audExclude && ps.audExclude.m), followPack: !!ps.audFollow };
+        }""")
+        ok('per-track audition exclusion silences the track only during audition and persists',
+           excl['flag'] and excl['excludedNodes'] == 0 and excl['normalNodes'] > 0
+           and excl['packEx'] and excl['followPack'], excl)
+
         page.evaluate("() => { if (window.__stopAudition) window.__stopAudition(true); }")
         ok('no page errors', not errors, errors[:5])
         browser.close()

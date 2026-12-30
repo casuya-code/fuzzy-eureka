@@ -317,7 +317,7 @@ approx(AM.slice(cSync, 0, 5, 'event').at, 1);
   // duplicate ids get a suffix
   const list = AM.normCueList([{ id: 'x', start: 0 }, { id: 'x', start: 1 }, { id: 'x', start: 2 }], 'd');
   assert.deepStrictEqual(list.map(c => c.id), ['x', 'x-2', 'x-3']);
-  assert.deepStrictEqual(AM.normCueBank({ m: [{ id: 'm1', start: 0 }], z: [{ id: 'z' }] }), { m: [{ id: 'm1', name: '', start: 0, offset: 0, dur: 0, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false }] });
+  assert.deepStrictEqual(AM.normCueBank({ m: [{ id: 'm1', start: 0 }], z: [{ id: 'z' }] }), { m: [{ id: 'm1', name: '', start: 0, offset: 0, dur: 0, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false, loop: false }] });
 }
 
 // Legacy single-clip scene migrates to one cue; explicit audioCues bank wins.
@@ -402,6 +402,57 @@ approx(AM.slice(cSync, 0, 5, 'event').at, 1);
   // sourceDurFor lets each cue carry its own decoded duration
   const plans4 = AM.planCues({ key: 'd', cues: [{ id: 'x', start: 0, dur: 0 }, { id: 'y', start: 5, dur: 0 }], sourceDurFor: c => c.id === 'x' ? 2 : 4, sceneDur: 20 });
   assert.deepStrictEqual(plans4.map(x => [x.id, x.plan.end]), [['x', 2], ['y', 9]]);
+}
+
+// ---------------- C4: per-clip loop/color, cue patching/removal ----------------
+{
+  const c = AM.normCue({ id: 'c1', start: 1, loop: true, color: '#ff00aa', name: 'Loop', gain: 0.8 }, 'm', 0);
+  assert.strictEqual(c.loop, true);
+  assert.strictEqual(c.color, '#ff00aa');
+  const bad = AM.normCue({ id: 'c2', color: 'red;alert(1)' }, 'm', 0);
+  assert.strictEqual(bad.color, undefined);
+  assert.strictEqual(bad.loop, false);
+  // looping cue repeats source window until scene end or Stop target
+  const plans = AM.planCues({
+    key: 'd', cues: [{ id: 'lp', start: 0.5, offset: 0.25, dur: 0, loop: true, gain: 1 }],
+    sourceDur: 2.25, sceneDur: 5, delay: 0
+  });
+  assert.strictEqual(plans.length, 3);
+  assert.deepStrictEqual(plans.map(x => x.loopIndex), [0, 1, 2]);
+  assert.ok(plans.every(x => x.id === 'lp'));
+  approx(plans[0].plan.start, 0.5); approx(plans[0].plan.end, 2.5);
+  approx(plans[1].plan.start, 2.5); approx(plans[1].plan.end, 4.5);
+  approx(plans[2].plan.start, 4.5); approx(plans[2].plan.end, 5);
+  // looped cue is cut by a Stop marker and by clip dur
+  const stopped = AM.planCues({
+    key: 'd', cues: [
+      { id: 'lp', start: 0, loop: true },
+      { id: 's', start: 3.25, sync: 'stop' }
+    ], sourceDur: 2, sceneDur: 10
+  });
+  assert.strictEqual(stopped.length, 2);
+  approx(stopped[0].plan.end, 2); approx(stopped[1].plan.start, 2); approx(stopped[1].plan.end, 3.25);
+  const limited = AM.planCues({ key: 'd', cues: [{ id: 'lp', start: 0, loop: true, dur: 3 }], sourceDur: 2, sceneDur: 10 });
+  assert.strictEqual(limited.length, 2);
+  approx(limited[0].plan.end, 2); approx(limited[1].plan.end, 3);
+  // patchCueList updates one cue without mutating input, removes nil fields, and removeCueFromList drops it
+  const base = [{ id: 'a', start: 0, gain: 1, sync: 'stream' }, { id: 'b', start: 1 }];
+  const patched = AM.patchCueList(base, 'a', { gain: 0.25, start: 2, sync: null, color: '#00ff00', loop: true }, 'd');
+  assert.strictEqual(patched.cue.gain, 0.25);
+  approx(patched.cue.start, 2);
+  assert.strictEqual(patched.cue.sync, undefined);
+  assert.strictEqual(patched.cue.color, '#00ff00');
+  assert.strictEqual(patched.cue.loop, true);
+  assert.strictEqual(patched.list.length, 2);
+  assert.strictEqual(base[0].gain, 1); // input untouched
+  assert.strictEqual(AM.patchCueList(base, 'nope', { gain: 0.5 }, 'd'), null);
+  const removed = AM.removeCueFromList(base, 'a', 'd');
+  assert.deepStrictEqual(removed.map(x => x.id), ['b']);
+  // stop marker target can be cleared with patch stopTarget: null
+  const stop = AM.patchCueList([{ id: 's', start: 1, sync: 'stop', stopTarget: 'a' }], 's', { stopTarget: null }, 'd');
+  assert.strictEqual(stop.cue.stopTarget, undefined);
+  // panAt/gainAt remain stable on looping synthetic cue plans
+  assert.ok(plans.every(x => AM.slice(x.plan, 0, 5, 'stream').dur > 0.2));
 }
 
 console.log('Audio mix engine tests OK.');
