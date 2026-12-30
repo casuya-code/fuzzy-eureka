@@ -152,6 +152,7 @@
       if (m.open == null) m.open = true;
       if (m.bindPose !== undefined && m.bindPose !== null && (!isObj(m.bindPose))) delete m.bindPose;
       if (m.boneLayer) m.boneLayer = true; else delete m.boneLayer;
+      if (m.rigTemplate !== undefined) { m.rigTemplate = String(m.rigTemplate == null ? '' : m.rigTemplate).slice(0, 64); if (!m.rigTemplate) delete m.rigTemplate; }
     });
     if (!isArr(s.frames)) {
       s.frames = [{ h: 1, c: [] }];
@@ -374,6 +375,45 @@
         return true;
       }).slice(0, 80);
     }
+    // Custom rig template library (post-57 C15): normalized joint/bone templates.
+    if (!isArr(r.rigTemplates)) r.rigTemplates = [];
+    else {
+      var rtSeen = Object.create(null);
+      var rtKey = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
+      r.rigTemplates = r.rigTemplates.filter(isObj).map(function (t) {
+        var name = String(t.name == null ? '' : t.name).trim().slice(0, 40);
+        if (!name) return null;
+        var jIn = isObj(t.joints) ? t.joints : null;
+        if (!jIn) return null;
+        var joints = {}, jc = 0, jks = Object.keys(jIn);
+        for (var ji = 0; ji < jks.length && jc < 80; ji++) {
+          var jk = jks[ji], jp = jIn[jk];
+          if (!rtKey.test(jk) || !isObj(jp) || !isFinite(+jp.x) || !isFinite(+jp.y)) continue;
+          joints[jk] = { x: Math.round(Math.max(-10, Math.min(10, +jp.x)) * 10000) / 10000, y: Math.round(Math.max(-10, Math.min(10, +jp.y)) * 10000) / 10000 };
+          jc++;
+        }
+        if (!joints.hip || !joints.head) return null;
+        var bIn = isObj(t.bones) ? t.bones : {}, bones = {}, bc = 0, bks = Object.keys(bIn);
+        for (var bi = 0; bi < bks.length && bc < 80; bi++) {
+          var bn = bks[bi], b = bIn[bn];
+          if (!rtKey.test(bn) || !joints[bn] || !isObj(b)) continue;
+          var par = String(b.parent == null ? '' : b.parent);
+          if (!rtKey.test(par) || !joints[par] || par === bn) continue;
+          var ob = { parent: par };
+          if (b.len != null && b.len !== '' && isFinite(+b.len) && +b.len > 0) ob.len = Math.round(Math.max(0.02, Math.min(40, +b.len)) * 10000) / 10000;
+          if (b.minRot != null && isFinite(+b.minRot)) ob.minRot = Math.round(Math.max(-360, Math.min(360, +b.minRot)) * 100) / 100;
+          if (b.maxRot != null && isFinite(+b.maxRot)) ob.maxRot = Math.round(Math.max(-360, Math.min(360, +b.maxRot)) * 100) / 100;
+          if (b.radius != null && b.radius !== '' && isFinite(+b.radius)) ob.radius = Math.round(Math.max(0.01, Math.min(4, +b.radius)) * 10000) / 10000;
+          bones[bn] = ob; bc++;
+        }
+        var baseType = (t.baseType === 'humanoid' || t.baseType === 'quadruped' || t.baseType === 'bones') ? t.baseType : 'bones';
+        var id = String(t.id == null ? '' : t.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || ('custom-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36));
+        var nk = name.toLowerCase();
+        if (rtSeen[nk] || rtSeen['id:' + id]) return null;
+        rtSeen[nk] = 1; rtSeen['id:' + id] = 1;
+        return { version: 1, id: id, name: name, baseType: baseType, builtin: false, joints: joints, bones: bones };
+      }).filter(Boolean).slice(0, 60);
+    }
     if (r.assets !== undefined && !isObj(r.assets)) {
       errors.push('Project assets section is damaged (expected an object).');
     }
@@ -445,6 +485,7 @@
     if (p.audioAssets !== undefined && !isArr(p.audioAssets)) errors.push('Project audio asset library is damaged (expected a list).');
     if (p.styles !== undefined && !isArr(p.styles)) errors.push('Project saved styles section is damaged (expected a list).');
     if (p.vectorBrushes !== undefined && !isArr(p.vectorBrushes)) errors.push('Project vector brush library section is damaged (expected a list).');
+    if (p.rigTemplates !== undefined && !isArr(p.rigTemplates)) errors.push('Project rig template library section is damaged (expected a list).');
     if (p.assets !== undefined && !isObj(p.assets)) errors.push('Project assets section is damaged (expected an object).');
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
@@ -468,6 +509,7 @@
     if (!isArr(project.audioAssets)) project.audioAssets = [];
     if (!isArr(project.styles)) project.styles = [];
     if (!isArr(project.vectorBrushes)) project.vectorBrushes = [];
+    if (!isArr(project.rigTemplates)) project.rigTemplates = [];
     project.preloader = safePreloader(project.preloader);
     if (isArr(project.scenes)) {
       project.scenes.forEach(function (s) {

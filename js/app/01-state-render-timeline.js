@@ -281,7 +281,7 @@ function rigLimbOutline(a,b,d,wA,wB){
 function rigLimbMidWidth(wA,wB){ return (wA+wB)*0.5*0.92; }
 function drawRig(c,pose,opts={}){
   const j=stretchedJoints(pose),sw=pose.width||6,sc=pose.scale||1;
-  const isQuad=pose.template==='quadruped';
+  const isQuad=pose.template==='quadruped'; const isBones=pose.template==='bones';
   const col=pose.stroke||'#16202b';
   const bone=(a,b)=>{c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()};
   const fillPts=(pts)=>{c.beginPath();c.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)c.lineTo(pts[i].x,pts[i].y);c.closePath();c.fill()};
@@ -308,14 +308,14 @@ function drawRig(c,pose,opts={}){
   c.lineCap='round';c.lineJoin='round';c.strokeStyle=col;c.lineWidth=sw;
   if(opts.glow||LM.glowTmp){c.shadowColor=opts.glowC||'#7df9ff';c.shadowBlur=opts.glow||8}
   // legs first (under the torso): tapered from hip to ankle
-  if(!isQuad){
+  if(!isQuad&&!isBones){
     if(j.hip&&j.lKn&&j.lFo)limbFill(j.hip,j.lKn,j.lFo,sw*1.18,sw*0.80);
     if(j.hip&&j.rKn&&j.rFo)limbFill(j.hip,j.rKn,j.rFo,sw*1.18,sw*0.80);
   }
   // spine (cubic Bézier with control point)
-  if(j.head&&j.neck&&j.spineCtrl&&j.hip){smoothPath([j.head,j.neck,j.spineCtrl,j.hip])}
+  if(!isBones&&j.head&&j.neck&&j.spineCtrl&&j.hip){smoothPath([j.head,j.neck,j.spineCtrl,j.hip])}
   // torso silhouette (humanoid only): tapered body from shoulders to hips
-  if(!isQuad){
+  if(!isQuad&&!isBones){
     const t=rigTorsoShape(j);
     if(t){ c.fillStyle=col; fillPts([t.tl,t.tr,t.br,t.bl]);
       c.beginPath();c.arc(t.cxT,t.cyT,t.wTop,0,Math.PI*2);c.fill();
@@ -323,7 +323,7 @@ function drawRig(c,pose,opts={}){
     }
   }
   // arms: shoulder connector + tapered curved limb (shoulder -> elbow -> wrist)
-  if(!isQuad){
+  if(!isQuad&&!isBones){
     c.strokeStyle=col;c.lineWidth=sw*0.95;c.fillStyle=col;
     if(j.neck&&j.lSh)bone(j.neck,j.lSh);
     if(j.lSh&&j.lEl&&j.lHa)limbFill(j.lSh,j.lEl,j.lHa,sw*1.02,sw*0.74);
@@ -351,7 +351,7 @@ function drawRig(c,pose,opts={}){
     c.stroke();
     c.restore();
   };
-  if(!isQuad){drawFoot(j.lFo);drawFoot(j.rFo);}
+  if(!isQuad&&!isBones){drawFoot(j.lFo);drawFoot(j.rFo);}
   // hands (palm + four fingers + thumb)
   const drawHand=(hand,elbow)=>{
     if(!hand||!elbow)return;
@@ -382,7 +382,7 @@ function drawRig(c,pose,opts={}){
     c.beginPath();c.moveTo(bx,by);c.quadraticCurveTo(tmx,tmy,ttx,tty);c.stroke();
     c.restore();
   };
-  if(!isQuad){drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);}
+  if(!isQuad&&!isBones){drawHand(j.lHa,j.lEl);drawHand(j.rHa,j.rEl);}
   // head
   if(j.head){
     const hr=12*sc;
@@ -409,7 +409,7 @@ function rigPoseToSVG(pose, opts={}){
   if(!pose || !pose.j) return '';
   const esc=(v)=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const f=(n)=>Math.round((+n||0)*100)/100;
-  const j=stretchedJoints(pose), sw=pose.width||6, sc=pose.scale||1, isQuad=pose.template==='quadruped';
+  const j=stretchedJoints(pose), sw=pose.width||6, sc=pose.scale||1, isQuad=pose.template==='quadruped', isBones=pose.template==='bones';
   const col=esc(pose.stroke||'#16202b');
   const parts=[];
   const line=(a,b,extra='')=>parts.push('<line x1="'+f(a.x)+'" y1="'+f(a.y)+'" x2="'+f(b.x)+'" y2="'+f(b.y)+'" stroke="'+col+'" stroke-width="'+f(sw)+'"'+extra+'/>');
@@ -423,12 +423,12 @@ function rigPoseToSVG(pose, opts={}){
     parts.push('<circle cx="'+f(d.x)+'" cy="'+f(d.y)+'" r="'+f(wB/2)+'" fill="'+col+'"/>');
   };
   // legs under the torso
-  if(!isQuad){
+  if(!isQuad&&!isBones){
     if(j.hip&&j.lKn&&j.lFo) limb(j.hip,j.lKn,j.lFo,sw*1.18,sw*0.80);
     if(j.hip&&j.rKn&&j.rFo) limb(j.hip,j.rKn,j.rFo,sw*1.18,sw*0.80);
   }
   // spine (same cubic smoothing as drawRig smoothPath)
-  if(j.head&&j.neck&&j.spineCtrl&&j.hip){
+  if(!isBones&&j.head&&j.neck&&j.spineCtrl&&j.hip){
     const pts=[j.head,j.neck,j.spineCtrl,j.hip]; let d='M '+f(pts[0].x)+' '+f(pts[0].y);
     for(let i=0;i<pts.length-1;i++){
       const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)],t=0.9;
@@ -438,7 +438,7 @@ function rigPoseToSVG(pose, opts={}){
     }
     parts.push('<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'" stroke-linecap="round" stroke-linejoin="round"/>');
   }
-  if(!isQuad){
+  if(!isQuad&&!isBones){
     // torso silhouette (matches drawRig)
     const t=rigTorsoShape(j);
     if(t){
@@ -463,7 +463,7 @@ function rigPoseToSVG(pose, opts={}){
       ' Q '+f(ankle.x+facing*fl*0.98)+' '+f(soleY)+' '+f(ankle.x+facing*fl*0.94)+' '+f(soleY-fh*0.38);
     parts.push('<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+f(Math.max(3,sw*0.9))+'" stroke-linecap="round" stroke-linejoin="round"/>');
   };
-  if(!isQuad){ foot(j.lFo); foot(j.rFo); }
+  if(!isQuad&&!isBones){ foot(j.lFo); foot(j.rFo); }
   const hand=(h,elbow)=>{
     if(!h||!elbow) return;
     const dx=h.x-elbow.x, dy=h.y-elbow.y, len=Math.hypot(dx,dy)||1;
@@ -485,7 +485,7 @@ function rigPoseToSVG(pose, opts={}){
     const tmx=(bx+ttx)/2+Math.cos(ta+0.35)*hs*0.12, tmy=(by+tty)/2+Math.sin(ta+0.35)*hs*0.12;
     parts.push('<path d="M '+f(bx)+' '+f(by)+' Q '+f(tmx)+' '+f(tmy)+' '+f(ttx)+' '+f(tty)+'" fill="none" stroke="'+col+'" stroke-width="'+f(Math.max(1.5,sw*0.32))+'" stroke-linecap="round"/>');
   };
-  if(!isQuad){ hand(j.lHa,j.lEl); hand(j.rHa,j.rEl); }
+  if(!isQuad&&!isBones){ hand(j.lHa,j.lEl); hand(j.rHa,j.rEl); }
   if(j.head){
     const hr=12*sc;
     if(pose.head==='ring') parts.push('<circle cx="'+f(j.head.x)+'" cy="'+f(j.head.y)+'" r="'+f(hr)+'" fill="none" stroke="'+col+'" stroke-width="'+f(sw)+'"/>');

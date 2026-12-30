@@ -40,7 +40,7 @@ stretchedJoints=function(pose){
   const apply=(base,end,f)=>{const dx=end.x-base.x,dy=end.y-base.y,len=Math.hypot(dx,dy);const r=(len*f)/Math.max(len,.001);end.x=base.x+dx*r;end.y=base.y+dy*r};
   if(arm!==1){apply(j.neck,j.lEl,arm);apply(j.lEl,j.lHa,arm);apply(j.neck,j.rEl,arm);apply(j.rEl,j.rHa,arm)}
   if(leg!==1){apply(j.hip,j.lKn,leg);apply(j.lKn,j.lFo,leg);apply(j.hip,j.rKn,leg);apply(j.rKn,j.rFo,leg)}
-  if(sq!==1){const cxp=j.hip.x;for(const k of ['lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo'])j[k].x=cxp+(j[k].x-cxp)*sq;}
+  if(sq!==1){const cxp=(j.hip&&j.hip.x)||0;for(const k of ['lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo']){if(j[k])j[k].x=cxp+(j[k].x-cxp)*sq;}}
   return j;
 };
 stretchRig=function(v,label){

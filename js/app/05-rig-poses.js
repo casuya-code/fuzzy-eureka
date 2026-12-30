@@ -408,6 +408,7 @@ function syncRigUI(){
   if(window.__syncGlowUI) window.__syncGlowUI();
   const st=$('rigPoseStatus'); if(st) st.textContent=rigPoseStatusText();
   renderPoseList();
+  if(window.__renderRigTemplateUI) window.__renderRigTemplateUI();
   if(window.__renderFilterStackUI) window.__renderFilterStackUI();
 }
 window.__rigPoseStatusText=rigPoseStatusText;
@@ -418,7 +419,7 @@ $('rgs').oninput=e=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__pro
 function getEditPose(){const m=LM[cur.l]; if(!isRig(cur.l))return null; let p=frames[cur.f].rig&&frames[cur.f].rig[cur.l]; if(!p){p=rigCopy(rigPoseFor(cur.f,cur.l)||m.rig); setRigPose(cur.f,cur.l,p)} return p}
 function commitRigPose(p){setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p); /* update as default for later frames without keys */ if(window.dismissEmptyHint) window.dismissEmptyHint(); sync(); save()}
 $('rgk').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const p=getEditPose();setRigPose(cur.f,cur.l,rigCopy(p));flash('Rig pose keyframed at frame '+(cur.f+1));sync();save()};
-$('rgR').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const _tpl=(LM[cur.l].rig&&LM[cur.l].rig.template)|| (frames[cur.f]&&frames[cur.f].rig&&frames[cur.f].rig[cur.l]&&frames[cur.f].rig[cur.l].template);const p=_tpl==='quadruped'?defQuadruped(1):defRig(1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
+$('rgR').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const _cur=frames[cur.f]&&frames[cur.f].rig&&frames[cur.f].rig[cur.l];const _tplId=(LM[cur.l]&&LM[cur.l].rigTemplate)||null;const _tplBase=(_cur&&_cur.template)||(LM[cur.l].rig&&LM[cur.l].rig.template)||'';const lib=window.AvaRigTemplates;let _tplKey=(_tplId&&lib&&lib.hasTemplate&&lib.hasTemplate(_tplId))?_tplId:(_tplBase==='quadruped'?'quadruped':(_tplBase==='bones'?'humanoid':'humanoid'));let p=_rigTemplatePose(_tplKey,1);p.stroke=$('rgc').value;p.width=+$('rgw').value||6;p.head=$('rgh').value;setRigPose(cur.f,cur.l,p);LM[cur.l].rig=rigCopy(p);sync();save()};
 $('rgDelKey').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const f=frames[cur.f]; if(!f.rig||!f.rig[cur.l]){flash('No pose key on frame '+(cur.f+1));return;} delete f.rig[cur.l]; syncRigUI(); render(); save(); flash('Cleared pose key on frame '+(cur.f+1)+' (using previous/default pose)');};
 $('rgi').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;if(pre())return;const n=Math.min(60,Math.max(2,(parseInt(prompt('Frames to interpolate (2-60):','8'),10)||0)));if(n<2)return;const startF=cur.f;const L=cur.l;const startPose=rigCopy(getEditPose());let endF=-1;for(let i=startF+1;i<frames.length;i++){if(frames[i].rig&&frames[i].rig[L]){endF=i;break;}}if(endF<0){flash('No keyed rig pose found ahead');return;}const endPose=rigCopy(frames[endF].rig[L]);const mode=+$('te').value||1;const ease=t=>mode===1?t*t*(3-2*t):mode===2?1-(1-t)*(1-t):t;const gap=endF-startF;const needed=n-1; // interior frames
   const before=window.__captureTimeline ? window.__captureTimeline() : null;
@@ -502,23 +503,47 @@ window.__setLastPoleJoint=(name)=>{ const pj=poleJointFor(name); if(pj) LAST_POL
 window.__limbEndForPole=limbEndForPole;
 const _rgPole=$('rgPole'); if(_rgPole) _rgPole.onclick=()=>flipRigBend();
 
-/* Rig presets/templates (queue 26) */
+/* Rig presets/templates (queue 26; pass 2 library delegates to js/app/52-rig-templates.js) */
 const RIG_TEMPLATES={ humanoid:{label:'Humanoid',make:(sc)=>defRig(sc||1)}, quadruped:{label:'Quadruped',make:(sc)=>defQuadruped(sc||1)} };
+function _rigTemplateLibDeps(){ return {W:W,H:H,defRig:defRig,defQuadruped:defQuadruped}; }
+function _rigTemplateKey(kind){
+  const lib=window.AvaRigTemplates;
+  if(typeof kind==='string' && kind && ((lib&&lib.hasTemplate&&lib.hasTemplate(kind)) || RIG_TEMPLATES[kind])) return kind;
+  return 'humanoid';
+}
+function _rigTemplateLabel(key){
+  const lib=window.AvaRigTemplates;
+  if(lib&&lib.labelFor) try{ return lib.labelFor(key); }catch(_){}
+  return (RIG_TEMPLATES[key]&&RIG_TEMPLATES[key].label)||'Humanoid';
+}
+function _rigTemplatePose(key, sc){
+  const k=_rigTemplateKey(key), lib=window.AvaRigTemplates;
+  if(lib&&lib.hasTemplate&&lib.hasTemplate(k)&&lib.poseFor){
+    const p=lib.poseFor(k, sc||1, _rigTemplateLibDeps());
+    if(p) return p;
+  }
+  if(k==='quadruped') return defQuadruped(sc||1);
+  return defRig(sc||1);
+}
 function addRigTemplate(kind){
   if(window._sceneIsProcedural&&window._sceneIsProcedural()){ window.__procSceneWarn&&window.__procSceneWarn(); return null; }
   if(window.__procBlock&&window.__procBlock()) return null;
-  const key=(kind && RIG_TEMPLATES[kind])?kind:'humanoid';
+  const key=_rigTemplateKey(kind);
+  const label=_rigTemplateLabel(key);
   const nRig=LM.filter(m=>m&&(m.type==='rig'||m.type==='bone')).length;
-  const r=RIG_TEMPLATES[key].make(1);
+  const r=_rigTemplatePose(key, 1);
   const dx=nRig===0?0:(nRig%2===1?1:-1)*Math.ceil(nRig/2)*Math.min(W,H)*0.18;
   for(const k in r.j) r.j[k].x+=dx;
-  const L={n:(key==='quadruped'?'Quadruped ':'Rig ')+(nRig+1),v:1,o:1,type:'rig',rig:rigCopy(r),glow:0,glowC:key==='quadruped'?'#46a758':'#7df9ff',rigTemplate:key};
+  const lib=window.AvaRigTemplates;
+  const bmeta=(lib&&lib.getBuiltin)?lib.getBuiltin(key):null;
+  const glowC=(bmeta&&bmeta.glowC)||(key==='quadruped'?'#46a758':'#7df9ff');
+  const L={n:label+' '+(nRig+1),v:1,o:1,type:'rig',rig:rigCopy(r),glow:0,glowC:glowC,rigTemplate:key};
   if(window.__timelineLayerRemap)window.__timelineLayerRemap(cur.l+1,1);
   if(window.__upgradeRemap)window.__upgradeRemap(cur.l+1,1);
   LM.splice(cur.l+1,0,L);
   frames.forEach(f=>{ f.c.splice(cur.l+1,0,mk()); if(!f.rig)f.rig={}; const nr={}; for(const k in f.rig){ const ki=+k; nr[ki>=cur.l+1?ki+1:ki]=f.rig[k]; } f.rig=nr; f.rig[cur.l+1]=rigCopy(r); });
   cur.l++; hist=[]; sync(); if(typeof setTool==='function')setTool('move'); if(window.dismissEmptyHint)window.dismissEmptyHint();
-  flash(RIG_TEMPLATES[key].label+' rig template added ('+(nRig+1)+' rig layer'+(nRig===0?'':'s')+')');
+  flash(label+' rig template added ('+(nRig+1)+' rig layer'+(nRig===0?'':'s')+')');
   return L;
 }
 window.__addRigTemplate=addRigTemplate;
@@ -583,9 +608,15 @@ function poseLibraryExportObject(){
     if(!d){ try{ d=p.d?rigCopy(p.d):rigCopy(makePose(n)); }catch(_){ d=defRig(1); } }
     presets[n]=d;
   }
-  const templateRefs={};
-  for(const n of Object.keys(presets)){ const d=presets[n]; if(d&&d.template) templateRefs[n]=d.template; if(d&&d.bones&&Object.keys(d.bones).length) templateRefs[n]=(templateRefs[n]||'custom')+':'+Object.keys(d.bones).length+'bones'; }
-  return {format:'flipbook-pose-library',version:1,poseLibrary:{presets,meta:{app:'Flipbook Studio',standingHeight:Math.min(W,H)*0.18*3.1,templateRefs}}};
+  const templateRefs={}; const templateIds={};
+  const _lib=window.AvaRigTemplates;
+  for(const p of (Array.isArray(POSES)?POSES:[])){
+    const n=p&&p.n; if(!n||!presets[n]) continue;
+    const d=presets[n]; if(d&&d.template) templateRefs[n]=d.template; if(d&&d.bones&&Object.keys(d.bones).length) templateRefs[n]=(templateRefs[n]||'custom')+':'+Object.keys(d.bones).length+'bones';
+    if(p.templateRef && _lib && _lib.hasTemplate && _lib.hasTemplate(p.templateRef)) templateIds[n]=p.templateRef;
+  }
+  const templates=(_lib&&_lib.getCustom)?_lib.getCustom():[];
+  return {format:'flipbook-pose-library',version:1,poseLibrary:{presets,meta:{app:'Flipbook Studio',standingHeight:Math.min(W,H)*0.18*3.1,templateRefs,templateIds},templates}};
 }
 function exportPoseLibrary(){
   try{
@@ -795,20 +826,22 @@ function normalizePoseToRigScale(pose, refPose, opts={}){
   }catch(e){}
   return pose;
 }
-function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose';b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;if(window.__directorClearFeedback)window.__directorClearFeedback();updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');if(window.__procBlock&&window.__procBlock())return;const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();const before=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); normalizePoseToRigScale(pose, curp); const after=JSON.stringify([pose.j.head.y,pose.j.lFo.y,pose.j.rFo.y]); if(p.d && before!==after){ p.d = rigCopy(pose); save(); }
+function renderPoseList(){const g=$('poses');g.innerHTML='';POSES.forEach((p,i)=>{const b=document.createElement('button');b.textContent=p.n;b.title='Apply pose'+(p.templateRef?' ('+((window.AvaRigTemplates&&window.AvaRigTemplates.labelFor)?window.AvaRigTemplates.labelFor(p.templateRef):p.templateRef)+')':'');b.dataset.coachPose=({Neutral:'neutral',Idle:'neutral','Tucked Flip':'tuckedFlip','Flying Kick':'flyingKick',Punch:'flyingKick','Landing Crouch':'landingCrouch',Knockback:'landingCrouch','Hover Guard':'hoverGuard',Guard:'hoverGuard'})[p.n]||'';b.addEventListener('click',()=>{if(b.dataset.coachPose){directorPose=b.dataset.coachPose;if(window.__directorClearFeedback)window.__directorClearFeedback();updateCoachHighlights()}});b.onclick=()=>{if(!isRig(cur.l))return flash('Select a Rig layer first');if(window.__procBlock&&window.__procBlock())return;const pose=p.d?rigCopy(p.d):makePose(p.n);const curp=getEditPose();const before=JSON.stringify([pose.j.head&&pose.j.head.y,pose.j.lFo&&pose.j.lFo.y,pose.j.rFo&&pose.j.rFo.y]); normalizePoseToRigScale(pose, curp); const after=JSON.stringify([pose.j.head&&pose.j.head.y,pose.j.lFo&&pose.j.lFo.y,pose.j.rFo&&pose.j.rFo.y]); if(p.d && before!==after){ p.d = rigCopy(pose); save(); }
   pose.stroke=curp.stroke;pose.width=curp.width;pose.head=curp.head; // keep style
   // scale/translate pose to current hip position
   const dx=curp.j.hip.x-pose.j.hip.x, dy=curp.j.hip.y-pose.j.hip.y; for(const k in pose.j){pose.j[k].x+=dx;pose.j[k].y+=dy}
-  commitRigPose(pose);};g.appendChild(b);});updateCoachHighlights()}
-$('psvPose').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; POSES.push({n:n.slice(0,24),d:rigCopy(getEditPose())});renderPoseList();save();};
+  commitRigPose(pose);const _lib=window.AvaRigTemplates;if(p.templateRef&&_lib&&_lib.hasTemplate&&_lib.hasTemplate(p.templateRef)){if(LM[cur.l])LM[cur.l].rigTemplate=p.templateRef;save();}};g.appendChild(b);});updateCoachHighlights()}
+$('psvPose').onclick=()=>{if(!isRig(cur.l))return;if(window.__procBlock&&window.__procBlock())return;const n=prompt('Pose name:','Pose '+(POSES.length+1)); if(!n)return; const _entry={n:n.slice(0,24),d:rigCopy(getEditPose())}; const _pr=LM[cur.l]&&LM[cur.l].rigTemplate; const _lib=window.AvaRigTemplates; if(_pr&&_lib&&_lib.hasTemplate&&_lib.hasTemplate(_pr))_entry.templateRef=_pr; POSES.push(_entry);renderPoseList();save();};
 $('pdlPose').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(!POSES.length)return;const n=prompt('Delete pose name (exact):'); const i=POSES.findIndex(p=>p.n===n); if(i<0)return flash('Pose not found'); POSES.splice(i,1);renderPoseList();save();};
 function mapImportedPosePreset(name, src, meta={}){
+  const tplRef=(meta&&meta.templateIds&&typeof meta.templateIds[name]==='string')?meta.templateIds[name]:null;
+  const withRef=(out)=>{ if(tplRef&&window.AvaRigTemplates&&window.AvaRigTemplates.hasTemplate&&window.AvaRigTemplates.hasTemplate(tplRef)) out.templateRef=tplRef; return out; };
   // Full exported pose object (rigCopy format, including template/bones/poleTargets) - preserve rig assets (queue 26)
   if(src && src.j && typeof src.j==='object' && src.j.hip){
     const full=rigCopy(src);
     if(!full.j.spineCtrl && full.j.neck && full.j.hip){ full.j.spineCtrl={x:(full.j.neck.x+full.j.hip.x)/2,y:(full.j.neck.y+full.j.hip.y)/2}; }
     normalizePoseToRigScale(full, defRig(1));
-    return {n:String(name||'Imported Pose').slice(0,40), d:full};
+    return withRef({n:String(name||'Imported Pose').slice(0,40), d:full});
   }
   const base=isRig(cur.l)?rigCopy(getEditPose()):defRig(1);
   const hip0 = (src && src.hip) ? src.hip : {x:0,y:0};
@@ -839,7 +872,7 @@ function mapImportedPosePreset(name, src, meta={}){
   // guarantee size matches app rig (handles odd source units/metadata)
   normalizePoseToRigScale(pose, defRig(1), {force:true});
   pose.scale = 1;
-  return {n:String(name||'Imported Pose').slice(0,40), d:pose};
+  return withRef({n:String(name||'Imported Pose').slice(0,40), d:pose});
 }
 function mirrorPosePreset(preset, newName){
   const p=rigCopy(preset.d||defRig(1));

@@ -14,6 +14,9 @@ function importPoseLibraryObject(obj){
     if(looksLikeMap) presets=obj;
   }
   if(!presets) presets={};
+  let importedTemplates=0;
+  const tplList=(obj&&obj.poseLibrary&&Array.isArray(obj.poseLibrary.templates))?obj.poseLibrary.templates:((obj&&Array.isArray(obj.templates))?obj.templates:null);
+  if(tplList&&tplList.length&&window.AvaRigTemplates&&window.AvaRigTemplates.mergeCustom){ const _mr=window.AvaRigTemplates.mergeCustom(tplList,{overwrite:false}); if(_mr) importedTemplates=+_mr.added||0; }
   const names=Object.keys(presets);
   let added=0, synthesized=0;
   names.forEach(name=>{
@@ -34,7 +37,7 @@ function importPoseLibraryObject(obj){
   });
   if(!names.length && !refs.length) throw new Error('No pose presets or pose references found in this JSON.');
   renderPoseList(); save();
-  return {added, synthesized, total:added+synthesized, refs:refs.length};
+  return {added, synthesized, total:added+synthesized, refs:refs.length, templates:importedTemplates};
 }
 $('pimPose').onclick=()=>{ $('pifPose').click(); };
 $('pifPose').onchange=async(e)=>{
