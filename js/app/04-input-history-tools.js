@@ -273,6 +273,20 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
   // Rig layer interaction (allow lasso to cut rig parts)
   if(isRig(cur.l) && tool!=='lasso'){
     const pose=getEditPose(); const hit=rigHit(pose,p);
+    // Draggable pole handle gizmo (queue 23 pass 2): drag cyan pole targets on canvas
+    if(window.AvaRigIK && typeof window.AvaRigIK.hitPoleTarget==='function'){
+      const rectP=cv.getBoundingClientRect();
+      const tolP=Math.max(10, 16*W/Math.max(1,rectP.width));
+      const poleName=window.AvaRigIK.hitPoleTarget(pose, p, tolP);
+      if(poleName){
+        window.__selBoneJoint = poleName;
+        if(window.__refreshBoneUI) window.__refreshBoneUI();
+        hist.push({f:cur.f,l:cur.l,rig:rigCopy(rigPoseFor(cur.f,cur.l)||LM[cur.l].rig)}); if(hist.length>30)hist.shift(); redo=[];
+        drw={pole:1,name:poleName,start:p,pose:rigCopy(pose)};
+        if(typeof flash==='function') flash('Pole target: '+poleName+' (drag to steer bend)');
+        sync1(); return;
+      }
+    }
     // Bone tool (queue 22): add/move custom joints on rig layers
     if(tool==='bone'){
       const bMode = (document.getElementById('boneTool') && document.getElementById('boneTool').value) || window.__boneTool || 'move';
@@ -536,17 +550,31 @@ if(drw.camBox){
 if(drw.cam){const k=CAM && CAM[drw.idx]; if(k){ k.x=Math.max(0,Math.min(W, r.x)); k.y=Math.max(0,Math.min(H, r.y)); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); } sync1(); return}
 if(drw.text){drw.obj.x=Math.round(drw.ox+(r.x-drw.s.x)); drw.obj.y=Math.round(drw.oy+(r.y-drw.s.y)); sync1(); return}
 if(drw.beam){drw.e=r;sync1();return}
+if(drw.pole){
+  const pose=rigCopy(drw.pose);
+  if(!pose.poleTargets) pose.poleTargets={};
+  pose.poleTargets[drw.name]={x:r.x,y:r.y};
+  const ikOnP = !!(document.getElementById('boneIK') && document.getElementById('boneIK').checked)
+    || !!(pose.bones && pose.bones[drw.name] && pose.bones[drw.name].ikEnabled===true);
+  if(ikOnP && typeof window.__solveBoneIK==='function' && pose.j && pose.j[drw.name]){
+    const endJ=pose.j[drw.name];
+    window.__solveBoneIK(pose, drw.name, {x:endJ.x,y:endJ.y}, {});
+  }
+  setRigPose(cur.f,cur.l,pose); LM[cur.l].rig=rigCopy(pose); sync1(); return;
+}
 if(drw.rig){const pose=rigCopy(drw.pose); const _before=pose.j&&pose.j[drw.name]?{x:pose.j[drw.name].x,y:pose.j[drw.name].y}:null;
-  const ikOn = !!(document.getElementById('boneIK') && document.getElementById('boneIK').checked);
   const isCustom = !!(pose.bones && pose.bones[drw.name]);
-  if(ikOn && typeof window.__solveBoneIK==='function' && (isCustom || (pose.bones && Object.values(pose.bones).some(b=>b&&b.parent===drw.name)))){
-    // IK mode for custom bone chains
-    window.__solveBoneIK(pose, drw.name, r, {iterations:10});
+  const ikOn = !!(document.getElementById('boneIK') && document.getElementById('boneIK').checked)
+    || !!(isCustom && pose.bones[drw.name].ikEnabled===true);
+  const ikSolve = !!(ikOn && typeof window.__solveBoneIK==='function' && (isCustom || (pose.bones && Object.values(pose.bones).some(b=>b&&b.parent===drw.name))));
+  if(ikSolve){
+    // IK mode: stored IK constraint or global IK toggle; respects root/lock/stiffness/pole via AvaRigIK.
+    window.__solveBoneIK(pose, drw.name, r, {});
   } else {
     moveRigJoint(pose, drw.name, r);
   }
   // FK: propagate delta to custom bone children (only when not using IK solve)
-  if(!(ikOn && isCustom) && _before && pose.j && pose.j[drw.name] && pose.bones){
+  if(!ikSolve && _before && pose.j && pose.j[drw.name] && pose.bones){
     const dx=pose.j[drw.name].x-_before.x, dy=pose.j[drw.name].y-_before.y;
     if((dx||dy)){
       const kids=(name)=>Object.keys(pose.bones||{}).filter(k=>pose.bones[k]&&pose.bones[k].parent===name);
@@ -581,7 +609,7 @@ drw.dist=(drw.dist||0)+Math.hypot(q.x-drw.l.x,q.y-drw.l.y);
 const mid={x:(drw.l.x+q.x)/2,y:(drw.l.y+q.y)/2};setup(x);const _bd=brushDyn(drw,q);x.lineWidth=_bd.w; if(tool!=='eraser'){x.globalAlpha=_bd.a;} x.beginPath();x.moveTo(drw.m.x,drw.m.y);x.quadraticCurveTo(drw.l.x,drw.l.y,mid.x,mid.y);x.stroke();x.globalCompositeOperation='source-over';x.globalAlpha=1;drw.l=q;drw.m=mid;
 if(ropeR>0){ render(1); drawLazyGuide(r,q,ropeR); } else { sync1(); }}
 cv.onpointerup=cv.onpointercancel=()=>{pan=null;cancelSync1();window.__smartGuideState=null;if(drw&&drw.boneWgt){drw=null;return;}if(drw&&drw.warpPt){if(typeof save==='function') save(); drw=null; return;}if(window.__tweenPathPointerUp && window.__tweenPathPointerUp())return;if(window.__gapSmearUp&&window.__gapSmearUp())return;if(window.__upgradeVecUp&&window.__upgradeVecUp())return;if(!drw)return;if(window.__procBlock&&window.__procBlock()){drw=null;return}if(drw.text){drw=null;save();thumb(cur.f);render();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.camBox){const tlBefore=drw.tlBefore; drw=null; if(typeof SC!=='undefined'&&SC&&SC[si]){ SC[si].cam=CAM; SC[si].cameraTimeline=CAM; } if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Adjust camera box'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}
-if(drw.cam){const tlBefore=drw.tlBefore; drw=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Move camera key'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}if(drw.rig||drw.rigmv||drw.rigxf){try{ if(drw.pose && typeof getEditPose==='function'){ window.__lastRigPoseBefore = (typeof rigCopy==='function'?rigCopy(drw.pose):JSON.parse(JSON.stringify(drw.pose))); window.__lastRigPoseAfter = (typeof rigCopy==='function'?rigCopy(getEditPose()):JSON.parse(JSON.stringify(getEditPose()))); } }catch(_){ } drw=null;buildTL();render();save();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>1){let Q=P;if(P.length<=5){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y)});Q=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1},{x:x0,y:y0}]}cutLasso(Q)}else render();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};if(!drw.autoKey)hist.pop();drw=null;render();return}
+if(drw.cam){const tlBefore=drw.tlBefore; drw=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); const tlAfter = (window.__captureTimeline ? window.__captureTimeline() : null); if(window.__pushTimelineHistory && tlBefore && tlAfter) window.__pushTimelineHistory(tlBefore, tlAfter, 'Move camera key'); if(typeof camUI==='function') camUI(); if(typeof window.__updateCamStatus==='function') window.__updateCamStatus(); buildTL(); render(); save(); return}if(drw.rig||drw.rigmv||drw.rigxf||drw.pole){try{ if(drw.pose && typeof getEditPose==='function'){ window.__lastRigPoseBefore = (typeof rigCopy==='function'?rigCopy(drw.pose):JSON.parse(JSON.stringify(drw.pose))); window.__lastRigPoseAfter = (typeof rigCopy==='function'?rigCopy(getEditPose()):JSON.parse(JSON.stringify(getEditPose()))); } }catch(_){ } drw=null;buildTL();render();save();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.lasso){const P=drw.pts;drw=null;if(P.length>1){let Q=P;if(P.length<=5){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y)});Q=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1},{x:x0,y:y0}]}cutLasso(Q)}else render();if(window.__editMultiFramesApply)window.__editMultiFramesApply();return}if(drw.beam){const start=drw.s,raw=drw.e||drw.s;const dlen=Math.hypot(raw.x-start.x,raw.y-start.y); if(dlen>2){const ang=Math.atan2(raw.y-start.y,raw.x-start.x);const blen=Math.max(10,+($('bl').value)||Math.round(dlen));const end={x:start.x+Math.cos(ang)*blen,y:start.y+Math.sin(ang)*blen}; if(!SC[si].flashes)SC[si].flashes=[]; SC[si].flashes.push({f:cur.f,c:($('glowC')&&$('glowC').value)||'#7df9ff',t:0,beam:{start,end,ang,len:blen,steps:Math.max(2,Math.round(blen/3))}}); FLASHES=SC[si].flashes;} drw=null;render();save();return}if(drw.k&&drw.k!='move'&&!drw.moved){pivot={x:drw.s.x,y:drw.s.y};if(!drw.autoKey)hist.pop();drw=null;render();return}
 if(drw.xf&&drw.autoKey&&drw.changed){const after=window.__captureTimeline();if(window.__commitTimelineScene)window.__commitTimelineScene();window.__pushTimelineHistory(drw.tlBefore,after,'Transform '+drw.k);drw.changed=false}
 if(tool==='eraser' && drw.eraseMode==='lines' && drw.eraseSnap && drw.erasePath && drw.erasePath.length>1){
   const x=lc(); restoreCtx(x,drw.eraseSnap);

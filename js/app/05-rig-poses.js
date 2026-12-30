@@ -155,7 +155,7 @@ window.__updateSpringBones = updateSpringBones;
 window.__paintBoneWeightsRadial = paintBoneWeightsRadial;
 
 // Generic CCD IK for arbitrary bone chains (queue 22)
-function solveBoneIK(pose, endName, target, opts){
+function solveBoneIKLegacy(pose, endName, target, opts){
   opts = opts || {};
   const j=pose&&pose.j; const bones=pose&&pose.bones||{};
   if(!j || !j[endName]) return false;
@@ -253,6 +253,13 @@ function solveBoneIK(pose, endName, target, opts){
   }
   // set end exactly toward target if very close? no, keep chain shape
   return true;
+}
+function solveBoneIK(pose, endName, target, opts){
+  opts = opts || {};
+  if(typeof window!=='undefined' && window.AvaRigIK && typeof window.AvaRigIK.solve==='function'){
+    try{ var res=window.AvaRigIK.solve(pose, endName, target, opts); return !!(res && res.ok); }catch(_){ }
+  }
+  return solveBoneIKLegacy(pose, endName, target, opts);
 }
 window.__solveBoneIK = solveBoneIK;
 
