@@ -322,4 +322,37 @@ let badBrushVal = S.validate({ v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100,
 assert.strictEqual(badBrushVal.ok, false);
 assert.ok(badBrushVal.errors.some(e => /vector brush library/.test(e)));
 
+// --- post-57 C9: scene user guides sanitize/round-trip ---
+let guideProj = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  scenes: [Object.assign(scene1(), {
+    guides: [
+      { axis: 'v', pos: '42.126' },
+      { axis: 'h', pos: -5, locked: true },
+      { axis: 'x', pos: 10 },
+      { axis: 'v', pos: 'nope' },
+      null,
+      { dir: 'horizontal', pos: 77.5 }
+    ],
+    guidesHidden: 1,
+    guidesLocked: 0
+  })]
+};
+res = S.prepare(clone(guideProj));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.deepStrictEqual(res.project.scenes[0].guides, [
+  { axis: 'v', pos: 42.13 },
+  { axis: 'h', pos: 0, locked: true },
+  { axis: 'h', pos: 77.5 }
+]);
+assert.strictEqual(res.project.scenes[0].guidesHidden, true);
+assert.strictEqual(res.project.scenes[0].guidesLocked, false);
+let guideFin = S.finalize(clone(res.project));
+assert.deepStrictEqual(guideFin.scenes[0].guides, res.project.scenes[0].guides);
+assert.strictEqual(S.finalize({ v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [scene1()] }).scenes[0].guides.length, 0);
+const manyGuides = [];
+for (let i = 0; i < 260; i++) manyGuides.push({ axis: i % 2 ? 'v' : 'h', pos: i });
+assert.strictEqual(S.safeGuides(manyGuides).length, 200);
+assert.deepStrictEqual(S.safeGuides('bad'), []);
+
 console.log('PROJECT SCHEMA TESTS PASSED');

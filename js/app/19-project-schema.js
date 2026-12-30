@@ -43,6 +43,25 @@
     }) : [];
   }
 
+  /* post-57 C9: user ruler guides ({axis:'v'|'h', pos, locked?}) are scene metadata only. */
+  function safeGuides(raw) {
+    if (!isArr(raw)) return [];
+    var out = [];
+    for (var i = 0; i < raw.length && out.length < 200; i++) {
+      var g = raw[i];
+      if (!isObj(g)) continue;
+      var a = String(g.axis != null ? g.axis : (g.dir != null ? g.dir : '')).toLowerCase().charAt(0);
+      if (a !== 'v' && a !== 'h') continue;
+      var pos = +g.pos;
+      if (!isFinite(pos)) continue;
+      pos = Math.max(0, Math.min(100000, Math.round(pos * 100) / 100));
+      var item = { axis: a, pos: pos };
+      if (g.locked) item.locked = true;
+      out.push(item);
+    }
+    return out;
+  }
+
   function classify(raw) {
     if (!isObj(raw)) return 'unknown';
     if (raw.joints && isObj(raw.joints) && isArr(raw.render_order)) return 'rigSpec';
@@ -177,6 +196,9 @@
     if (!isObj(s.up)) s.up = {};
     s.components = safeComponents(s.components);
     s.inputs = safeInputs(s.inputs);
+    s.guides = safeGuides(s.guides);
+    s.guidesHidden = !!s.guidesHidden;
+    s.guidesLocked = !!s.guidesLocked;
     if (s.audioCues !== undefined) {
       if (!isObj(s.audioCues)) { delete s.audioCues; }
       else if (root.AvaAudioMix && typeof root.AvaAudioMix.normCueBank === 'function') s.audioCues = root.AvaAudioMix.normCueBank(s.audioCues);
@@ -446,7 +468,14 @@
     if (!isArr(project.vectorBrushes)) project.vectorBrushes = [];
     project.preloader = safePreloader(project.preloader);
     if (isArr(project.scenes)) {
-      project.scenes.forEach(function (s) { if (isObj(s)) { s.components = safeComponents(s.components); s.inputs = safeInputs(s.inputs); } });
+      project.scenes.forEach(function (s) {
+        if (!isObj(s)) return;
+        s.components = safeComponents(s.components);
+        s.inputs = safeInputs(s.inputs);
+        s.guides = safeGuides(s.guides);
+        s.guidesHidden = !!s.guidesHidden;
+        s.guidesLocked = !!s.guidesLocked;
+      });
       const lib = collectLibrary(project.scenes);
       const existing = isArr(project.library) ? project.library : [];
       const ids = Object.create(null);
@@ -467,6 +496,7 @@
     migrate: migrate,
     validate: validateProject,
     prepare: prepare,
+    safeGuides: safeGuides,
     finalize: finalize,
     collectLibrary: collectLibrary
   };

@@ -65,6 +65,13 @@ const FEATURES = [
     node: ['test_shape_engine.js'], browser: ['test_vector_shapes.py', 'smoke_vector_multiselect.py', 'smoke_vector_width_brush.py', 'smoke_gradient_handles.py']
   },
   {
+    area: 'Guides, smart guides, measurement and transform ergonomics align', queues: '18, 39',
+    modules: ['js/app/37-transform-ergonomics.js', 'js/app/01-state-render-timeline.js', 'js/app/04-input-history-tools.js', 'js/app/02-project-audio-export.js', 'js/app/19-project-schema.js'],
+    manual: ['Guides, smart guides, measurement and stage align (queue 18 pass 2)', 'User guides', 'Align to'],
+    master: ['smart guide', 'user guide'], kb: ['user guide', 'align'],
+    node: ['test_project_schema.js'], browser: ['smoke_guides_snap.py']
+  },
+  {
     area: 'Rigging: stickman, bone layers, IK, mesh warp, weights, rig presets/export', queues: '22-27',
     modules: ['js/app/05-rig-poses.js', 'js/app/06-pose-import-director.js', 'js/app/37-transform-ergonomics.js'],
     manual: ['Bone tool (rig layers, partial)', '+ Humanoid / + Quadruped rig templates (queue 26)', 'Pose key status', 'Warp mesh (partial)', 'Rig SVG export (vector, partial)', 'Stickman Rig note'],
@@ -251,7 +258,7 @@ const DEFINITION = [
 
 const RESIDUAL_GROUPS = [
   { area: 'Timeline and animation', queues: '11, 13, 14', gap: 'Motion-editor bulk completion, motion-tween objects/classic controls, on-stage editable motion path, and keyed multi-clip sound layers/Stop-target semantics beyond the single-clip sync-mode model.' },
-  { area: 'Vector and SVG', queues: '15-20', gap: 'Full variable-width vector brush editor, ink-bottle/merge/object drawing completion, smart guides/snap polish, animated SVG export, SVG fidelity edge cases and full vectorized overlays.' },
+  { area: 'Vector and SVG', queues: '15-20', gap: 'Full variable-width vector brush editor, ink-bottle/merge/object drawing completion, animated SVG export, SVG fidelity edge cases and full vectorized overlays.' },
   { area: 'Rigging', queues: '22-27', gap: 'General production skeleton/skinning, IK constraint/pole polish, full mesh/envelope/weight workflow and complete rig export parity.' },
   { area: 'Text, filters, camera/VFX', queues: '28-33', gap: 'Full dynamic/input/path text and font embedding, advanced color/filter parity, true 3D camera/export parity and optional multi-pass bloom/window fracture/camera spring stretch items.' },
   { area: 'Audio', queues: '14, 35-36', gap: 'DAW-style continuous scrub/transport polish, keyed multi-clip sound layers with Stop-target behavior, and full offline-alignment parity (shared offline mixdown, alignment pass and single-clip sync-mode scheduling are in place).' },
@@ -317,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-29.216')) errors.push('Master guide does not reference manual version 2026-12-29.216');
+  if (!master.includes('2026-12-29.217')) errors.push('Master guide does not reference manual version 2026-12-29.217');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

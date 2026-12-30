@@ -1298,6 +1298,9 @@ if(!playing&&!busy&&directorCoach){
     cx.strokeStyle='rgba(255,255,255,.25)'; cx.strokeRect(0.5,0.5,15,15);
     cx.restore();
   }
+  // post-57 C9: user guides + smart guides editor overlays (never part of compose/export).
+  if(typeof window.__drawUserGuides==='function'){ try{ window.__drawUserGuides(cx); }catch(_){} }
+  if(typeof window.__smartGuideDraw==='function'){ try{ window.__smartGuideDraw(cx); }catch(_){} }
   if(_perfMetricsObj)_perfMetricsObj.recordRender((typeof performance!=='undefined'?performance.now():0)-_perfT0,{skipped:false});
 }
 /* Queue 53 performance pass: thumbnail snapshot cache with explicit invalidation + adaptive

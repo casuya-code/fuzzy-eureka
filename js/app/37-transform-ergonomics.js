@@ -578,16 +578,484 @@
     try{ cv.addEventListener('pointerdown', beginPointer, true); }catch(_){ }
   }
 
-  function doAlign(mode, target){
-    if(window.__procBlock && window.__procBlock()) return false;
-    const ids = targetLayerIdxs();
-    const items = [];
-    for(const li of ids){
-      const b = layerBounds(li);
-      if(b) items.push({ li, b });
+  /* ---------------- post-57 C9: user guides, smart guides, stage/text align ---------------- */
+  function guidesOfScene(){
+    try{
+      const s = SC && SC[si]; if(!s) return [];
+      if(!Array.isArray(s.guides)) s.guides = [];
+      return s.guides;
+    }catch(_){ return []; }
+  }
+  function guideMax(axis){ return axis === 'v' ? (+W || 540) : (+H || 540); }
+  function clampGuidePos(axis, pos){ return Math.max(0, Math.min(guideMax(axis), Math.round((+pos || 0) * 100) / 100)); }
+  function normalizeGuideList(raw){
+    if(!Array.isArray(raw)) return [];
+    const out = [];
+    for(const g of raw){
+      if(!g || typeof g !== 'object') continue;
+      const axis = String(g.axis || g.dir || '').toLowerCase().charAt(0) === 'h' ? 'h' : (String(g.axis || g.dir || '').toLowerCase().charAt(0) === 'v' ? 'v' : '');
+      if(!axis) continue;
+      const pos = +g.pos; if(!isFinite(pos)) continue;
+      const item = { axis, pos: Math.max(0, Math.min(100000, Math.round(pos * 100) / 100)) };
+      if(g.locked) item.locked = true;
+      out.push(item);
+      if(out.length >= 200) break;
     }
-    if(!items.length){ notify('No layer content to align'); return false; }
-    const before = captureErgo(ids);
+    return out;
+  }
+  function guidesVisible(){
+    try{
+      const s = SC && SC[si];
+      if(s && s.guidesHidden) return false;
+      const el = $('userGuidesOn');
+      if(el && !el.checked) return false;
+      return true;
+    }catch(_){ return true; }
+  }
+  function guidesLocked(){
+    try{
+      const s = SC && SC[si]; if(s && s.guidesLocked) return true;
+      const el = $('guidesLock'); return !!(el && el.checked);
+    }catch(_){ return false; }
+  }
+  function syncGuideUI(){
+    try{
+      const s = SC && SC[si] || {};
+      const on = $('userGuidesOn'); if(on) on.checked = !s.guidesHidden;
+      const lk = $('guidesLock'); if(lk) lk.checked = !!s.guidesLocked;
+    }catch(_){ }
+  }
+  window.__guideList = function(){ return guidesOfScene().map(g => Object.assign({}, g)); };
+  window.__addGuide = function(axis, pos, opts){
+    axis = String(axis || '').toLowerCase().charAt(0) === 'h' ? 'h' : 'v';
+    const s = SC && SC[si]; if(!s) return -1;
+    if(!Array.isArray(s.guides)) s.guides = [];
+    const g = { axis, pos: clampGuidePos(axis, pos) };
+    if(opts && opts.locked) g.locked = true;
+    s.guides.push(g);
+    try{ if(typeof save === 'function') save(); }catch(_){ }
+    if(typeof render === 'function') render();
+    return s.guides.length - 1;
+  };
+  window.__moveGuide = function(idx, pos){
+    const list = guidesOfScene(); const g = list[idx]; if(!g) return false;
+    g.pos = clampGuidePos(g.axis, pos);
+    if(typeof render === 'function') render();
+    return true;
+  };
+  window.__deleteGuide = function(idx){
+    const list = guidesOfScene(); if(idx < 0 || idx >= list.length) return false;
+    list.splice(idx, 1);
+    try{ if(typeof save === 'function') save(); }catch(_){ }
+    if(typeof render === 'function') render();
+    return true;
+  };
+  window.__clearGuides = function(){
+    const s = SC && SC[si]; if(!s) return false;
+    const had = Array.isArray(s.guides) && s.guides.length;
+    s.guides = [];
+    try{ if(typeof save === 'function') save(); }catch(_){ }
+    if(typeof render === 'function') render();
+    return !!had;
+  };
+  window.__setGuidesLocked = function(v){ const s = SC && SC[si]; if(s) s.guidesLocked = !!v; syncGuideUI(); if(typeof render === 'function') render(); };
+  window.__setGuidesHidden = function(v){ const s = SC && SC[si]; if(s) s.guidesHidden = !!v; syncGuideUI(); if(typeof render === 'function') render(); };
+  window.__syncGuideUI = syncGuideUI;
+  function snapPointToGuides(x, y, th){
+    if(!guidesVisible()) return { x, y, snappedX: false, snappedY: false };
+    const list = guidesOfScene(); const lim = Math.max(1, +th || 8);
+    let bx = null, bdx = Infinity, by = null, bdy = Infinity;
+    for(const g of list){
+      if(!g) continue;
+      if(g.axis === 'v'){
+        const d = Math.abs(x - g.pos);
+        if(d <= lim && d < bdx){ bdx = d; bx = g.pos; }
+      } else if(g.axis === 'h'){
+        const d = Math.abs(y - g.pos);
+        if(d <= lim && d < bdy){ bdy = d; by = g.pos; }
+      }
+    }
+    return { x: bx == null ? x : bx, y: by == null ? y : by, snappedX: bx != null, snappedY: by != null };
+  }
+  window.__snapPointToGuides = snapPointToGuides;
+  window.__drawUserGuides = function(c){
+    if(!c || typeof playing !== 'undefined' && playing) return;
+    try{ if(window.__guideSceneLast !== si){ window.__guideSceneLast = si; _ui.guideSel = -1; syncGuideUI(); } }catch(_){ }
+    if(!guidesVisible()) return;
+    const list = guidesOfScene(); if(!list.length) return;
+    const locked = guidesLocked();
+    c.save();
+    for(let i = 0; i < list.length; i++){
+      const g = list[i]; if(!g) continue;
+      const sel = (_ui.guideSel === i);
+      c.beginPath();
+      if(g.axis === 'v'){ c.moveTo(g.pos + 0.5, 0); c.lineTo(g.pos + 0.5, H); }
+      else { c.moveTo(0, g.pos + 0.5); c.lineTo(W, g.pos + 0.5); }
+      c.strokeStyle = sel ? '#ffd166' : (locked ? 'rgba(255,196,84,.85)' : 'rgba(0,210,255,.85)');
+      c.lineWidth = sel ? 1.5 : 1;
+      c.setLineDash(sel ? [] : [5, 4]);
+      c.stroke();
+      c.setLineDash([]);
+      c.fillStyle = sel ? '#ffd166' : '#00d2ff';
+      c.font = '9px sans-serif';
+      const label = (g.axis === 'v' ? 'x ' : 'y ') + Math.round(g.pos) + (g.locked || locked ? ' lock' : '');
+      if(g.axis === 'v'){ c.fillText(label, Math.min(W - 42, g.pos + 3), 12); }
+      else { c.fillText(label, 3, Math.min(H - 2, g.pos - 3)); }
+    }
+    c.restore();
+  };
+  function guidePoint(ev){
+    const r = cv.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) * W / Math.max(1, r.width), y: (ev.clientY - r.top) * H / Math.max(1, r.height) };
+  }
+  function stopGuideEvent(ev){
+    try{ ev.preventDefault(); }catch(_){ }
+    try{ ev.stopPropagation(); }catch(_){ }
+    try{ ev.stopImmediatePropagation(); }catch(_){ }
+  }
+  function guideDown(ev){
+    if(ev.target !== cv) return;
+    if(ev.button !== 0 && ev.pointerType === 'mouse') return;
+    if(typeof playing !== 'undefined' && playing) return;
+    const p = guidePoint(ev);
+    const list = guidesOfScene();
+    // Create a guide by dragging out of a ruler edge when Rulers is on.
+    const rulersOn = $('rulersOn');
+    if(rulersOn && rulersOn.checked){
+      if(p.y <= 16 && p.x > 16){
+        stopGuideEvent(ev);
+        if(!Array.isArray((SC[si] || {}).guides)) SC[si].guides = [];
+        SC[si].guidesHidden = false; syncGuideUI();
+        const idx = SC[si].guides.push({ axis: 'v', pos: clampGuidePos('v', p.x) }) - 1;
+        _ui.guideDrag = { idx, axis: 'v', moved: true, created: true };
+        _ui.guideSel = idx;
+        window.addEventListener('pointermove', guideMove, true);
+        window.addEventListener('pointerup', guideUp, true);
+        window.addEventListener('pointercancel', guideCancel, true);
+        if(typeof render === 'function') render();
+        return;
+      }
+      if(p.x <= 16 && p.y > 16){
+        stopGuideEvent(ev);
+        if(!Array.isArray((SC[si] || {}).guides)) SC[si].guides = [];
+        SC[si].guidesHidden = false; syncGuideUI();
+        const idx = SC[si].guides.push({ axis: 'h', pos: clampGuidePos('h', p.y) }) - 1;
+        _ui.guideDrag = { idx, axis: 'h', moved: true, created: true };
+        _ui.guideSel = idx;
+        window.addEventListener('pointermove', guideMove, true);
+        window.addEventListener('pointerup', guideUp, true);
+        window.addEventListener('pointercancel', guideCancel, true);
+        if(typeof render === 'function') render();
+        return;
+      }
+    }
+    if(!guidesVisible() || !list.length) return;
+    let hit = -1, best = 7;
+    for(let i = 0; i < list.length; i++){
+      const g = list[i]; if(!g) continue;
+      const d = g.axis === 'v' ? Math.abs(p.x - g.pos) : Math.abs(p.y - g.pos);
+      if(d <= best){ best = d; hit = i; }
+    }
+    if(hit < 0) return;
+    if(ev.altKey){
+      stopGuideEvent(ev);
+      if(guidesLocked()){ notify('Guides are locked'); return; }
+      window.__deleteGuide(hit); _ui.guideSel = -1; notify('Guide deleted');
+      return;
+    }
+    if(guidesLocked()) return;
+    stopGuideEvent(ev);
+    _ui.guideSel = hit;
+    _ui.guideDrag = { idx: hit, axis: list[hit].axis, moved: false, created: false };
+    window.addEventListener('pointermove', guideMove, true);
+    window.addEventListener('pointerup', guideUp, true);
+    window.addEventListener('pointercancel', guideCancel, true);
+    if(typeof render === 'function') render();
+  }
+  function guideMove(ev){
+    const d = _ui.guideDrag; if(!d) return;
+    stopGuideEvent(ev);
+    const p = guidePoint(ev);
+    const list = guidesOfScene(); const g = list[d.idx]; if(!g) return;
+    let pos = d.axis === 'v' ? p.x : p.y;
+    const snapEl = $('snapOn');
+    if(snapEl && snapEl.checked){
+      const gEl = $('gridSize'); const step = Math.max(2, +(gEl && gEl.value) || 32);
+      pos = Math.round(pos / step) * step;
+    }
+    g.pos = clampGuidePos(d.axis, pos);
+    d.moved = true;
+    if(typeof render === 'function') render(1);
+  }
+  function endGuideListeners(){
+    window.removeEventListener('pointermove', guideMove, true);
+    window.removeEventListener('pointerup', guideUp, true);
+    window.removeEventListener('pointercancel', guideCancel, true);
+  }
+  function guideUp(ev){
+    const d = _ui.guideDrag; _ui.guideDrag = null; endGuideListeners();
+    if(!d) return;
+    stopGuideEvent(ev);
+    if(d.moved){
+      try{ if(typeof save === 'function') save(); }catch(_){ }
+      notify((d.created ? 'Guide added at ' : 'Guide moved to ') + Math.round(guidesOfScene()[d.idx] ? guidesOfScene()[d.idx].pos : 0) + 'px');
+    }
+    if(typeof render === 'function') render();
+  }
+  function guideCancel(){
+    const d = _ui.guideDrag; _ui.guideDrag = null; endGuideListeners();
+    if(d && d.created && d.idx >= 0 && d.idx < guidesOfScene().length){
+      guidesOfScene().splice(d.idx, 1);
+      if(_ui.guideSel === d.idx) _ui.guideSel = -1;
+    }
+    if(typeof render === 'function') render();
+  }
+  window.__guideKey = function(e){
+    if(!e) return false;
+    const tag = String((e.target && e.target.tagName) || '').toLowerCase();
+    if((tag === 'input' && e.target.type !== 'range' && e.target.type !== 'checkbox') || tag === 'select' || tag === 'textarea' || (e.target && e.target.isContentEditable)) return false;
+    if(_ui.guideSel == null || _ui.guideSel < 0) return false;
+    const k = String(e.key || '').toLowerCase();
+    if(k === 'delete' || k === 'backspace'){
+      if(guidesLocked()){ notify('Guides are locked'); return true; }
+      const had = window.__deleteGuide(_ui.guideSel);
+      _ui.guideSel = -1;
+      if(had){ try{ if(typeof save === 'function') save(); }catch(_){ } notify('Guide deleted'); }
+      if(typeof render === 'function') render();
+      try{ e.preventDefault(); }catch(_){ }
+      return true;
+    }
+    if(k === 'escape'){
+      _ui.guideSel = -1;
+      if(typeof render === 'function') render();
+      return true;
+    }
+    return false;
+  };
+  function initGuides(){
+    syncGuideUI();
+    const on = $('userGuidesOn');
+    if(on) on.onchange = () => { window.__setGuidesHidden(!on.checked); try{ if(typeof save === 'function') save(); }catch(_){ } };
+    const lk = $('guidesLock');
+    if(lk) lk.onchange = () => { window.__setGuidesLocked(lk.checked); try{ if(typeof save === 'function') save(); }catch(_){ } };
+    const cl = $('guidesClear');
+    if(cl) cl.onclick = () => { if(window.__procBlock && window.__procBlock()) return; window.__clearGuides(); _ui.guideSel = -1; notify('User guides cleared'); };
+    window.addEventListener('pointerdown', guideDown, true);
+  }
+
+  /* Smart guides: snap the moving layer bounds to canvas edges/center and other
+     visible layer/shape bounds; returns guide lines and spacing measurements. */
+  function smartGuideTargets(exclude){
+    const ex = Object.create(null);
+    (exclude || []).forEach(li => { ex[+li] = true; });
+    const out = [];
+    const add = (pos, label, kind, axis, span) => { if(isFinite(pos)) out.push({ pos, label, kind:kind || 'line', axis, span:span || null }); };
+    add(0, 'Canvas left', 'canvas', 'v'); add(W / 2, 'Canvas center', 'canvas', 'v'); add(W, 'Canvas right', 'canvas', 'v');
+    add(0, 'Canvas top', 'canvas', 'h'); add(H / 2, 'Canvas center', 'canvas', 'h'); add(H, 'Canvas bottom', 'canvas', 'h');
+    try{
+      const gl = (typeof window.__guideList === 'function') ? window.__guideList() : [];
+      for(const g of gl){
+        if(!g) continue;
+        if(g.axis === 'v') add(g.pos, 'Guide x ' + Math.round(g.pos), 'guide', 'v');
+        else add(g.pos, 'Guide y ' + Math.round(g.pos), 'guide', 'h');
+      }
+    }catch(_){ }
+    let fr = null; try{ fr = frames[cur.f]; }catch(_){ }
+    if(typeof LM !== 'undefined' && Array.isArray(LM)){
+      for(let li = 0; li < LM.length; li++){
+        if(ex[li]) continue;
+        const m = LM[li]; if(!m || !m.v || m.type === 'folder' || m.guide) continue;
+        const b = layerBounds(li);
+        if(!b) continue;
+        const name = String(m.n || ('Layer ' + (li + 1))).slice(0, 18);
+        add(b.minX, name + ' L', 'layer', 'v'); add((b.minX + b.maxX) / 2, name + ' C', 'layer', 'v'); add(b.maxX, name + ' R', 'layer', 'v');
+        add(b.minY, name + ' T', 'layer', 'h'); add((b.minY + b.maxY) / 2, name + ' M', 'layer', 'h'); add(b.maxY, name + ' B', 'layer', 'h');
+      }
+    }
+    // Individual vector shapes on other layers (and frame shapes) as extra snap lines.
+    if(fr && fr.v && typeof window.AvaShapes !== 'undefined' && window.AvaShapes.shapeBounds){
+      for(const k in fr.v){
+        const li = +k; if(ex[li]) continue;
+        const list = fr.v[k]; if(!Array.isArray(list)) continue;
+        for(const sh of list){
+          if(!sh || !Array.isArray(sh.p) || !sh.p.length) continue;
+          const sb = window.AvaShapes.shapeBounds(sh);
+          if(!sb) continue;
+          const x0 = sb.x, y0 = sb.y, x1 = sb.x + sb.w, y1 = sb.y + sb.h;
+          add(x0, 'Shape L', 'shape', 'v'); add((x0 + x1) / 2, 'Shape C', 'shape', 'v'); add(x1, 'Shape R', 'shape', 'v');
+          add(y0, 'Shape T', 'shape', 'h'); add((y0 + y1) / 2, 'Shape M', 'shape', 'h'); add(y1, 'Shape B', 'shape', 'h');
+        }
+      }
+    }
+    return out;
+  }
+  window.__smartGuideTargets = smartGuideTargets;
+  window.__smartGuideBoxes = function(exclude){
+    const ex = Object.create(null);
+    (exclude || []).forEach(li => { ex[+li] = true; });
+    const out = [];
+    if(typeof LM !== 'undefined' && Array.isArray(LM)){
+      for(let li = 0; li < LM.length; li++){
+        if(ex[li]) continue;
+        const m = LM[li]; if(!m || !m.v || m.type === 'folder' || m.guide) continue;
+        const b = layerBounds(li);
+        if(b) out.push(b);
+      }
+    }
+    return out;
+  };
+  window.__smartGuideSnap = function(base, dx, dy, opts){
+    if(!base) return { dx, dy, lines: [], measures: [] };
+    opts = opts || {};
+    const targets = Array.isArray(opts.targets) ? opts.targets : smartGuideTargets(opts.exclude || []);
+    const th = Math.max(1, +opts.threshold || 6);
+    const mx0 = base.minX + dx, mx1 = base.maxX + dx, my0 = base.minY + dy, my1 = base.maxY + dy;
+    const mcx = (mx0 + mx1) / 2, mcy = (my0 + my1) / 2;
+    const moving = [
+      { pos: mx0, delta: 0, edge: 'L' }, { pos: mcx, delta: 0, edge: 'C' }, { pos: mx1, delta: 0, edge: 'R' }
+    ];
+    const movingY = [
+      { pos: my0, delta: 0, edge: 'T' }, { pos: mcy, delta: 0, edge: 'C' }, { pos: my1, delta: 0, edge: 'B' }
+    ];
+    let bestX = null, bestDx = th + 1, bestY = null, bestDy = th + 1;
+    for(const t of targets){
+      if(t.axis === 'v'){
+        for(const e of moving){
+          const diff = Math.abs(e.pos - t.pos);
+          if(diff <= th && diff < bestDx){ bestDx = diff; bestX = { target: t, edge: e }; }
+        }
+      } else if(t.axis === 'h'){
+        for(const e of movingY){
+          const diff = Math.abs(e.pos - t.pos);
+          if(diff <= th && diff < bestDy){ bestDy = diff; bestY = { target: t, edge: e }; }
+        }
+      }
+    }
+    let outDx = dx, outDy = dy;
+    if(bestX){ outDx += bestX.target.pos - bestX.edge.pos; }
+    if(bestY){ outDy += bestY.target.pos - bestY.edge.pos; }
+    const fx0 = base.minX + outDx, fx1 = base.maxX + outDx, fy0 = base.minY + outDy, fy1 = base.maxY + outDy;
+    const lines = [], measures = [];
+    if(bestX){
+      const t = bestX.target;
+      lines.push({ axis: 'v', pos: t.pos, from: 0, to: H, label: t.label, kind: t.kind, edge: bestX.edge.edge });
+    }
+    if(bestY){
+      const t = bestY.target;
+      lines.push({ axis: 'h', pos: t.pos, from: 0, to: W, label: t.label, kind: t.kind, edge: bestY.edge.edge });
+    }
+    // Spacing measurements to nearest other layer bounds (distance in px between bounds).
+    const boxes = (opts.measureBoxes || []).filter(b => b && isFinite(b.minX));
+    for(const b of boxes){
+      const overlapY = Math.min(fy1, b.maxY) - Math.max(fy0, b.minY);
+      if(overlapY > -1){
+        const cy = (Math.max(fy0, b.minY) + Math.min(fy1, b.maxY)) / 2;
+        if(b.maxX <= fx0){ measures.push({ axis: 'x', from: b.maxX, to: fx0, at: cy, label: Math.round(fx0 - b.maxX) + ' px' }); }
+        else if(b.minX >= fx1){ measures.push({ axis: 'x', from: fx1, to: b.minX, at: cy, label: Math.round(b.minX - fx1) + ' px' }); }
+      }
+      const overlapX = Math.min(fx1, b.maxX) - Math.max(fx0, b.minX);
+      if(overlapX > -1){
+        const cx = (Math.max(fx0, b.minX) + Math.min(fx1, b.maxX)) / 2;
+        if(b.maxY <= fy0){ measures.push({ axis: 'y', from: b.maxY, to: fy0, at: cx, label: Math.round(fy0 - b.maxY) + ' px' }); }
+        else if(b.minY >= fy1){ measures.push({ axis: 'y', from: fy1, to: b.minY, at: cx, label: Math.round(b.minY - fy1) + ' px' }); }
+      }
+    }
+    // Fallback measurement to canvas edges when nothing else is nearby.
+    if(!measures.length && (bestX || bestY)){
+      if(bestX){
+        if(fx0 > 0) measures.push({ axis: 'x', from: 0, to: fx0, at: (fy0 + fy1) / 2, label: Math.round(fx0) + ' px' });
+        else if(fx1 < W) measures.push({ axis: 'x', from: fx1, to: W, at: (fy0 + fy1) / 2, label: Math.round(W - fx1) + ' px' });
+      } else if(bestY){
+        if(fy0 > 0) measures.push({ axis: 'y', from: 0, to: fy0, at: (fx0 + fx1) / 2, label: Math.round(fy0) + ' px' });
+        else if(fy1 < H) measures.push({ axis: 'y', from: fy1, to: H, at: (fx0 + fx1) / 2, label: Math.round(H - fy1) + ' px' });
+      }
+    }
+    return { dx: outDx, dy: outDy, lines, measures };
+  };
+  window.__smartGuideDraw = function(c){
+    const st = window.__smartGuideState;
+    if(!st || !c) return;
+    const lines = st.lines || [], measures = st.measures || [];
+    c.save();
+    c.lineWidth = 1;
+    for(const l of lines){
+      c.beginPath();
+      if(l.axis === 'v'){ c.moveTo(l.pos + 0.5, l.from || 0); c.lineTo(l.pos + 0.5, l.to || H); }
+      else { c.moveTo(l.from || 0, l.pos + 0.5); c.lineTo(l.to || W, l.pos + 0.5); }
+      c.strokeStyle = l.kind === 'guide' ? 'rgba(0,210,255,.95)' : (l.kind === 'canvas' ? 'rgba(255,92,160,.95)' : 'rgba(120,255,170,.95)');
+      c.setLineDash([4, 3]); c.stroke(); c.setLineDash([]);
+      c.fillStyle = l.kind === 'guide' ? '#00d2ff' : (l.kind === 'canvas' ? '#ff5ca0' : '#78ffaa');
+      c.font = '9px sans-serif';
+      if(l.axis === 'v') c.fillText(String(l.label || ''), Math.min(W - 80, l.pos + 3), 24);
+      else c.fillText(String(l.label || ''), 20, Math.max(12, l.pos - 3));
+    }
+    for(const m of measures){
+      c.strokeStyle = '#ffd166'; c.fillStyle = '#ffd166'; c.lineWidth = 1;
+      c.beginPath();
+      if(m.axis === 'x'){
+        c.moveTo(m.from + 0.5, m.at); c.lineTo(m.to + 0.5, m.at);
+        c.moveTo(m.from + 0.5, m.at - 4); c.lineTo(m.from + 0.5, m.at + 4);
+        c.moveTo(m.to + 0.5, m.at - 4); c.lineTo(m.to + 0.5, m.at + 4);
+      } else {
+        c.moveTo(m.at, m.from + 0.5); c.lineTo(m.at, m.to + 0.5);
+        c.moveTo(m.at - 4, m.from + 0.5); c.lineTo(m.at + 4, m.from + 0.5);
+        c.moveTo(m.at - 4, m.to + 0.5); c.lineTo(m.at + 4, m.to + 0.5);
+      }
+      c.stroke();
+      c.font = '9px sans-serif';
+      const tx = m.axis === 'x' ? (m.from + m.to) / 2 - 12 : m.at + 4;
+      const ty = m.axis === 'x' ? m.at - 4 : (m.from + m.to) / 2;
+      c.fillText(String(m.label || ''), tx, ty);
+    }
+    c.restore();
+  };
+
+  function stageTextObjects(){
+    const fr = frames[cur.f];
+    if(!fr || !Array.isArray(fr.txt)) return [];
+    return fr.txt.filter(t => t && !t.hidden && (t.layer == null || t.layer === cur.l));
+  }
+  function stageShapes(){
+    const fr = frames[cur.f];
+    const list = (fr && fr.v && fr.v[cur.l]) || [];
+    return Array.isArray(list) ? list.filter(sh => sh && Array.isArray(sh.p) && sh.p.length) : [];
+  }
+  function stageBoundsOfShape(sh){
+    const sb = window.AvaShapes && window.AvaShapes.shapeBounds ? window.AvaShapes.shapeBounds(sh) : null;
+    if(!sb) return null;
+    const pad = Math.max(0, (+sh.w || 0) / 2);
+    return { minX: sb.x - pad, minY: sb.y - pad, maxX: sb.x + sb.w + pad, maxY: sb.y + sb.h + pad };
+  }
+  function moveStageItem(it, dx, dy){
+    if(!it) return false;
+    if(it.kind === 'text'){
+      if(!it.t) return false;
+      it.t.x = (+it.t.x || 0) + dx; it.t.y = (+it.t.y || 0) + dy; return true;
+    }
+    if(it.kind === 'shape' && it.sh && window.AvaShapes && window.AvaShapes.transformShapeGeometry){
+      window.AvaShapes.transformShapeGeometry(it.sh, { translateX: dx, translateY: dy }); return true;
+    }
+    return false;
+  }
+  function collectScopeItems(scope){
+    if(scope === 'text'){
+      return stageTextObjects().map(t => ({ kind:'text', t, b:textBounds(t) })).filter(x => x.b);
+    }
+    if(scope === 'stage'){
+      const out = [];
+      for(const sh of stageShapes()){
+        const b = stageBoundsOfShape(sh);
+        if(b) out.push({ kind:'shape', sh, b });
+      }
+      for(const t of stageTextObjects()) out.push({ kind:'text', t, b:textBounds(t) });
+      return out;
+    }
+    const ids = targetLayerIdxs();
+    const out = [];
+    for(const li of ids){ const b = layerBounds(li); if(b) out.push({ kind:'layer', li, b, ids }); }
+    return out;
+  }
+  function alignItemBounds(scope, items, mode, target){
     let ref;
     if(target === 'selection' && items.length > 1){
       ref = null;
@@ -607,35 +1075,52 @@
       else if(mode === 'vcenter') dy = (ref.minY + ref.maxY) / 2 - cy;
       else if(mode === 'bottom') dy = ref.maxY - b.maxY;
       if(Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) continue;
-      if(transformLayer(it.li, [1, 0, 0, 1, dx, dy], null)){
+      if(it.kind === 'layer'){
+        if(transformLayer(it.li, [1, 0, 0, 1, dx, dy], null)){
+          any = true;
+          if(usesTimeline(it.li)) timelineChanged = true;
+        }
+      } else if(moveStageItem(it, dx, dy)){
         any = true;
-        if(usesTimeline(it.li)) timelineChanged = true;
       }
     }
-    if(!any){ notify('Layers are already aligned'); return false; }
-    if(timelineChanged && typeof window.__commitTimelineScene === 'function'){
+    return { any, timelineChanged };
+  }
+  function doAlign(mode, target, scope){
+    if(window.__procBlock && window.__procBlock()) return false;
+    scope = scope === 'text' || scope === 'stage' ? scope : 'layers';
+    const items = collectScopeItems(scope);
+    const label = scope === 'text' ? 'text object' : (scope === 'stage' ? 'stage item' : 'layer');
+    if(!items.length){ notify('No ' + label + ' content to align'); return false; }
+    const ids = scope === 'layers' ? targetLayerIdxs() : [cur.l];
+    const before = captureErgo(ids);
+    const res = alignItemBounds(scope, items, mode, target);
+    if(!res.any){ notify((scope === 'layers' ? 'Layers' : 'Items') + ' are already aligned'); return false; }
+    if(res.timelineChanged && typeof window.__commitTimelineScene === 'function'){
       try{ window.__commitTimelineScene(); }catch(_){ }
     }
     const after = captureErgo(ids);
-    pushErgo(before, after, 'Align layers (' + mode + ')');
+    pushErgo(before, after, 'Align ' + label + 's (' + mode + ')');
     if(typeof sync === 'function') sync(); else if(typeof render === 'function') render();
     if(typeof render === 'function') render();
     try{ if(typeof save === 'function') save(); }catch(_){ }
-    notify('Aligned ' + items.length + ' layer' + (items.length === 1 ? '' : 's') + (target === 'selection' ? ' to selection' : ' to canvas'));
+    notify('Aligned ' + items.length + ' ' + label + (items.length === 1 ? '' : 's') + (target === 'selection' ? ' to selection' : ' to canvas'));
     return true;
   }
 
-  function doDistribute(axis){
+  function doDistribute(axis, scope){
     if(window.__procBlock && window.__procBlock()) return false;
-    const ids = targetLayerIdxs();
-    const items = [];
-    for(const li of ids){
-      const b = layerBounds(li);
-      if(b) items.push({ li, b, cx:(b.minX + b.maxX) / 2, cy:(b.minY + b.maxY) / 2 });
+    scope = scope === 'text' || scope === 'stage' ? scope : 'layers';
+    const items = collectScopeItems(scope);
+    const label = scope === 'text' ? 'text object' : (scope === 'stage' ? 'stage item' : 'layer');
+    if(items.length < 3){
+      notify(scope === 'layers' ? 'Select 3+ layers with content to distribute (Ctrl/Shift-click layers)' : 'Need 3+ ' + label + 's to distribute');
+      return false;
     }
-    if(items.length < 3){ notify('Select 3+ layers with content to distribute (Ctrl/Shift-click layers)'); return false; }
+    for(const it of items){ it.cx = (it.b.minX + it.b.maxX) / 2; it.cy = (it.b.minY + it.b.maxY) / 2; }
     items.sort((a, b) => axis === 'h' ? (a.cx - b.cx) : (a.cy - b.cy));
     const first = items[0], last = items[items.length - 1];
+    const ids = scope === 'layers' ? targetLayerIdxs() : [cur.l];
     const before = captureErgo(ids);
     let any = false, timelineChanged = false;
     for(let i = 1; i < items.length - 1; i++){
@@ -649,21 +1134,25 @@
         dy = targetC - it.cy;
       }
       if(Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) continue;
-      if(transformLayer(it.li, [1, 0, 0, 1, dx, dy], null)){
+      if(it.kind === 'layer'){
+        if(transformLayer(it.li, [1, 0, 0, 1, dx, dy], null)){
+          any = true;
+          if(usesTimeline(it.li)) timelineChanged = true;
+        }
+      } else if(moveStageItem(it, dx, dy)){
         any = true;
-        if(usesTimeline(it.li)) timelineChanged = true;
       }
     }
-    if(!any){ notify('Layers are already evenly distributed'); return false; }
+    if(!any){ notify((scope === 'layers' ? 'Layers are' : 'Items are') + ' already evenly distributed'); return false; }
     if(timelineChanged && typeof window.__commitTimelineScene === 'function'){
       try{ window.__commitTimelineScene(); }catch(_){ }
     }
     const after = captureErgo(ids);
-    pushErgo(before, after, 'Distribute layers (' + (axis === 'h' ? 'horizontal' : 'vertical') + ')');
+    pushErgo(before, after, 'Distribute ' + label + 's (' + (axis === 'h' ? 'horizontal' : 'vertical') + ')');
     if(typeof sync === 'function') sync(); else if(typeof render === 'function') render();
     if(typeof render === 'function') render();
     try{ if(typeof save === 'function') save(); }catch(_){ }
-    notify('Distributed ' + items.length + ' layers ' + (axis === 'h' ? 'horizontally' : 'vertically'));
+    notify('Distributed ' + items.length + ' ' + label + 's ' + (axis === 'h' ? 'horizontally' : 'vertically'));
     return true;
   }
 
@@ -682,16 +1171,21 @@
     notify('Pivot centered (0.5, 0.5)');
   }
 
+  function alignScope(){
+    const el = $('ergoAlignScope');
+    const v = el && el.value;
+    return v === 'text' || v === 'stage' ? v : 'layers';
+  }
   function bindUI(){
     const bind = (id, fn) => { const el = $(id); if(el) el.onclick = fn; };
-    bind('ergoAlignL', () => doAlign('left', alignTarget()));
-    bind('ergoAlignHC', () => doAlign('hcenter', alignTarget()));
-    bind('ergoAlignR', () => doAlign('right', alignTarget()));
-    bind('ergoAlignT', () => doAlign('top', alignTarget()));
-    bind('ergoAlignVC', () => doAlign('vcenter', alignTarget()));
-    bind('ergoAlignB', () => doAlign('bottom', alignTarget()));
-    bind('ergoDistH', () => doDistribute('h'));
-    bind('ergoDistV', () => doDistribute('v'));
+    bind('ergoAlignL', () => doAlign('left', alignTarget(), alignScope()));
+    bind('ergoAlignHC', () => doAlign('hcenter', alignTarget(), alignScope()));
+    bind('ergoAlignR', () => doAlign('right', alignTarget(), alignScope()));
+    bind('ergoAlignT', () => doAlign('top', alignTarget(), alignScope()));
+    bind('ergoAlignVC', () => doAlign('vcenter', alignTarget(), alignScope()));
+    bind('ergoAlignB', () => doAlign('bottom', alignTarget(), alignScope()));
+    bind('ergoDistH', () => doDistribute('h', alignScope()));
+    bind('ergoDistV', () => doDistribute('v', alignScope()));
     bind('ergoPivotCenter', centerPivot);
   }
   function alignTarget(){
@@ -701,11 +1195,30 @@
 
   function boot(){
     initPointer();
+    initGuides();
     bindUI();
     window.__ergo = {
       align: doAlign,
+      alignLayers: (mode, target) => doAlign(mode, target, 'layers'),
+      alignStage: (mode, target) => doAlign(mode, target, 'stage'),
+      alignText: (mode, target) => doAlign(mode, target, 'text'),
       distribute: doDistribute,
+      distributeLayers: (axis) => doDistribute(axis, 'layers'),
+      distributeStage: (axis) => doDistribute(axis, 'stage'),
+      distributeText: (axis) => doDistribute(axis, 'text'),
       bounds: layerBounds,
+      textBounds,
+      smartSnap: window.__smartGuideSnap,
+      smartTargets: smartGuideTargets,
+      guides: {
+        list: window.__guideList,
+        add: window.__addGuide,
+        move: window.__moveGuide,
+        remove: window.__deleteGuide,
+        clear: window.__clearGuides,
+        snapPoint: snapPointToGuides,
+        draw: window.__drawUserGuides
+      },
       selected: targetLayerIdxs,
       pivot: pivotPoint,
       centerPivot,
@@ -714,8 +1227,12 @@
       restore: restoreErgo,
       transformLayer
     };
-    window.__alignLayers = doAlign;
-    window.__distributeLayers = doDistribute;
+    window.__alignLayers = (mode, target) => doAlign(mode, target, 'layers');
+    window.__distributeLayers = (axis) => doDistribute(axis, 'layers');
+    window.__alignStageSelection = (mode, target) => doAlign(mode, target, 'stage');
+    window.__distributeStageSelection = (axis) => doDistribute(axis, 'stage');
+    window.__alignTextObjects = (mode, target) => doAlign(mode, target, 'text');
+    window.__distributeTextObjects = (axis) => doDistribute(axis, 'text');
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once:true });
   else boot();
