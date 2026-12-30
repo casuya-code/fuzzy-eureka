@@ -1067,6 +1067,339 @@
     return { ok: true, shapes: out };
   }
 
+  /* ---------------- post-57 C11: ink bottle + merge-shape union painting helpers ----------------
+     Pure helpers shared by the Ink bottle panel/tool and Vector Merge shape freehand mode. */
+  function strokeRibbonShape(stroke, opts) {
+    if (!stroke || !Array.isArray(stroke.p) || stroke.p.length < 2) return null;
+    opts = opts || {};
+    const p = stroke.p;
+    const n = p.length;
+    const baseW = (+stroke.w > 0) ? +stroke.w : ((+opts.width > 0) ? +opts.width : 4);
+    const t0 = (stroke.taperStart == null) ? 1 : Math.max(0.05, Math.min(2, +stroke.taperStart || 1));
+    const t1 = (stroke.taperEnd == null) ? 1 : Math.max(0.05, Math.min(2, +stroke.taperEnd || 1));
+    const hasTaper = !!(stroke.taperStart != null || stroke.taperEnd != null) && (Math.abs(t0 - 1) > 0.01 || Math.abs(t1 - 1) > 0.01);
+    const prof = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const env = hasTaper ? (t0 + (t1 - t0) * (i / Math.max(1, n - 1))) : 1;
+      prof[i] = Math.max(0.05, widthAtNode(stroke, i) * env);
+    }
+    const reqSteps = Math.round(+opts.steps || 0);
+    const autoSteps = Math.max(2, Math.min(8, Math.round(64 / Math.max(1, n))));
+    const SUB = Math.max(2, Math.min(24, reqSteps || autoSteps));
+    const samples = [];
+    for (let k = 0; k < n - 1; k++) {
+      const a = p[k], b = p[k + 1];
+      if (!a || !b) continue;
+      const h1 = handleOut(a, b), h2 = handleIn(b, a);
+      const j0 = (k === 0) ? 0 : 1;
+      for (let j = j0; j <= SUB; j++) {
+        const t = j / SUB, u = 1 - t;
+        const x = u * u * u * a[0] + 3 * u * u * t * (a[0] + h1.x) + 3 * u * t * t * (b[0] + h2.x) + t * t * t * b[0];
+        const y = u * u * u * a[1] + 3 * u * u * t * (a[1] + h1.y) + 3 * u * t * t * (b[1] + h2.y) + t * t * t * b[1];
+        const w = baseW * (prof[k] + (prof[k + 1] - prof[k]) * t);
+        samples.push([x, y, Math.max(0.5, w)]);
+      }
+    }
+    const pts = [];
+    for (let i = 0; i < samples.length; i++) {
+      const q = samples[i];
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.01) pts.push(q);
+    }
+    if (pts.length < 2) return null;
+    const left = [], right = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
+      let tx = next[0] - prev[0], ty = next[1] - prev[1];
+      const len = Math.hypot(tx, ty);
+      if (len < 1e-9) { tx = 1; ty = 0; } else { tx /= len; ty /= len; }
+      const nx = -ty, ny = tx, r = pts[i][2] / 2;
+      left.push([pts[i][0] + nx * r, pts[i][1] + ny * r]);
+      right.push([pts[i][0] - nx * r, pts[i][1] - ny * r]);
+    }
+    const cap = String(opts.cap || stroke.cap || 'round').toLowerCase();
+    if (cap === 'square') {
+      const ext = function (a, b, atEnd) {
+        let dx = b[0] - a[0], dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-9) return;
+        dx /= len; dy /= len;
+        const i = atEnd ? pts.length - 1 : 0;
+        const r = pts[i][2] / 2;
+        const s = atEnd ? 1 : -1;
+        for (let side = 0; side < 2; side++) {
+          const arr = side === 0 ? left : right;
+          arr[i][0] += dx * r * s; arr[i][1] += dy * r * s;
+        }
+      };
+      ext(pts[0], pts[1], false);
+      ext(pts[pts.length - 2], pts[pts.length - 1], true);
+    }
+    const poly = left.slice();
+    const CAPSTEPS = Math.max(2, Math.min(12, Math.round(+opts.capSteps || 5)));
+    if (cap === 'round') {
+      const ex = pts[pts.length - 1], prev = pts[pts.length - 2];
+      const ang = Math.atan2(ex[1] - prev[1], ex[0] - prev[0]) + Math.PI / 2;
+      const r = ex[2] / 2;
+      for (let i = 1; i < CAPSTEPS; i++) {
+        const a = ang - Math.PI * (i / CAPSTEPS);
+        poly.push([ex[0] + Math.cos(a) * r, ex[1] + Math.sin(a) * r]);
+      }
+    }
+    for (let i = right.length - 1; i >= 0; i--) poly.push(right[i]);
+    if (cap === 'round') {
+      const st = pts[0], nxt = pts[1];
+      const ang = Math.atan2(nxt[1] - st[1], nxt[0] - st[0]) + Math.PI / 2;
+      const r = st[2] / 2;
+      for (let i = 1; i < CAPSTEPS; i++) {
+        const a = ang - Math.PI - Math.PI * (i / CAPSTEPS);
+        poly.push([st[0] + Math.cos(a) * r, st[1] + Math.sin(a) * r]);
+      }
+    }
+    if (poly.length < 3) return null;
+    const color = stroke.c || '#16202b';
+    const fillIn = normalizeFill(stroke.fill);
+    const out = {
+      p: poly.map(function (q) { return [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000, 0.6, 0, 0, 0, 0, 'corner']; }),
+      closed: true,
+      c: color,
+      w: 0,
+      cap: 'round',
+      join: 'round',
+      fill: fillIn ? cloneStyleValue(fillIn) : { type: 'solid', color: color }
+    };
+    if (stroke.fillA != null) out.fillA = stroke.fillA;
+    if (stroke.sA != null) out.sA = stroke.sA;
+    return out;
+  }
+
+  /* Closed boolean region for any shape: closed shapes stay as-is; open brush
+     strokes become filled ribbon outlines so they participate in unions. */
+  function mergeRegionShape(s) {
+    if (!s || !Array.isArray(s.p) || s.p.length < 2) return null;
+    if (s.closed && s.p.length >= 3) return s;
+    return strokeRibbonShape(s);
+  }
+
+  function pointNearShape(shape, x, y, pad) {
+    if (!shape || !Array.isArray(shape.p) || !shape.p.length) return false;
+    const poly = flattenShape(shape, 8);
+    if (!poly.length) return false;
+    if (shape.closed && poly.length >= 3 && pointInPolygon(poly, x, y)) return true;
+    let half = (+shape.w || 0) / 2;
+    if (Array.isArray(shape.widths) && shape.widths.length) {
+      let mx = 1;
+      for (let i = 0; i < shape.widths.length; i++) mx = Math.max(mx, +shape.widths[i] || 1);
+      half *= mx;
+    }
+    const lim = Math.max(1.5, (+pad || 0) + half);
+    const lim2 = lim * lim;
+    if (poly.length === 1) return Math.pow(poly[0][0] - x, 2) + Math.pow(poly[0][1] - y, 2) <= lim2;
+    for (let i = 1; i < poly.length; i++) {
+      const ax = poly[i - 1][0], ay = poly[i - 1][1], bx = poly[i][0], by = poly[i][1];
+      const dx = bx - ax, dy = by - ay;
+      const l2 = dx * dx + dy * dy;
+      let t = l2 > 1e-12 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = ax + dx * t, py = ay + dy * t;
+      if (Math.pow(px - x, 2) + Math.pow(py - y, 2) <= lim2) return true;
+    }
+    return false;
+  }
+
+  function findMergeTargets(list, points, width, maxSamples) {
+    if (!Array.isArray(list) || !list.length) return [];
+    const src = Array.isArray(points) ? points : [];
+    if (!src.length) return [];
+    const capN = Math.max(2, Math.min(64, Math.round(+maxSamples || 24)));
+    const dense = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i];
+      if (!a) continue;
+      dense.push(a);
+      const b = src[i + 1];
+      if (b) {
+        const ax = +a[0], ay = +a[1], bx = +b[0], by = +b[1];
+        if ([ax, ay, bx, by].every(Number.isFinite)) {
+          dense.push([ax + (bx - ax) * 0.25, ay + (by - ay) * 0.25]);
+          dense.push([ax + (bx - ax) * 0.5, ay + (by - ay) * 0.5]);
+          dense.push([ax + (bx - ax) * 0.75, ay + (by - ay) * 0.75]);
+        }
+      }
+    }
+    if (!dense.length) return [];
+    const step = Math.max(1, Math.ceil(dense.length / capN));
+    const samples = [];
+    for (let i = 0; i < dense.length; i += step) samples.push(dense[i]);
+    if ((dense.length - 1) % step !== 0 && dense[dense.length - 1] !== samples[samples.length - 1]) samples.push(dense[dense.length - 1]);
+    const pad = Math.max(2, (+width || 0) / 2);
+    const hits = new Set();
+    for (let s = 0; s < samples.length; s++) {
+      const q = samples[s];
+      const x = +q[0], y = +q[1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (pointNearShape(list[i], x, y, pad)) hits.add(i);
+      }
+      if (hits.size >= 12) break;
+    }
+    return Array.from(hits).sort(function (a, b) { return a - b; });
+  }
+
+  /* Union a new freehand stroke into selected shapes or shapes under the stroke.
+     Returns { ok, merged, replaced:[idx...], shapes:[...], error? }. Mutates no input. */
+  function mergeStrokeIntoShapes(list, selectionIdxs, strokeShape, opts) {
+    opts = opts || {};
+    if (!Array.isArray(list) || !strokeShape) return { ok: false, merged: false, replaced: [], shapes: [], error: 'No stroke geometry' };
+    const ribbon = strokeRibbonShape(strokeShape, { steps: opts.ribbonSteps, cap: opts.cap || strokeShape.cap });
+    if (!ribbon) return { ok: false, merged: false, replaced: [], shapes: [], error: 'Stroke has no geometry' };
+    const valid = [];
+    if (Array.isArray(selectionIdxs) && selectionIdxs.length) {
+      const seen = new Set();
+      for (let i = 0; i < selectionIdxs.length; i++) {
+        const raw = selectionIdxs[i];
+        const idx = Number.isInteger(raw) ? raw : Math.floor(+raw);
+        if (idx >= 0 && idx < list.length && !seen.has(idx)) { seen.add(idx); valid.push(idx); }
+      }
+      valid.sort(function (a, b) { return a - b; });
+    }
+    let targets = valid;
+    if (!targets.length) {
+      const pts = (Array.isArray(opts.points) && opts.points.length) ? opts.points : strokeShape.p;
+      targets = findMergeTargets(list, pts, strokeShape.w, opts.maxSamples);
+    }
+    if (!targets.length) return { ok: true, merged: false, replaced: [], shapes: [ribbon] };
+    const regions = [];
+    for (let i = 0; i < targets.length; i++) {
+      const reg = mergeRegionShape(list[targets[i]]);
+      if (reg) regions.push(reg);
+    }
+    if (!regions.length) return { ok: true, merged: false, replaced: [], shapes: [ribbon] };
+    const res = booleanShapes(regions.concat([ribbon]), 'union', { steps: opts.steps || 12 });
+    if (!res.ok || !res.shapes.length) {
+      return { ok: false, merged: false, replaced: [], shapes: [], error: res.error || 'Union failed' };
+    }
+    return { ok: true, merged: true, replaced: targets, shapes: res.shapes };
+  }
+
+  /* ---- Ink bottle style pick / transfer / apply ---- */
+  function inkStyleFromShape(s) {
+    if (!s || typeof s !== 'object') return null;
+    const f = normalizeFill(s.fill);
+    const style = {
+      c: s.c || '#16202b',
+      w: (+s.w > 0) ? +s.w : 6,
+      cap: s.cap || 'round',
+      join: s.join || 'round',
+      taperStart: (s.taperStart == null) ? 1 : Math.max(0.05, Math.min(2, +s.taperStart || 1)),
+      taperEnd: (s.taperEnd == null) ? 1 : Math.max(0.05, Math.min(2, +s.taperEnd || 1)),
+      fillType: f ? f.type : 'none',
+      colorA: s.c || '#3e9fe8',
+      colorB: s.c || '#3e9fe8',
+      angle: 0
+    };
+    if (f) {
+      if (f.type === 'solid') {
+        style.colorA = f.color;
+        style.colorB = f.color;
+      } else if (Array.isArray(f.stops) && f.stops.length) {
+        style.colorA = f.stops[0].c;
+        style.colorB = f.stops[f.stops.length - 1].c;
+        style.stops = f.stops.map(function (st) { return { o: st.o, c: st.c, a: st.a == null ? 1 : st.a }; });
+      }
+      if (f.type === 'linear' && [f.x0, f.y0, f.x1, f.y1].every(function (v) { return Number.isFinite(+v); })) {
+        const ang = Math.atan2(+f.y1 - +f.y0, +f.x1 - +f.x0) * 180 / Math.PI;
+        style.angle = Math.round(ang * 100) / 100;
+      }
+    }
+    return style;
+  }
+
+  function applyInkStyle(s, style, opts) {
+    if (!s || typeof s !== 'object' || !style) return false;
+    opts = opts || {};
+    const mode = String(opts.mode || style.mode || 'stroke').toLowerCase();
+    let changed = false;
+    if (mode === 'stroke' || mode === 'both') {
+      const before = JSON.stringify([s.c, s.w, s.cap, s.join, s.taperStart, s.taperEnd]);
+      if (typeof style.c === 'string' && style.c) s.c = style.c;
+      if (Number.isFinite(+style.w) && +style.w > 0) s.w = +style.w;
+      if (style.cap && ['round', 'butt', 'square'].indexOf(style.cap) >= 0) s.cap = style.cap;
+      if (style.join && ['round', 'miter', 'bevel'].indexOf(style.join) >= 0) s.join = style.join;
+      if (style.taperStart != null && Number.isFinite(+style.taperStart)) s.taperStart = Math.max(0.05, Math.min(2, +style.taperStart));
+      if (style.taperEnd != null && Number.isFinite(+style.taperEnd)) s.taperEnd = Math.max(0.05, Math.min(2, +style.taperEnd));
+      if (JSON.stringify([s.c, s.w, s.cap, s.join, s.taperStart, s.taperEnd]) !== before) changed = true;
+    }
+    if (mode === 'clear') {
+      if (Object.prototype.hasOwnProperty.call(s, 'fill')) { delete s.fill; changed = true; }
+    }
+    if (mode === 'fill' || mode === 'both') {
+      let kind = style.fillType ? String(style.fillType).toLowerCase() : '';
+      let srcFill = null;
+      if (!kind && style.fill) { srcFill = normalizeFill(style.fill); kind = srcFill ? srcFill.type : 'none'; }
+      if (!kind) kind = 'none';
+      if (kind === 'none' || style.hasFill === false) {
+        if (Object.prototype.hasOwnProperty.call(s, 'fill')) { delete s.fill; changed = true; }
+      } else if (kind === 'solid' || kind === 'linear' || kind === 'radial') {
+        const b = shapeBounds(s);
+        const bounds = (b && Number.isFinite(b.x)) ? b : { x: 0, y: 0, w: 100, h: 100, cx: 50, cy: 50 };
+        let a = style.colorA || (srcFill && srcFill.color) || style.c || '#3e9fe8';
+        let c2 = style.colorB || a;
+        let stops = Array.isArray(style.stops) && style.stops.length ? style.stops : null;
+        if (srcFill && srcFill.type !== 'solid') {
+          if (Array.isArray(srcFill.stops) && srcFill.stops.length) stops = srcFill.stops;
+          if (srcFill.stops && srcFill.stops.length) { a = srcFill.stops[0].c; c2 = srcFill.stops[srcFill.stops.length - 1].c; }
+        }
+        let fill = makeFill(kind, a, c2, bounds, +style.angle || 0);
+        if (fill && (kind === 'linear' || kind === 'radial') && stops && stops.length) fill.stops = normalizeStops(stops, a, c2);
+        if (fill) { s.fill = fill; s.closed = true; changed = true; }
+      }
+    }
+    return changed;
+  }
+
+  function applyInkBottleToShapes(shapes, indices, style, opts) {
+    const list = Array.isArray(shapes) ? shapes : [];
+    let rawIdxs;
+    if (indices == null || indices === 'all') rawIdxs = list.map(function (_, i) { return i; });
+    else if (Array.isArray(indices)) rawIdxs = indices;
+    else rawIdxs = [indices];
+    const seen = new Set();
+    const valid = [];
+    let changed = 0;
+    for (let k = 0; k < rawIdxs.length; k++) {
+      const idx = Math.floor(+rawIdxs[k]);
+      if (!(idx >= 0 && idx < list.length) || seen.has(idx)) continue;
+      seen.add(idx);
+      valid.push(idx);
+      if (applyInkStyle(list[idx], style, opts)) changed++;
+    }
+    return { count: valid.length, changed: changed, indices: valid };
+  }
+
+  function inkBottleHitTest(list, x, y) {
+    if (!Array.isArray(list) || !list.length) return -1;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const s = list[i];
+      if (!s || !Array.isArray(s.p) || !s.p.length) continue;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let k = 0; k < s.p.length; k++) {
+        const n = s.p[k];
+        if (!n) continue;
+        const nx = +n[0] || 0, ny = +n[1] || 0;
+        if (nx < minX) minX = nx; if (nx > maxX) maxX = nx;
+        if (ny < minY) minY = ny; if (ny > maxY) maxY = ny;
+      }
+      let wMax = 1;
+      if (Array.isArray(s.widths) && s.widths.length) {
+        for (let k = 0; k < s.widths.length; k++) wMax = Math.max(wMax, +s.widths[k] || 1);
+      }
+      const pad = Math.max(6, ((+s.w || 2) * wMax) / 2 + 4);
+      if (x >= minX - pad && x <= maxX + pad && y >= minY - pad && y <= maxY + pad) return i;
+    }
+    return -1;
+  }
+
   /* ---------------- Paint-bucket region helpers (gap closing + contour fill) ---------------- */
   function dilateMask(mask, w, h, radius) {
     const r = Math.max(0, Math.round(+radius || 0));
@@ -1474,6 +1807,15 @@
     flattenShape: flattenShape,
     shapeHoleRings: shapeHoleRings,
     booleanShapes: booleanShapes,
+    strokeRibbonShape: strokeRibbonShape,
+    mergeRegionShape: mergeRegionShape,
+    pointNearShape: pointNearShape,
+    findMergeTargets: findMergeTargets,
+    mergeStrokeIntoShapes: mergeStrokeIntoShapes,
+    inkStyleFromShape: inkStyleFromShape,
+    applyInkStyle: applyInkStyle,
+    applyInkBottleToShapes: applyInkBottleToShapes,
+    inkBottleHitTest: inkBottleHitTest,
     dilateMask: dilateMask,
     floodRegionMask: floodRegionMask,
     maskToContourShapes: maskToContourShapes,
@@ -5021,6 +5363,148 @@
   }
   window.__importSVGDialog = importSVGDialog;
 
+  /* ------------------------- post-57 C11: Ink bottle panel/workflow ------------------------- */
+  let _inkPickedStops = null;
+  function inkVecSelectedIdxs(list) {
+    if (!Array.isArray(list) || !list.length) return [];
+    const P = (typeof PATH !== 'undefined') ? PATH : (window.__PATH || null);
+    if (!P) return [];
+    let arr = [];
+    if (Array.isArray(P.sels) && P.sels.length) arr = P.sels.slice();
+    else if (Number.isInteger(P.sel) && P.sel >= 0 && P.sel < list.length) arr = [P.sel];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < arr.length; i++) {
+      const idx = Math.floor(+arr[i]);
+      if (idx >= 0 && idx < list.length && !seen.has(idx)) { seen.add(idx); out.push(idx); }
+    }
+    return out;
+  }
+  function _setInkMode(mode) {
+    const sel = $('inkMode'); if (sel) sel.value = mode;
+    const chk = $('inkFill'); if (chk) chk.checked = (mode === 'both' || mode === 'fill');
+  }
+  function readInkStyleFromUI() {
+    const colEl = $('col');
+    const col = (typeof color === 'string' && color) ? color : ((colEl && colEl.value) || '#16202b');
+    const szEl = $('sz');
+    const strokeW = (typeof size === 'number' && size > 0) ? size : (+((szEl && szEl.value) || 6) || 6);
+    const cap = ($('vsCap') && $('vsCap').value) || 'round';
+    const join = ($('vsJoin') && $('vsJoin').value) || 'round';
+    const ts = $('vsTaperStart'), te = $('vsTaperEnd');
+    const modeEl = $('inkMode');
+    let mode = (modeEl && modeEl.value) || (($('inkFill') && $('inkFill').checked) ? 'both' : 'stroke');
+    const kind = ($('vsFillType') && $('vsFillType').value) || 'solid';
+    const a = ($('vsColorA') && $('vsColorA').value) || col;
+    const b = ($('vsColorB') && $('vsColorB').value) || a;
+    const ang = Number.isFinite(+($('vsAngle') && $('vsAngle').value)) ? +$('vsAngle').value : 0;
+    const style = {
+      mode: mode, c: col, w: strokeW, cap: cap, join: join,
+      taperStart: ts ? (+ts.value || 1) : 1,
+      taperEnd: te ? (+te.value || 1) : 1,
+      fillType: kind, colorA: a, colorB: b, angle: ang
+    };
+    if (kind === 'linear' || kind === 'radial') {
+      if (_inkPickedStops && _inkPickedStops.length) {
+        style.stops = JSON.parse(JSON.stringify(_inkPickedStops));
+      } else {
+        const ss = selectedVectorShapeList();
+        for (let i = 0; i < ss.length; i++) {
+          const f = ss[i] && ss[i].fill;
+          if (f && f.type === kind && Array.isArray(f.stops) && f.stops.length) {
+            style.stops = JSON.parse(JSON.stringify(f.stops));
+            break;
+          }
+        }
+      }
+    }
+    return style;
+  }
+  function _inkApplyToIdxs(idxs, style, labelPrefix) {
+    if (window.__procBlock && window.__procBlock()) return { ok: false, applied: 0 };
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return { ok: false, applied: 0 };
+    if (typeof pre === 'function' && pre()) return { ok: false, applied: 0 };
+    const list = vlistFor(cur.f, cur.l, false);
+    if (!list.length) { flashMsg('Ink bottle: draw a vector shape first'); return { ok: false, applied: 0 }; }
+    if (typeof vecPush === 'function') vecPush();
+    const res = SH.applyInkBottleToShapes(list, idxs, style, { mode: style.mode });
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
+    if (typeof window.__syncVecStopsUI === 'function') window.__syncVecStopsUI();
+    if (typeof render === 'function') render();
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    const label = style.mode === 'clear' ? 'fill cleared' : (style.mode === 'fill' ? 'fill applied' : (style.mode === 'both' ? 'stroke+fill applied' : 'stroke applied'));
+    flashMsg((labelPrefix || 'Ink bottle') + ': ' + label + ' on ' + res.count + ' shape' + (res.count === 1 ? '' : 's'));
+    syncInkUI();
+    return { ok: true, applied: res.count, changed: res.changed, indices: res.indices, mode: style.mode };
+  }
+  function applyInkBottleAt(p) {
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return { ok: false, applied: 0 };
+    if (typeof isRig === 'function' && isRig(cur.l)) { flashMsg('Ink bottle: select a vector/raster drawing layer (not rig)'); return { ok: false, applied: 0 }; }
+    const list = vlistFor(cur.f, cur.l, false);
+    const hit = SH.inkBottleHitTest(list, p.x, p.y);
+    if (hit < 0) { flashMsg('Ink bottle: click a vector shape (use Vector tool to draw one)'); return { ok: false, applied: 0 }; }
+    const P = (typeof PATH !== 'undefined') ? PATH : (window.__PATH || null);
+    let idxs = [hit];
+    if (P && Array.isArray(P.sels) && P.sels.indexOf(hit) >= 0 && P.sels.length > 1) idxs = P.sels.slice();
+    const style = readInkStyleFromUI();
+    return _inkApplyToIdxs(idxs, style, 'Ink bottle');
+  }
+  function applyInkFromPanel() {
+    if (window.__procBlock && window.__procBlock()) return false;
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
+    if (typeof pre === 'function' && pre()) return false;
+    const list = vlistFor(cur.f, cur.l, false);
+    if (!list.length) { flashMsg('Ink bottle: draw a vector shape first'); return false; }
+    const target = ($('inkTarget') && $('inkTarget').value) || 'selected';
+    const idxs = target === 'all' ? list.map(function (_, i) { return i; }) : inkVecSelectedIdxs(list);
+    if (!idxs.length) { flashMsg('Ink bottle: select a vector shape (or set Target to All shapes)'); return false; }
+    const style = readInkStyleFromUI();
+    const res = _inkApplyToIdxs(idxs, style, 'Ink bottle');
+    return !!res.ok;
+  }
+  function pickInkStyleFromSelected() {
+    const ss = selectedVectorShapeList();
+    if (!ss.length) { flashMsg('Ink bottle: select a vector shape to pick its style'); return false; }
+    const style = SH.inkStyleFromShape(ss[0]);
+    if (!style) return false;
+    const set = function (id, val) { const el = $(id); if (el && val != null) el.value = String(val); };
+    if ($('col')) { $('col').value = style.c; try { color = style.c; } catch (_) {} }
+    if ($('sz')) {
+      $('sz').value = String(style.w);
+      const szv = $('szv'); if (szv) szv.textContent = String(style.w);
+      try { size = +style.w; } catch (_) {}
+    }
+    set('vsCap', style.cap); set('vsJoin', style.join);
+    set('vsTaperStart', style.taperStart); set('vsTaperEnd', style.taperEnd);
+    set('vsFillType', style.fillType); set('vsColorA', style.colorA); set('vsColorB', style.colorB); set('vsAngle', style.angle);
+    _inkPickedStops = (style.stops && style.stops.length) ? JSON.parse(JSON.stringify(style.stops)) : null;
+    _setInkMode(style.fillType !== 'none' ? 'both' : 'stroke');
+    if (typeof window.__syncVecStopsUI === 'function') window.__syncVecStopsUI();
+    syncInkUI();
+    flashMsg('Ink bottle: picked style from shape' + (style.fillType !== 'none' ? ' (stroke+fill)' : ' (stroke)'));
+    return true;
+  }
+  function syncInkUI() {
+    const info = $('inkInfo');
+    if (!info) return;
+    let n = 0, selN = 0;
+    try {
+      const list = vlistFor(cur.f, cur.l, false);
+      n = list.length;
+      selN = inkVecSelectedIdxs(list).length;
+    } catch (_) {}
+    const mode = ($('inkMode') && $('inkMode').value) || 'stroke';
+    const target = ($('inkTarget') && $('inkTarget').value) || 'selected';
+    info.textContent = 'Ink bottle: mode ' + mode + ', target ' + target + ' — ' + selN + ' selected / ' + n + ' shape(s)';
+  }
+  window.__applyInkBottleAt = applyInkBottleAt;
+  window.__inkBottleApply = applyInkFromPanel;
+  window.__inkBottlePick = pickInkStyleFromSelected;
+  window.__inkBottleStyle = readInkStyleFromUI;
+  window.__syncInkUI = syncInkUI;
+
   /* ------------------------------ side panel UI ------------------------------ */
   function injectUI() {
     const side = document.getElementById('side');
@@ -5060,7 +5544,11 @@
       '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsShapeTween">Tween range</button><button id="vsShapeCheck">Check compat</button><button id="vsShapePreview">Preview frame</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Shape ease<select id="vsShapeEase" style="width:88px"><option value="linear">Linear</option><option value="easeIn">Ease in</option><option value="easeOut">Ease out</option><option value="easeInOut">Ease in-out</option></select></label><label>Hint<select id="vsHintFrom" style="width:52px"></select>→<select id="vsHintTo" style="width:52px"></select></label></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px"><button id="vsHintAdd">Add hint</button><button id="vsHintClear">Clear hints</button></div>' +
-      '<div id="vsHintInfo" style="color:var(--mu);font-size:11px;margin-top:4px">Hints: none</div>';
+      '<div id="vsHintInfo" style="color:var(--mu);font-size:11px;margin-top:4px">Hints: none</div>' +
+      '<div style="font-weight:600;font-size:11px;margin-top:8px;border-top:1px solid #263341;padding-top:6px">Ink bottle</div>' +
+      '<div class="rigRow" style="margin-top:2px"><label>Mode<select id="inkMode" style="width:96px"><option value="stroke">Stroke</option><option value="fill">Fill</option><option value="both">Stroke + fill</option><option value="clear">Clear fill</option></select></label><label>Target<select id="inkTarget" style="width:112px"><option value="selected">Selected shapes</option><option value="all">All shapes</option></select></label></div>' +
+      '<div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px"><button id="inkApply" title="Apply the current stroke/fill ink style to target shapes">Apply ink</button><button id="inkClearFill" title="Clear fill on target shapes">Clear fill</button><button id="inkPick" title="Pick stroke/fill style from the selected vector shape into the panel controls">Pick style</button><button id="inkTool" title="Activate Ink bottle tool (K): click a vector shape on canvas">Ink tool (K)</button></div>' +
+      '<div id="inkInfo" style="color:var(--mu);font-size:11px;margin-top:2px">Ink bottle: mode stroke, target selected</div>';
     const h4s = Array.from(side.children).filter(function (el) { return el.tagName === 'H4'; });
     const anchor = h4s.find(function (h) { return /Audio Waveform/i.test(h.textContent || ''); });
     if (anchor) side.insertBefore(wrap, anchor); else side.appendChild(wrap);
@@ -5233,7 +5721,46 @@
       syncVecStopsUI();
       flashMsg('Picked style from '+ss.length+' shape(s)');
     });
+    bind('inkApply', applyInkFromPanel);
+    bind('inkClearFill', function () {
+      const modeEl = $('inkMode');
+      const prev = modeEl ? modeEl.value : null;
+      if (modeEl) modeEl.value = 'clear';
+      const ok = applyInkFromPanel();
+      if (modeEl && prev) modeEl.value = prev;
+      syncInkUI();
+      return ok;
+    });
+    bind('inkPick', pickInkStyleFromSelected);
+    bind('inkTool', function () {
+      if (typeof setTool === 'function') setTool('ink');
+      const st = readInkStyleFromUI();
+      flashMsg('Ink bottle: click a vector shape to apply ' + st.mode);
+      syncInkUI();
+    });
+    const inkModeEl = $('inkMode');
+    if (inkModeEl) inkModeEl.addEventListener('change', function () {
+      _setInkMode(inkModeEl.value || 'stroke');
+      syncInkUI();
+    });
+    const inkFillEl = $('inkFill');
+    if (inkFillEl) inkFillEl.addEventListener('change', function () {
+      const modeEl = $('inkMode');
+      if (modeEl) modeEl.value = inkFillEl.checked ? 'both' : 'stroke';
+      syncInkUI();
+    });
+    const inkTargetEl = $('inkTarget');
+    if (inkTargetEl) inkTargetEl.addEventListener('change', syncInkUI);
+    ['vsFillType', 'vsColorA', 'vsColorB', 'vsAngle'].forEach(function (id) {
+      const el = $(id);
+      if (!el) return;
+      const clearPicked = function () { _inkPickedStops = null; };
+      el.addEventListener('input', clearPicked);
+      el.addEventListener('change', clearPicked);
+    });
+    _setInkMode(($('inkMode') && $('inkMode').value) || 'stroke');
     if (typeof window.__updateVecSelList === 'function') window.__updateVecSelList();
+    syncInkUI();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectUI);
   injectUI();

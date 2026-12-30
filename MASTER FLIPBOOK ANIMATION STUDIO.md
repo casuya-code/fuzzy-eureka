@@ -1685,7 +1685,7 @@ This is an Animate-class foundation slice, not full parity:
 - no boolean shape merge/cut
 - no paint-bucket gap closing
 - no full pressure-sensitive art-brush engine beyond per-node width profiles, taper and saved brush presets
-- no full SVG import fidelity (patterns, clip/mask paths, <use> instances, text, filters, nested viewBox scaling)
+- SVG import covers editable text, pattern tiles, clipPath/mask geometry, <use> transforms, nested viewBox and basic filter primitives, but remains approximate (no luminance/alpha mask evaluation, pixel-exact pattern rendering, rotated text import, or full SVG filter parity); see 21.15f for limits
 - gradient stop colors/alpha are edited in the panel stop list (on-canvas stop markers handle add/offset/reorder/delete); radial focus is a single clamped point (no separate focal radius)
 - no full symbol/text engine parity yet
 - vector multi-select + transform box exist (Shift-click / shape list buttons; 8 scale handles, rotation, pivot, single undo; box transform scoped to multi-selection)

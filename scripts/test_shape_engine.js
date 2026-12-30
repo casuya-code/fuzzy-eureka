@@ -575,4 +575,134 @@ assert.strictEqual(SH.maskToContourShapes(new Uint8Array(mw * mh), mw, mh, {}).l
   assert.ok(tr.includes('d="M 10.13 20.44 L 30.99 40.12"'), tr);
   assert.strictEqual(SH.optimizeSVG(''), '');
 }
+// post-57 C11: ink bottle style pick/apply + merge-shape union painting helpers.
+{
+  const rectShape = (x, y, w, h, extra) => Object.assign({
+    p: [[x, y, .6, 0, 0, 0, 0, 'corner'], [x + w, y, .6, 0, 0, 0, 0, 'corner'], [x + w, y + h, .6, 0, 0, 0, 0, 'corner'], [x, y + h, .6, 0, 0, 0, 0, 'corner']],
+    closed: true
+  }, extra || {});
+
+  // strokeRibbonShape produces a closed filled ribbon around a stroke.
+  const ribbon = SH.strokeRibbonShape({ p: [[0, 0, .6, 0, 0, 0, 0, 'smooth'], [100, 0, .6, 0, 0, 0, 0, 'smooth']], w: 10, c: '#224466', cap: 'round' }, { steps: 4 });
+  assert.ok(ribbon && ribbon.closed && ribbon.p.length >= 12, 'ribbon closed polygon');
+  assert.strictEqual(ribbon.fill.type, 'solid');
+  assert.strictEqual(ribbon.fill.color, '#224466');
+  const rb = SH.shapeBounds(ribbon);
+  assert.ok(rb.x < -4 && rb.x > -7 && rb.w > 108 && rb.h > 9 && rb.h < 11, JSON.stringify(rb));
+  assert.ok(SH.pointInPolygon(SH.flattenShape(ribbon, 2), 50, 0));
+  assert.ok(!SH.pointInPolygon(SH.flattenShape(ribbon, 2), 50, 20));
+  const buttRib = SH.strokeRibbonShape({ p: [[0, 0], [100, 0]], w: 8, cap: 'butt' }, { steps: 2 });
+  const bb = SH.shapeBounds(buttRib);
+  assert.ok(Math.abs(bb.x) < 0.01 && Math.abs(bb.w - 100) < 0.01, JSON.stringify(bb));
+
+  // inkStyleFromShape captures stroke and gradient fill with stops/angle.
+  const srcShape = rectShape(10, 20, 80, 40, { c: '#ff0000', w: 9, cap: 'square', join: 'bevel', taperStart: 0.5, taperEnd: 1.5 });
+  srcShape.fill = SH.makeFill('linear', '#000000', '#ffffff', SH.shapeBounds(srcShape), 45);
+  srcShape.fill.stops = [{ o: 0, c: '#112233', a: 0.5 }, { o: 0.4, c: '#445566', a: 1 }, { o: 1, c: '#778899', a: 1 }];
+  const picked = SH.inkStyleFromShape(srcShape);
+  assert.strictEqual(picked.c, '#ff0000');
+  assert.strictEqual(picked.w, 9);
+  assert.strictEqual(picked.cap, 'square');
+  assert.strictEqual(picked.join, 'bevel');
+  assert.strictEqual(picked.taperStart, 0.5);
+  assert.strictEqual(picked.fillType, 'linear');
+  assert.strictEqual(picked.colorA, '#112233');
+  assert.strictEqual(picked.colorB, '#778899');
+  assert.strictEqual(picked.stops.length, 3);
+  assert.ok(Math.abs(picked.angle - 45) < 0.1, String(picked.angle));
+  assert.strictEqual(SH.inkStyleFromShape(null), null);
+
+  // applyInkStyle modes: stroke, fill, both, clear.
+  const dst = rectShape(0, 0, 50, 30, { c: '#111111', w: 2 });
+  assert.strictEqual(SH.applyInkStyle(dst, picked, { mode: 'stroke' }), true);
+  assert.strictEqual(dst.c, '#ff0000');
+  assert.strictEqual(dst.w, 9);
+  assert.strictEqual(dst.cap, 'square');
+  assert.strictEqual(dst.join, 'bevel');
+  assert.strictEqual(dst.taperStart, 0.5);
+  assert.strictEqual(dst.fill, undefined);
+  assert.strictEqual(SH.applyInkStyle(dst, picked, { mode: 'fill' }), true);
+  assert.strictEqual(dst.fill.type, 'linear');
+  assert.strictEqual(dst.fill.stops.length, 3);
+  assert.strictEqual(dst.fill.stops[0].c, '#112233');
+  assert.strictEqual(dst.closed, true);
+  assert.strictEqual(SH.applyInkStyle(dst, picked, { mode: 'stroke' }), false, 'unchanged stroke reports false');
+  assert.strictEqual(SH.applyInkStyle(dst, { fillType: 'solid', colorA: '#00ff00' }, { mode: 'both' }), true);
+  assert.strictEqual(dst.fill.type, 'solid');
+  assert.strictEqual(dst.fill.color, '#00ff00');
+  assert.strictEqual(SH.applyInkStyle(dst, picked, { mode: 'clear' }), true);
+  assert.ok(!('fill' in dst));
+  assert.strictEqual(SH.applyInkStyle(dst, picked, { mode: 'clear' }), false);
+
+  // applyInkBottleToShapes: selection indices, all shapes, invalid skipped, count/changed.
+  const a = rectShape(0, 0, 10, 10, { c: '#111111', w: 1 });
+  const b = rectShape(20, 0, 10, 10, { c: '#222222', w: 1 });
+  const c = rectShape(40, 0, 10, 10, { c: '#333333', w: 1 });
+  const r1 = SH.applyInkBottleToShapes([a, b, c], [0, 2, 99, 0], { c: '#abcdef', w: 5, cap: 'butt', fillType: 'none' }, { mode: 'stroke' });
+  assert.strictEqual(r1.count, 2);
+  assert.strictEqual(r1.changed, 2);
+  assert.deepStrictEqual(r1.indices, [0, 2]);
+  assert.strictEqual(a.c, '#abcdef'); assert.strictEqual(a.w, 5); assert.strictEqual(a.cap, 'butt');
+  assert.strictEqual(b.c, '#222222');
+  assert.strictEqual(c.c, '#abcdef');
+  const r2 = SH.applyInkBottleToShapes([a, b, c], 'all', { c: '#fedcba', w: 3, fillType: 'solid', colorA: '#00aa00' }, { mode: 'both' });
+  assert.strictEqual(r2.count, 3);
+  assert.ok(a.fill && a.fill.type === 'solid' && a.fill.color === '#00aa00');
+  assert.strictEqual(b.fill.color, '#00aa00');
+  assert.strictEqual(c.c, '#fedcba');
+
+  // inkBottleHitTest returns topmost shape and uses stroke width in the pad.
+  const hitList = [rectShape(0, 0, 40, 40, { c: '#111', w: 2 }), rectShape(20, 20, 40, 40, { c: '#222', w: 2 }), { p: [[100, 100], [200, 100]], c: '#333', w: 20 }];
+  assert.strictEqual(SH.inkBottleHitTest(hitList, 30, 30), 1);
+  assert.strictEqual(SH.inkBottleHitTest(hitList, 5, 5), 0);
+  assert.strictEqual(SH.inkBottleHitTest(hitList, 150, 112), 2);
+  assert.strictEqual(SH.inkBottleHitTest(hitList, 150, 140), -1);
+  assert.strictEqual(SH.inkBottleHitTest([], 0, 0), -1);
+
+  // mergeStrokeIntoShapes: target selected or hit under the stroke; open strokes become ribbons.
+  const target = rectShape(0, 0, 100, 100, { c: '#123456', w: 2, fill: { type: 'solid', color: '#00aaff' } });
+  const stroke = { p: [[80, 50, .6, 0, 0, 0, 0, 'smooth'], [150, 50, .6, 0, 0, 0, 0, 'smooth']], c: '#ff0000', w: 12, cap: 'round' };
+  const m1 = SH.mergeStrokeIntoShapes([target], [], stroke, { points: stroke.p, ribbonSteps: 3, steps: 8 });
+  assert.strictEqual(m1.ok, true);
+  assert.strictEqual(m1.merged, true);
+  assert.deepStrictEqual(m1.replaced, [0]);
+  assert.ok(m1.shapes.length >= 1 && m1.shapes[0].closed);
+  const mb = SH.shapeBounds(m1.shapes[0]);
+  assert.ok(mb.x + mb.w > 140 && mb.x >= -1, JSON.stringify(mb));
+  assert.strictEqual(m1.shapes[0].fill.color, '#00aaff');
+  assert.strictEqual(target.p.length, 4, 'input shape not mutated');
+
+  const openTarget = { p: [[50, 0, .6, 0, 0, 0, 0, 'smooth'], [50, 100, .6, 0, 0, 0, 0, 'smooth']], c: '#cc0000', w: 10, cap: 'round' };
+  const cross = { p: [[0, 50, .6, 0, 0, 0, 0, 'smooth'], [100, 50, .6, 0, 0, 0, 0, 'smooth']], c: '#0000cc', w: 10, cap: 'round' };
+  const m2 = SH.mergeStrokeIntoShapes([openTarget], [], cross, { points: cross.p, ribbonSteps: 3, steps: 8 });
+  assert.strictEqual(m2.ok, true);
+  assert.strictEqual(m2.merged, true);
+  assert.deepStrictEqual(m2.replaced, [0]);
+  assert.ok(m2.shapes[0].fill && m2.shapes[0].fill.type === 'solid', 'open stroke target converted to filled region');
+  assert.strictEqual(m2.shapes[0].fill.color, '#cc0000');
+  assert.strictEqual(openTarget.closed, undefined, 'open target untouched');
+
+  // No target: returns a standalone ribbon shape rather than a raw open stroke.
+  const m3 = SH.mergeStrokeIntoShapes([], [], stroke, { points: stroke.p, ribbonSteps: 3, steps: 8 });
+  assert.strictEqual(m3.ok, true);
+  assert.strictEqual(m3.merged, false);
+  assert.deepStrictEqual(m3.replaced, []);
+  assert.strictEqual(m3.shapes.length, 1);
+  assert.strictEqual(m3.shapes[0].closed, true);
+  assert.strictEqual(m3.shapes[0].fill.color, '#ff0000');
+
+  // Explicit selection targets that shape even when the stroke is elsewhere (union may be multi-part).
+  const far = rectShape(0, 0, 40, 40, { c: '#111', w: 2, fill: { type: 'solid', color: '#eeeeee' } });
+  const farStroke = { p: [[200, 100], [260, 100]], c: '#333', w: 8, cap: 'round' };
+  const m4 = SH.mergeStrokeIntoShapes([far], [0], farStroke, { points: farStroke.p, ribbonSteps: 2, steps: 6 });
+  assert.strictEqual(m4.ok, true);
+  assert.strictEqual(m4.merged, true);
+  assert.deepStrictEqual(m4.replaced, [0]);
+  assert.ok(m4.shapes.length >= 2, 'disjoint union yields multiple shapes');
+  assert.ok(m4.shapes.every(s => s.closed && s.fill && s.fill.color === '#eeeeee'));
+
+  // findMergeTargets finds shapes under stroke samples and ignores distant ones.
+  const targets = SH.findMergeTargets([rectShape(0, 0, 20, 20), rectShape(80, 80, 20, 20)], [[5, 5], [10, 10], [15, 15]], 4);
+  assert.deepStrictEqual(targets, [0]);
+}
 console.log('shape-engine tests OK');

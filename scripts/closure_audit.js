@@ -244,7 +244,7 @@ const FEATURES = [
 
 /* Final "Definition of top-level / Animate-class" checklist, verified item by item. */
 const DEFINITION = [
-  { mark: '~', text: 'Vector shapes with fills/gradients/booleans edit losslessly and export as vectors.', note: 'Fills, gradients, booleans, path editing, SVG import/export and shape tween are verified; ink-bottle/merge modes, full variable-width vector brush, animated SVG and vectorization of every overlay remain partial (queues 15-20).' },
+  { mark: '~', text: 'Vector shapes with fills/gradients/booleans edit losslessly and export as vectors.', note: 'Fills, gradients, booleans, path editing, SVG import/export, optional SVG optimizer, tweened animated SVG with flipbook fallback and shape tween are verified; ink-bottle/merge modes, full variable-width vector brush, approximate SVG pattern/mask/filter fidelity and vectorization of every overlay remain partial (queues 15-20).' },
   { mark: '~', text: 'Symbols/library and live nested timelines drive multiple instances.', note: 'Symbol definitions, instances, library panel and edit-in-place are verified; full Animate symbol authoring/button runtime behavior and legacy nested replacement remain partial (queues 3-7).' },
   { mark: '~', text: 'Timeline supports folders, guides, masks, labels, motion/shape tweens, custom easing, editable paths.', note: 'Folders, masks, labels, motion editor, easing, shape tween v2 and range ops are verified; motion tween objects/classic controls, on-stage path editing, motion-editor completion and keyed multi-clip sound layers/Stop-target semantics remain partial (queues 11, 13-14).' },
   { mark: '~', text: 'General skeletal/mesh rigging with weighted deformation.', note: 'Stickman rig, bone layers, IK/pin behavior, rig templates, warp-mesh/weight foundations and rig export are verified; general production skeleton/skinning and full mesh/envelope rigging remain partial (queues 22-27).' },
@@ -258,7 +258,7 @@ const DEFINITION = [
 
 const RESIDUAL_GROUPS = [
   { area: 'Timeline and animation', queues: '11, 13, 14', gap: 'Motion-editor bulk completion, motion-tween objects/classic controls, on-stage editable motion path, and keyed multi-clip sound layers/Stop-target semantics beyond the single-clip sync-mode model.' },
-  { area: 'Vector and SVG', queues: '15-20', gap: 'Full variable-width vector brush editor, ink-bottle/merge/object drawing completion, animated SVG export, SVG fidelity edge cases and full vectorized overlays.' },
+  { area: 'Vector and SVG', queues: '15-20', gap: 'Full variable-width vector brush editor, ink-bottle/merge/object drawing completion, approximate SVG mask/pattern/filter parity, color/gradient-stop SMIL animation and full vectorized overlays.' },
   { area: 'Rigging', queues: '22-27', gap: 'General production skeleton/skinning, IK constraint/pole polish, full mesh/envelope/weight workflow and complete rig export parity.' },
   { area: 'Text, filters, camera/VFX', queues: '28-33', gap: 'Full dynamic/input/path text and font embedding, advanced color/filter parity, true 3D camera/export parity and optional multi-pass bloom/window fracture/camera spring stretch items.' },
   { area: 'Audio', queues: '14, 35-36', gap: 'DAW-style continuous scrub/transport polish, keyed multi-clip sound layers with Stop-target behavior, and full offline-alignment parity (shared offline mixdown, alignment pass and single-clip sync-mode scheduling are in place).' },
