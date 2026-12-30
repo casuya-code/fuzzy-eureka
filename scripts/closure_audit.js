@@ -95,7 +95,7 @@ const FEATURES = [
   {
     area: 'Audio tracks, FX clips, mixer/solo/fade/trim, waveform regions/cues', queues: '34',
     modules: ['js/app/07-stamps-fx-backdrops.js', 'js/app/17-audio-mix.js', 'js/app/31-audio-hit-marker.js'],
-    manual: ['Dialogue / Music / Fx track', 'Audio Waveform', 'Per-track sync modes (queue 14 pass 2)', 'Per-track audio mixer (Solo / Fade / Trim)', 'Waveform region/loop (queue 34 pass 2)', 'Waveform cue editing'],
+    manual: ['Dialogue / Music / Fx track', 'Audio Waveform', 'Per-track sync modes (queue 14 pass 2)', 'Multi-clip keyed sound layers + Stop targets (queue 14 pass 3)', 'Per-track audio mixer (Solo / Fade / Trim)', 'Waveform region/loop (queue 34 pass 2)', 'Waveform cue editing'],
     master: ['audio', 'waveform'], kb: ['audio', 'waveform'],
     node: ['test_audio_mix.js'], browser: ['smoke_waveform_region_pass2.py', 'test_playback_export.py']
   },
@@ -317,7 +317,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-29.210')) errors.push('Master guide does not reference manual version 2026-12-29.210');
+  if (!master.includes('2026-12-29.211')) errors.push('Master guide does not reference manual version 2026-12-29.211');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

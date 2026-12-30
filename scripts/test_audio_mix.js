@@ -299,4 +299,109 @@ assert.strictEqual(AM.slice(cSync, 0.2, 5, 'event').silent, false);
 approx(AM.slice(cSync, 0.2, 5, 'event').at, 0.8);
 approx(AM.slice(cSync, 0, 5, 'event').at, 1);
 
+// ---------------- Multi-clip cues + keyed gain/pan + Stop targets (post-57 C3) ----------------
+// normCue: sanitises fields, tolerates legacy 0..100 gain, normalises key lists.
+{
+  const c = AM.normCue({
+    name: 'A', srcKey: 'auD', start: 2, trimIn: 1, dur: 4, gain: 50,
+    fadeIn: 0.5, fadeOut: 1, pan: 0.25, keys: [{ t: 2, v: 1 }, { t: 0, v: 0 }, { t: 2, v: 0.5 }, { t: -1, v: 9 }, null],
+    panKeys: [{ t: 1, v: 2 }, { t: 0, v: -2 }], sync: 'STREAM', stopTarget: 7
+  }, 'd', 0);
+  approx(c.gain, 0.5); approx(c.offset, 1); approx(c.dur, 4);
+  assert.deepStrictEqual(c.keys, [{ t: 0, v: 0 }, { t: 2, v: 0.5 }]);
+  assert.deepStrictEqual(c.panKeys, [{ t: 0, v: -1 }, { t: 1, v: 1 }]);
+  assert.strictEqual(c.sync, 'stream');
+  assert.strictEqual(c.stopTarget, '7');
+  assert.strictEqual(c.id, 'd-0-2000');
+  assert.strictEqual(AM.normCue(null, 'd', 0), null);
+  // duplicate ids get a suffix
+  const list = AM.normCueList([{ id: 'x', start: 0 }, { id: 'x', start: 1 }, { id: 'x', start: 2 }], 'd');
+  assert.deepStrictEqual(list.map(c => c.id), ['x', 'x-2', 'x-3']);
+  assert.deepStrictEqual(AM.normCueBank({ m: [{ id: 'm1', start: 0 }], z: [{ id: 'z' }] }), { m: [{ id: 'm1', name: '', start: 0, offset: 0, dur: 0, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false }] });
+}
+
+// Legacy single-clip scene migrates to one cue; explicit audioCues bank wins.
+{
+  const scene = {
+    auD: 'data:audio/wav;base64,AA==', auDur: 10, auName: 'Voice', d1: 1, dSync: 'stream',
+    amix: { d: { ti: 2, to: 1, fi: 0.5, fo: 0.25 } }
+  };
+  const cues = AM.sceneCues(scene, 'd');
+  assert.strictEqual(cues.length, 1);
+  assert.strictEqual(cues[0].id, 'legacy-d');
+  assert.strictEqual(cues[0].srcKey, 'auD');
+  assert.strictEqual(cues[0].sync, 'stream');
+  approx(cues[0].offset, 2);
+  approx(cues[0].dur, 7);
+  approx(cues[0].fadeIn, 0.5);
+  approx(cues[0].fadeOut, 0.25);
+  assert.strictEqual(AM.sceneCues(scene, 'm').length, 0);
+  const explicit = Object.assign({}, scene, { audioCues: { d: [{ id: 'c1', start: 3 }] } });
+  const ex = AM.sceneCues(explicit, 'd');
+  assert.strictEqual(ex.length, 1);
+  assert.strictEqual(ex[0].id, 'c1');
+}
+
+// cuePlan + gainAt with fades, keyed gain, pan automation and slice offset.
+{
+  const cue = AM.normCue({
+    id: 'a', start: 2, offset: 1, dur: 4, gain: 0.5, fadeIn: 0.5, fadeOut: 1, pan: 0.25,
+    keys: [{ t: 0, v: 0 }, { t: 2, v: 1 }, { t: 4, v: 0.5 }],
+    panKeys: [{ t: 0, v: -1 }, { t: 2, v: 1 }]
+  }, 'd', 0);
+  const p = AM.cuePlan(cue, { key: 'd', amix: AM.normAmix(null), vol: 0.8, delay: 1, sourceDur: 10, sceneDur: 20 });
+  assert.strictEqual(p.isCue, true);
+  approx(p.start, 3); approx(p.end, 7); approx(p.vol, 0.4);
+  approx(p.fi, 0.5); approx(p.fo, 1);
+  approx(p.delay, 2); // a - delay = source offset
+  approx(AM.gainAt(p, 3), 0);
+  approx(AM.gainAt(p, 4), 0.4 * 0.5); // fade-in done at 3.5, key at t-start=1 -> 0.5
+  approx(AM.gainAt(p, 5), 0.4); // key peak 1
+  approx(AM.gainAt(p, 6.5), 0.4 * 0.5 * 0.625); // fadeOut 0.5 remaining; key at 3.5s = 0.625
+  approx(AM.gainAt(p, 7), 0);
+  assert.deepStrictEqual(AM.breakpoints(p, 0, 20).map(x => x[0]), [3, 3.5, 5, 6, 7]);
+  const sl = AM.slice(p, 0, 20);
+  assert.strictEqual(sl.silent, false);
+  approx(sl.at, 3); approx(sl.dur, 4); approx(sl.offset, 1);
+  const sl2 = AM.slice(p, 4, 20);
+  approx(sl2.at, 0); approx(sl2.offset, 2);
+  approx(AM.panAt(p, 3), -1);
+  approx(AM.panAt(p, 4), 0);
+  approx(AM.panAt(p, 5), 1);
+  assert.deepStrictEqual(AM.panPoints(p, 3.5, 5.5), [[3.5, -0.5], [5, 1], [5.5, 1]]);
+}
+
+// Stop targets: stopTarget ends only the named earlier cue; bare stop ends all earlier cues.
+{
+  const cues = [
+    { id: 'a', start: 0, dur: 5, offset: 0, gain: 1 },
+    { id: 'b', start: 1, dur: 5, offset: 0, gain: 1 },
+    { id: 's1', start: 3, sync: 'stop', stopTarget: 'a' },
+    { id: 's2', start: 4.5, sync: 'stop' }
+  ];
+  const plans = AM.planCues({ key: 'd', cues, amix: null, vol: 1, delay: 0, sourceDur: 10, sceneDur: 20 });
+  assert.deepStrictEqual(plans.map(x => x.id), ['a', 'b']);
+  approx(plans[0].plan.start, 0); approx(plans[0].plan.end, 3); // ended by s1
+  approx(plans[1].plan.start, 1); approx(plans[1].plan.end, 4.5); // ended by bare s2
+  assert.strictEqual(plans[0].stoppedBy, 's1');
+  assert.strictEqual(plans[1].stoppedBy, 's2');
+  // stop targeting a missing/unknown cue leaves cues alone for that marker
+  const plans2 = AM.planCues({ key: 'd', cues: [{ id: 'a', start: 0, dur: 2 }, { id: 's', start: 1, sync: 'stop', stopTarget: 'nope' }], sourceDur: 10 });
+  approx(plans2[0].plan.end, 2);
+  // per-cue sync overrides the track mode; track mode applies when cue has none
+  const plans3 = AM.planCues({ key: 'd', mode: 'event', cues: [
+    { id: 'a', start: 2, dur: 2, sync: 'stream' },
+    { id: 'b', start: 0, dur: 2 }
+  ], sourceDur: 10, sceneDur: 10 });
+  const byId = Object.fromEntries(plans3.map(x => [x.id, x]));
+  assert.strictEqual(byId.a.mode, 'stream');
+  assert.strictEqual(byId.b.mode, 'event');
+  assert.strictEqual(AM.slice(byId.b.plan, 1, 10, byId.b.mode).silent, true);
+  assert.strictEqual(AM.slice(byId.a.plan, 3, 10, byId.a.mode).silent, false);
+  approx(AM.slice(byId.a.plan, 3, 10, byId.a.mode).offset, 1);
+  // sourceDurFor lets each cue carry its own decoded duration
+  const plans4 = AM.planCues({ key: 'd', cues: [{ id: 'x', start: 0, dur: 0 }, { id: 'y', start: 5, dur: 0 }], sourceDurFor: c => c.id === 'x' ? 2 : 4, sceneDur: 20 });
+  assert.deepStrictEqual(plans4.map(x => [x.id, x.plan.end]), [['x', 2], ['y', 9]]);
+}
+
 console.log('Audio mix engine tests OK.');

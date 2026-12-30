@@ -17,6 +17,272 @@
   function pos(v) { const n = +v; return Number.isFinite(n) && n > 0 ? n : 0; }
   function clamp01(v) { v = +v; return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; }
 
+  /* ---------------- Multi-clip sound layers (queue 14 / post-57 C3) ----------------
+     A track owns a list of cues in `scene.audioCues[key]`. Each cue is one placed sound clip:
+     { id, name, srcKey|src, start (scene sec), offset (source sec), dur (0 = to source end),
+       gain, fadeIn, fadeOut, pan, muted, sync, stopTarget, keys:[{t,v}], panKeys:[{t,v}] }
+     Keys are relative to the cue's placed start. Stop cues have sync:'stop' and either
+     stopTarget (a cue id on the same track) or empty stopTarget (stop all earlier cues).
+     Legacy single-clip scene fields (auD/d1/dSync...) migrate to a one-cue list. */
+
+  const LEGACY_KEYS = {
+    d: { data: 'auD', dur: 'auDur', delay: 'd1', name: 'auName', id: 'auId', sync: 'dSync', vol: 'dv', muted: 'dm', pan: 'dp' },
+    m: { data: 'au2D', dur: 'au2Dur', delay: 'd2', name: 'au2Name', id: 'au2Id', sync: 'mSync', vol: 'mv', muted: 'mm', pan: 'mpan' },
+    f: { data: 'au3D', dur: 'au3Dur', delay: 'd3', name: 'au3Name', id: 'au3Id', sync: 'fSync', vol: 'fv', muted: 'fm', pan: 'fp' }
+  };
+
+  function normCueKeys(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const k of list) {
+      if (!k) continue;
+      const t = +k.t, v = +k.v;
+      if (!Number.isFinite(t) || t < 0 || !Number.isFinite(v)) continue;
+      out.push({ t: Math.round(t * 1e6) / 1e6, v: v });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    const ded = [];
+    for (const k of out) {
+      if (ded.length && Math.abs(ded[ded.length - 1].t - k.t) < 1e-6) ded[ded.length - 1] = k;
+      else ded.push(k);
+    }
+    return ded;
+  }
+
+  /* Sample a sorted key list [{t,v}] at time t (linear between keys, holds first/last). */
+  function sampleKeys(keys, t, fallback) {
+    const fb = fallback == null ? 1 : +fallback;
+    if (!Array.isArray(keys) || !keys.length) return fb;
+    const tt = +t;
+    if (!Number.isFinite(tt)) return fb;
+    if (tt <= keys[0].t) return keys[0].v;
+    const last = keys[keys.length - 1];
+    if (tt >= last.t) return last.v;
+    for (let i = 1; i < keys.length; i++) {
+      if (tt <= keys[i].t) {
+        const a = keys[i - 1], b = keys[i];
+        const dt = b.t - a.t;
+        if (dt <= 1e-9) return b.v;
+        return a.v + (b.v - a.v) * ((tt - a.t) / dt);
+      }
+    }
+    return last.v;
+  }
+
+  function normCue(c, key, idx) {
+    if (!c || typeof c !== 'object') return null;
+    const start = pos(c.start);
+    let gain = c.gain == null ? 1 : num(c.gain, 1);
+    if (gain > 1.5) gain = gain / 100; // tolerate legacy 0..100 clip gains
+    const out = {
+      id: String(c.id || ''),
+      name: String(c.name || ''),
+      start: start,
+      offset: pos(c.offset != null ? c.offset : c.trimIn),
+      dur: pos(c.dur),
+      gain: Math.max(0, gain),
+      fadeIn: pos(c.fadeIn != null ? c.fadeIn : c.fadeInSec),
+      fadeOut: pos(c.fadeOut != null ? c.fadeOut : c.fadeOutSec),
+      pan: Math.max(-1, Math.min(1, num(c.pan, 0))),
+      muted: !!c.muted
+    };
+    if (!out.id) out.id = (key || 'd') + '-' + (idx || 0) + '-' + Math.round(start * 1000);
+    if (c.sync != null && c.sync !== '') out.sync = normSync(c.sync);
+    if (typeof c.srcKey === 'string' && c.srcKey) out.srcKey = c.srcKey;
+    if (typeof c.src === 'string' && c.src) out.src = c.src;
+    if (typeof c.d === 'string' && c.d && !out.src) out.src = c.d;
+    if (c.sourceDur != null && +c.sourceDur > 0) out.sourceDur = +c.sourceDur;
+    if (c.stopTarget != null && c.stopTarget !== '') out.stopTarget = String(c.stopTarget);
+    const keys = normCueKeys(c.keys);
+    if (keys.length) out.keys = keys.map(function (k) { return { t: k.t, v: Math.max(0, k.v) }; });
+    const panKeys = normCueKeys(c.panKeys);
+    if (panKeys.length) out.panKeys = panKeys.map(function (k) { return { t: k.t, v: Math.max(-1, Math.min(1, k.v)) }; });
+    return out;
+  }
+
+  function normCueList(list, key) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const used = {};
+    for (let i = 0; i < list.length; i++) {
+      const c = normCue(list[i], key || 'd', i);
+      if (!c) continue;
+      let id = c.id;
+      if (used[id]) {
+        let n = 2;
+        while (used[id + '-' + n]) n++;
+        id = id + '-' + n;
+        c.id = id;
+      }
+      used[id] = true;
+      out.push(c);
+    }
+    return out;
+  }
+
+  function normCueBank(box) {
+    const out = {};
+    if (!box || typeof box !== 'object') return out;
+    for (const k of KEYS) {
+      if (Array.isArray(box[k])) out[k] = normCueList(box[k], k);
+    }
+    return out;
+  }
+
+  /* Migrate a legacy single-clip track to one normalized cue (null if no clip). */
+  function legacyCue(scene, key) {
+    const L = LEGACY_KEYS[key];
+    if (!scene || !L || !scene[L.data]) return null;
+    const tr = normAmix(scene.amix)[key];
+    const durMeta = pos(scene[L.dur]);
+    const dur = durMeta > 0 ? Math.max(0, durMeta - tr.ti - tr.to) : 0;
+    const cue = {
+      id: 'legacy-' + key,
+      name: scene[L.name] || (key === 'd' ? 'Dialogue' : key === 'm' ? 'Music' : 'Effects'),
+      start: 0,
+      offset: tr.ti,
+      dur: dur,
+      gain: 1,
+      fadeIn: tr.fi,
+      fadeOut: tr.fo,
+      pan: 0,
+      muted: false,
+      srcKey: L.data,
+      sync: normSync(scene[L.sync]),
+      sourceDur: durMeta
+    };
+    return normCue(cue, key, 0);
+  }
+
+  /* Cue list for a track: explicit scene.audioCues[key] wins, else migrated legacy clip. */
+  function sceneCues(scene, key) {
+    if (!scene) return [];
+    const box = scene.audioCues && typeof scene.audioCues === 'object' ? scene.audioCues : null;
+    if (box && Array.isArray(box[key])) return normCueList(box[key], key);
+    const lg = legacyCue(scene, key);
+    return lg ? [lg] : [];
+  }
+
+  /* Resolve stop cues: each stop cue truncates its target cue (by id) or every earlier cue
+     on the track when stopTarget is empty. Returns audible (non-stop) items with stopAt / stoppedBy. */
+  function resolveCues(cues, key) {
+    const list = normCueList(cues || [], key || 'd');
+    const items = list.map(function (c) { return { cue: c, stopAt: null, stoppedBy: null }; });
+    const byId = {};
+    for (const it of items) byId[it.cue.id] = it;
+    const ordered = items.slice().sort(function (a, b) { return a.cue.start - b.cue.start; });
+    for (const it of ordered) {
+      if (it.cue.sync !== 'stop') continue;
+      const stopAt = it.cue.start;
+      if (it.cue.stopTarget) {
+        const target = byId[it.cue.stopTarget];
+        if (target && target !== it && target.cue.sync !== 'stop' && target.cue.start <= stopAt + 1e-9) {
+          if (target.stopAt == null || stopAt < target.stopAt) { target.stopAt = stopAt; target.stoppedBy = it.cue.id; }
+        }
+      } else {
+        for (const prev of ordered) {
+          if (prev === it) break;
+          if (prev.cue.sync === 'stop') continue;
+          if (prev.cue.start <= stopAt + 1e-9) {
+            if (prev.stopAt == null || stopAt < prev.stopAt) { prev.stopAt = stopAt; prev.stoppedBy = it.cue.id; }
+          }
+        }
+      }
+    }
+    return {
+      items: items.filter(function (it) { return it.cue.sync !== 'stop'; }),
+      stops: items.filter(function (it) { return it.cue.sync === 'stop'; }),
+      all: items
+    };
+  }
+
+  /* Plan a single cue clip. o = {key, amix, muted, vol, trackVol, delay, sourceDur, sceneDur,
+     afIn, afOut, stopAt, stoppedBy}. Placement starts at delay + cue.start; cue.offset is the
+     source head; cue.dur limits the source window (0 = to source end); keys are relative to start. */
+  function cuePlan(cue, o) {
+    o = o || {};
+    const c = (cue && typeof cue === 'object' && cue.id != null && cue.pan != null) ? cue : normCue(cue, o.key, 0);
+    if (!c) return null;
+    const key = KEYS.indexOf(o.key) >= 0 ? o.key : 'd';
+    const amix = normAmix(o.amix);
+    const tr = amix[key];
+    const muted = !!(o.muted || c.muted);
+    const aud = audible(amix, key, muted);
+    const trackVol = Math.max(0, num(o.trackVol == null ? 1 : o.trackVol, 1));
+    const vol = Math.max(0, num(o.vol, 1)) * trackVol * Math.max(0, num(c.gain, 1));
+    const delay = pos(o.delay);
+    const sceneDur = pos(o.sceneDur);
+    const afIn = pos(o.afIn);
+    const afOut = pos(o.afOut);
+    const sourceDur = pos(o.sourceDur != null ? o.sourceDur : (c.sourceDur != null ? c.sourceDur : 0));
+    const start = delay + c.start;
+    let avail = sourceDur > 0 ? Math.max(0, sourceDur - c.offset) : 0;
+    let len = c.dur > 0 ? Math.min(c.dur, avail) : avail;
+    let end = start + len;
+    if (sceneDur > 0) end = Math.min(end, sceneDur);
+    if (o.stopAt != null && Number.isFinite(+o.stopAt)) end = Math.min(end, +o.stopAt);
+    const empty = !(sourceDur > 0) || !(end > start + 1e-9);
+    const span = Math.max(0, end - start);
+    const fi = Math.min(pos(c.fadeIn), span);
+    const fo = Math.min(pos(c.fadeOut), Math.max(0, span - fi));
+    return {
+      key: key,
+      cueId: c.id,
+      isCue: true,
+      sync: c.sync || null,
+      audible: aud && !empty,
+      muted: muted,
+      empty: empty,
+      vol: vol,
+      delay: start - c.offset,
+      start: start,
+      end: end,
+      sceneDur: sceneDur,
+      afIn: afIn,
+      afOut: afOut,
+      ti: c.offset,
+      to: 0,
+      fi: fi,
+      fo: fo,
+      solo: tr.solo,
+      sourceDur: sourceDur,
+      anySolo: anySolo(amix),
+      pan: Math.max(-1, Math.min(1, num(c.pan, 0))),
+      keys: Array.isArray(c.keys) && c.keys.length ? c.keys.slice() : null,
+      panKeys: Array.isArray(c.panKeys) && c.panKeys.length ? c.panKeys.slice() : null,
+      stoppedBy: o.stoppedBy || null
+    };
+  }
+
+  /* Plan every cue on a track (stop markers resolved). o = {key, cues, amix, muted, vol, delay,
+     sourceDur, sourceDurFor(cue), sceneDur, afIn, afOut, mode}. Returns [{id, cue, plan, mode, stoppedBy}]. */
+  function planCues(o) {
+    o = o || {};
+    const key = KEYS.indexOf(o.key) >= 0 ? o.key : 'd';
+    const pool = normCueList(o.cues || [], key);
+    const res = resolveCues(pool, key);
+    const delay = pos(o.delay);
+    const out = [];
+    for (const it of res.items) {
+      const c = it.cue;
+      let srcDur = null;
+      if (typeof o.sourceDurFor === 'function') {
+        try { srcDur = o.sourceDurFor(c); } catch (e) { srcDur = null; }
+      }
+      if (srcDur == null || !(srcDur > 0)) srcDur = o.sourceDur != null ? o.sourceDur : (c.sourceDur || 0);
+      const stopAt = it.stopAt != null ? delay + it.stopAt : null;
+      const plan = cuePlan(c, {
+        key: key, amix: o.amix, muted: o.muted, vol: o.vol, trackVol: o.trackVol,
+        delay: delay, sourceDur: srcDur, sceneDur: o.sceneDur, afIn: o.afIn, afOut: o.afOut,
+        stopAt: stopAt, stoppedBy: it.stoppedBy
+      });
+      if (!plan) continue;
+      const mode = c.sync || (o.mode != null ? normSync(o.mode) : 'stream');
+      out.push({ id: c.id, cue: c, plan: plan, mode: mode, stoppedBy: it.stoppedBy });
+    }
+    return out;
+  }
+
   function normTrack(t) {
     t = t || {};
     return {
@@ -102,7 +368,39 @@
     if (p.fo > 0 && t > p.end - p.fo) g *= clamp01((p.end - t) / p.fo);
     if (p.afIn > 0 && t < p.afIn) g *= clamp01(t / p.afIn);
     if (p.afOut > 0 && p.sceneDur > 0 && t > p.sceneDur - p.afOut) g *= clamp01((p.sceneDur - t) / p.afOut);
+    if (Array.isArray(p.keys) && p.keys.length) g *= Math.max(0, sampleKeys(p.keys, t - p.start, 1));
     return Math.max(0, g);
+  }
+
+  /* Effective pan at scene time t for a cue plan (base p.pan plus optional panKeys automation). */
+  function panAt(p, t) {
+    if (!p) return 0;
+    const base = Math.max(-1, Math.min(1, num(p.pan, 0)));
+    if (Array.isArray(p.panKeys) && p.panKeys.length) {
+      return Math.max(-1, Math.min(1, sampleKeys(p.panKeys, (+t) - p.start, base)));
+    }
+    return base;
+  }
+
+  /* Pan breakpoints (scene time, pan) over [from, to] included in the plan window. */
+  function panPoints(p, from, to) {
+    if (!p || !Array.isArray(p.panKeys) || !p.panKeys.length) return [];
+    const f = Math.max(0, num(from, 0));
+    const tt = Number.isFinite(+to) ? +to : (p.sceneDur > 0 ? p.sceneDur : p.end);
+    const a = Math.max(p.start, f);
+    const b = Math.min(p.end, tt);
+    if (!(b >= a - 1e-9)) return [];
+    const pts = [a, b];
+    for (const k of p.panKeys) {
+      const kt = p.start + k.t;
+      if (kt > a + 1e-9 && kt < b - 1e-9) pts.push(kt);
+    }
+    pts.sort(function (x, y) { return x - y; });
+    const uniq = [];
+    for (const t of pts) {
+      if (!uniq.length || t - uniq[uniq.length - 1] > 1e-6) uniq.push(t);
+    }
+    return uniq.map(function (t) { return [Math.round(t * 1e6) / 1e6, Math.round(panAt(p, t) * 1e6) / 1e6]; });
   }
 
   /* Breakpoints (scene time, gain) over [from, to] clipped to the plan's active window,
@@ -120,6 +418,9 @@
     if (p.fo > 0) push(p.end - p.fo);
     if (p.afIn > 0) push(p.afIn);
     if (p.afOut > 0 && p.sceneDur > 0) push(p.sceneDur - p.afOut);
+    if (Array.isArray(p.keys) && p.keys.length) {
+      for (const k of p.keys) push(p.start + k.t);
+    }
     times.sort(function (x, y) { return x - y; });
     const uniq = [];
     for (const t of times) {
@@ -400,6 +701,18 @@
     plan: plan,
     clipPlan: clipPlan,
     gainAt: gainAt,
+    panAt: panAt,
+    panPoints: panPoints,
+    sampleKeys: sampleKeys,
+    normCueKeys: normCueKeys,
+    normCue: normCue,
+    normCueList: normCueList,
+    normCueBank: normCueBank,
+    legacyCue: legacyCue,
+    sceneCues: sceneCues,
+    resolveCues: resolveCues,
+    cuePlan: cuePlan,
+    planCues: planCues,
     breakpoints: breakpoints,
     slice: slice,
     frameTime: frameTime,
@@ -636,6 +949,12 @@
   function hasSceneAudio(scene) {
     if (!scene) return false;
     if (scene.auD || scene.au2D || scene.au3D) return true;
+    if (scene.audioCues && typeof scene.audioCues === 'object') {
+      for (const k of ['d', 'm', 'f']) {
+        const list = scene.audioCues[k];
+        if (Array.isArray(list) && list.some(function (c) { return c && (c.src || c.srcKey || c.d) && c.sync !== 'stop'; })) return true;
+      }
+    }
     const fx = scene.fx || [];
     for (let i = 0; i < fx.length; i++) if (fx[i] && (fx[i].d || fx[i].b)) return true;
     const cues = scene._sceneScript && scene._sceneScript.audioCues;
@@ -721,11 +1040,25 @@
         else gn.gain.linearRampToValueAtTime(gv, tt);
       }
     };
-    const scheduleSlice = function (buf, sl, pan, baseT) {
+    const scheduleSlice = function (buf, sl, pan, baseT, panPtsAbs, fromScene) {
       const src = off.createBufferSource(); src.buffer = buf;
       const gn = off.createGain();
       scheduleGain(gn, sl.points, baseT);
-      src.connect(gn); addPan(gn, pan);
+      src.connect(gn);
+      const basePan = Math.max(-1, Math.min(1, +pan || 0));
+      if (off.createStereoPanner && Array.isArray(panPtsAbs) && panPtsAbs.length > 1) {
+        const pn = off.createStereoPanner();
+        const fs = +fromScene || 0;
+        for (let pi = 0; pi < panPtsAbs.length; pi++) {
+          const tt = Math.max(0, Math.min(total, baseT + Math.max(0, panPtsAbs[pi][0] - fs)));
+          const pv = Math.max(-1, Math.min(1, +panPtsAbs[pi][1] || 0));
+          if (pi === 0) pn.pan.setValueAtTime(pv, tt);
+          else pn.pan.linearRampToValueAtTime(pv, tt);
+        }
+        gn.connect(pn); pn.connect(off.destination);
+      } else {
+        addPan(gn, basePan);
+      }
       const outAt = baseT + sl.at;
       const startAt = qSamp(outAt);
       const stopAt = qSamp(outAt + sl.dur);
@@ -745,8 +1078,36 @@
         { u: s.au3D, key: 'f', d: s.d3 || 0, vol: (s.fv == null ? 70 : s.fv) / 100, muted: !!s.fm, pan: (+s.fp || 0) / 100 }
       ];
       for (const t of trk) {
-        if (!t.u) continue;
         if (!AM.audible(amix, t.key, t.muted)) continue;
+        const cueDefs = (s.audioCues && Array.isArray(s.audioCues[t.key])) ? AM.normCueList(s.audioCues[t.key], t.key) : null;
+        if (cueDefs) {
+          // Multi-clip cue track: decode each cue source once, plan with stop-target resolution.
+          const bufs = {}, bufByCue = {}, srcCache = {};
+          for (const c of cueDefs) {
+            if (c.sync === 'stop') continue;
+            const src = c.src || (c.srcKey && s[c.srcKey]) || '';
+            if (!src) continue;
+            if (!(src in srcCache)) srcCache[src] = await decodeDataUri(off, src);
+            const b = srcCache[src];
+            if (b) { bufs[src] = b; bufByCue[c.id] = b; }
+          }
+          const syncKey = t.key === 'd' ? 'dSync' : t.key === 'm' ? 'mSync' : 'fSync';
+          const plans = AM.planCues({
+            key: t.key, cues: cueDefs, amix: amix, muted: t.muted, vol: t.vol, delay: t.d,
+            sceneDur: sceneDur, afIn: afIn, afOut: afOut, mode: AM.normSync(s[syncKey]),
+            sourceDurFor: function (c) { const b = bufByCue[c.id]; return b ? b.duration : 0; }
+          });
+          for (const item of plans) {
+            const buf = bufByCue[item.id];
+            if (!buf) continue;
+            const sl = AM.slice(item.plan, r.from, r.from + r.dur, item.mode);
+            if (sl.silent) continue;
+            const pp = AM.panPoints(item.plan, r.from, r.from + r.dur);
+            scheduleSlice(buf, sl, t.pan, T0, pp.length > 1 ? pp : null, r.from);
+          }
+          continue;
+        }
+        if (!t.u) continue;
         const buf = await decodeDataUri(off, t.u);
         if (!buf) continue;
         const plan = AM.plan({ key: t.key, amix: amix, muted: t.muted, vol: t.vol, delay: t.d, sourceDur: buf.duration, sceneDur: sceneDur, afIn: afIn, afOut: afOut });

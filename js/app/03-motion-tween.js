@@ -364,10 +364,90 @@ function playAud(t,d1=+$('d1').value||0,d2=+$('d2').value||0,d3=+$('d3').value||
     {el:(typeof aud2!=='undefined'?aud2:null), d:d2, kind:'m', g:(typeof G2!=='undefined'?G2:null), voice:null},
     {el:(typeof aud3!=='undefined'?aud3:null), d:d3, kind:'f', g:(typeof G3!=='undefined'?G3:null), voice:(window.G3V||null)}
   ];
+  function stopCueNodes(){
+    const list=window.__cuePreviewNodes||[];
+    for(const n of list){
+      try{ if(n.el){ n.el.pause(); } }catch(_){}
+      try{ if(n.gain && n.gain.disconnect) n.gain.disconnect(); }catch(_){}
+      try{ if(n.pan && n.pan.disconnect) n.pan.disconnect(); }catch(_){}
+      try{ if(n.src){ n.src.disconnect(); } }catch(_){}
+    }
+    window.__cuePreviewNodes=[];
+  }
+  try{ stopCueNodes(); }catch(_){}
+  function durMetaForCue(kind){ return kind==='d'?cs&&cs.auDur:kind==='m'?cs&&cs.au2Dur:cs&&cs.au3Dur; }
+  function scheduleCueTrackPreview(kind, cues, trDelay){
+    const plans=AM.planCues({
+      key:kind, cues:cues, amix:amix, muted:readMuted(kind), vol:readVol(kind), delay:trDelay,
+      sceneDur:sceneDur, afIn:afIn, afOut:afOut, mode:_syncMode(kind),
+      sourceDurFor:function(c){ return c.sourceDur||durMetaForCue(kind)||0; }
+    });
+    const withACX=(typeof ACX!=='undefined'&&!!ACX);
+    const panBase=kind==='d'?((cs&&+cs.dp||0)/100):kind==='m'?((cs&&+cs.mpan||0)/100):((cs&&+cs.fp||0)/100);
+    for(const item of plans){
+      const c=item.cue, p=item.plan;
+      if(!p.audible) continue;
+      if(item.mode==='stop') continue;
+      const src=c.src||(c.srcKey&&cs&&cs[c.srcKey])||(kind==='d'?(cs&&cs.auD):kind==='m'?(cs&&cs.au2D):(cs&&cs.au3D))||'';
+      if(!src) continue;
+      const toT=sceneDur>0?sceneDur:p.end;
+      const sl=AM.slice(p,Math.max(0,t),toT,item.mode);
+      if(sl.silent) continue;
+      let el=null;
+      try{ el=new Audio(); el.preload='auto'; el.src=src; }catch(_){ el=null; }
+      if(!el) continue;
+      let srcNode=null,gn=null,pn=null;
+      if(withACX){
+        try{
+          srcNode=ACX.createMediaElementSource(el);
+          gn=ACX.createGain();
+          srcNode.connect(gn);
+          if(ACX.createStereoPanner){ pn=ACX.createStereoPanner(); gn.connect(pn); pn.connect(ACX.destination); }
+          else gn.connect(ACX.destination);
+          const baseNow=now;
+          // gain envelope points are relative to slice start (t)
+          for(let pi=0;pi<sl.points.length;pi++){
+            const pt=sl.points[pi]; const tt=Math.max(baseNow, baseNow+pt[0]); const gv=Math.max(0,+pt[1]||0);
+            if(pi===0) gn.gain.setValueAtTime(gv, tt); else gn.gain.linearRampToValueAtTime(gv, tt);
+          }
+          if(pn){
+            const basePan=Math.max(-1,Math.min(1,panBase+AM.panAt(p,t)));
+            pn.pan.setValueAtTime(basePan, baseNow);
+            const pp=AM.panPoints(p,Math.max(0,t),toT);
+            for(let pi=0;pi<pp.length;pi++){
+              const tt=Math.max(baseNow, baseNow+Math.max(0,pp[pi][0]-Math.max(0,t)));
+              const pv=Math.max(-1,Math.min(1,panBase+pp[pi][1]));
+              if(pi===0) pn.pan.setValueAtTime(pv, tt); else pn.pan.linearRampToValueAtTime(pv, Math.max(baseNow,tt));
+            }
+          }
+          const startAt=Math.max(0,sl.at*1000);
+          const beg=()=>{ try{ el.currentTime=Math.max(0,sl.offset); }catch(_){} try{ el.play().catch(()=>{}); }catch(_){} };
+          if(startAt<=20) beg(); else adt.push(setTimeout(beg,startAt));
+          if(sl.dur>0) adt.push(setTimeout(()=>{ try{ el.pause(); }catch(_){} }, (sl.at+sl.dur)*1000+80));
+        }catch(_){ try{ el.volume=Math.min(1,readVol(kind)); }catch(__){} }
+      } else {
+        try{
+          el.volume=Math.min(1, Math.max(0, readVol(kind)*(p.vol/readVol(kind)||1)));
+          const startAt=Math.max(0,sl.at*1000);
+          const beg=()=>{ try{ el.currentTime=Math.max(0,sl.offset); }catch(_){} try{ el.play().catch(()=>{}); }catch(_){} };
+          if(startAt<=20) beg(); else adt.push(setTimeout(beg,startAt));
+          if(sl.dur>0) adt.push(setTimeout(()=>{ try{ el.pause(); }catch(_){} }, (sl.at+sl.dur)*1000+80));
+        }catch(_){}
+      }
+      (window.__cuePreviewNodes=window.__cuePreviewNodes||[]).push({el:el,gain:gn,pan:pn,src:srcNode});
+    }
+  }
+  window.__stopCuePreview=stopCueNodes;
   for(const tr of tracks){
     const a=tr.el;
     if(!a) continue;
     const kind=tr.kind;
+    if(cs&&cs.audioCues&&Array.isArray(cs.audioCues[kind])){
+      try{ a.pause(); }catch(_){}
+      try{ clearNode(tr.g); }catch(_){}
+      scheduleCueTrackPreview(kind, cs.audioCues[kind], tr.d||0);
+      continue;
+    }
     const hasSrc=!!(a.getAttribute&&a.getAttribute('src'));
     if(kind!=='f' && !hasSrc){
       try{a.pause()}catch(e){}
@@ -631,6 +711,7 @@ window.__stopAudition=function(silent,previewOnly){
     try{ aud.pause(); }catch(_){ }
     try{ aud2.pause(); }catch(_){ }
     try{ aud3.pause(); }catch(_){ }
+    try{ if(window.__stopCuePreview) window.__stopCuePreview(); }catch(_){ }
     try{ if(typeof window.__syncTransportUI==='function') window.__syncTransportUI(); }catch(_){ }
     if(!silent){ try{ if(typeof drawWave==='function') drawWave(); }catch(_){ } }
   }catch(_){ }

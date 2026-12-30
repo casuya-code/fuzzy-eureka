@@ -177,6 +177,15 @@
     if (!isObj(s.up)) s.up = {};
     s.components = safeComponents(s.components);
     s.inputs = safeInputs(s.inputs);
+    if (s.audioCues !== undefined) {
+      if (!isObj(s.audioCues)) { delete s.audioCues; }
+      else if (root.AvaAudioMix && typeof root.AvaAudioMix.normCueBank === 'function') s.audioCues = root.AvaAudioMix.normCueBank(s.audioCues);
+      else {
+        var cleanCues = {};
+        ['d', 'm', 'f'].forEach(function (k) { if (isArr(s.audioCues[k])) cleanCues[k] = s.audioCues[k].filter(isObj); });
+        s.audioCues = cleanCues;
+      }
+    }
     return s;
   }
 

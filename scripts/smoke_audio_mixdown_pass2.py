@@ -309,6 +309,59 @@ def main():
            and range_event['early'] < 0.005 and range_start['early'] < 0.005 and range_stop['early'] < 0.005,
            {'stream': range_stream, 'event': range_event, 'start': range_start, 'stop': range_stop})
 
+        # ---- post-57 C3: multi-clip cue tracks, keyed gain, Stop-target, persistence ----
+        cue_src = sine_wav_data_uri(0.6, 0.5, 440)
+        cue_res = page.evaluate("""async ({src}) => {
+          const AM = window.AvaAudioMix;
+          const s = SC[si];
+          s._sceneScript = null; s.fx = []; FX = [];
+          s.auD = ''; s.au = ''; s.au2D = ''; s.au2 = ''; s.au3D = ''; s.au3 = '';
+          s.d1 = 0; s.d2 = 0; s.d3 = 0; s.dSync = 'stream'; s.dv = 100; s.mv = 40; s.fv = 70;
+          s.dm = false; s.mm = false; s.fm = false; s.dp = 0; s.mpan = 0; s.fp = 0;
+          s.afIn = 0; s.afOut = 0; s.amix = null;
+          s.frames.forEach((f, i) => { f.h = i === 0 ? 2 : 1; }); s.fps = 10;
+          s.audioCues = {
+            d: [
+              { id: 'A', name: 'Tone A', src: src, start: 0, dur: 0.5, gain: 1, keys: [{t: 0, v: 0}, {t: 0.2, v: 1}, {t: 0.4, v: 1}] },
+              { id: 'B', name: 'Tone B', src: src, start: 0.3, dur: 0.2, gain: 0.5 },
+              { id: 'S', name: 'Stop A', start: 0.4, sync: 'stop', stopTarget: 'A' }
+            ]
+          };
+          const has = AM.hasSceneAudio(s);
+          const mix = await AM.renderOfflineMix([{s, a: 0, b: 9}], {sampleRate: 48000});
+          if (!mix) return { has, mix: null };
+          const ch = mix.getChannelData(0), sr = mix.sampleRate;
+          const peak = (t0, t1) => {
+            let pk = 0; const i0 = Math.max(0, Math.round(t0 * sr)), i1 = Math.min(ch.length, Math.round(t1 * sr));
+            for (let i = i0; i < i1; i++) pk = Math.max(pk, Math.abs(ch[i]));
+            return pk;
+          };
+          const out = {
+            has, dur: mix.duration,
+            k0: peak(0.02, 0.08), k1: peak(0.18, 0.28),
+            aCut: peak(0.42, 0.48), tail: peak(0.56, 0.68)
+          };
+          // Persistence: pack/packAsync scene field + unpack restore.
+          const packed = pack();
+          const sc0 = packed.scenes && packed.scenes[0];
+          const pCues = sc0 && sc0.audioCues && Array.isArray(sc0.audioCues.d) ? sc0.audioCues.d.length : 0;
+          await unpack(packed);
+          const after = SC[si].audioCues && Array.isArray(SC[si].audioCues.d) ? SC[si].audioCues.d : [];
+          out.pCues = pCues;
+          out.uCues = after.length;
+          out.uStop = after.some(c => c.id === 'S' && c.sync === 'stop' && c.stopTarget === 'A');
+          out.uKeys = after.some(c => c.id === 'A' && Array.isArray(c.keys) && c.keys.length === 3);
+          return out;
+        }""", {'src': cue_src})
+        ok('cue track: keyed gain ramps in early vs full, stop target truncates A, tail is silent after cues',
+           cue_res and cue_res.get('mix', True) is not False and cue_res.get('has') is True
+           and cue_res['k0'] < cue_res['k1'] * 0.75 and cue_res['k1'] > 0.2
+           and cue_res['aCut'] > 0.05 and cue_res['aCut'] < cue_res['k1']
+           and cue_res['tail'] < 0.01, cue_res)
+        ok('cue bank persists through pack/unpack with stop target and gain keys',
+           cue_res and cue_res.get('pCues') == 3 and cue_res.get('uCues') == 3
+           and cue_res.get('uStop') is True and cue_res.get('uKeys') is True, cue_res)
+
         page.evaluate("() => { window.show = window.__origShow; if (window.__stopAudition) window.__stopAudition(true); }")
         ok('no page errors', not errors, errors[:5])
         browser.close()
