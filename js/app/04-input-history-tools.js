@@ -178,7 +178,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
   if(window.__isLayerLocked ? window.__isLayerLocked(cur.l) : LM[cur.l].lock){flash('Layer is locked');return}
   if(window._sceneIsProcedural&&window._sceneIsProcedural()){if(window.__procSceneWarn)window.__procSceneWarn();return}
   if(tool=='smear'&&window.__gapSmearDown&&window.__gapSmearDown(p))return;
-  if(tool=='vec'&&window.__upgradeVecDown&&window.__upgradeVecDown(p))return;
+  if((tool=='vec'||tool=='width')&&window.__upgradeVecDown&&window.__upgradeVecDown(p))return;
   let coachResult=null;
   if(directorCoach&&directorCoach.currentStep){
     const coachStep=directorCoach.currentStep;

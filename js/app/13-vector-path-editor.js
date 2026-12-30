@@ -108,9 +108,57 @@ function pathRender(target,m,fr,i,ox,oy){
   target.restore();return drew;
 }
 function pathDown(p){
-  if(tool!=='vec'||playing)return false;
+  if(tool!=='vec'&&tool!=='width')return false;
+  if(playing)return false;
   if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}
   const list=pathList();
+  // post-57 C7: dedicated Width tool. Click a width handle/node or stroke to pick a node,
+  // drag any node's right-hand width handle to edit its multiplier on canvas.
+  if(tool==='width'){
+    const SH=window.AvaShapes;
+    const cand=[]; const sel0=vecSelIdxs();
+    sel0.forEach(i=>{if(cand.indexOf(i)<0)cand.push(i)});
+    for(let s=list.length-1;s>=0;s--){if(cand.indexOf(s)<0)cand.push(s)}
+    for(const si of cand){
+      const sh=list[si]; if(!sh)continue; const nodes=sh.p||[];
+      for(let i=nodes.length-1;i>=0;i--){
+        const n=nodes[i]; if(!Array.isArray(n))continue;
+        const wm=SH?SH.widthAtNode(sh,i):((Array.isArray(sh.widths)&&sh.widths[i]!=null)?(+sh.widths[i]||1):1);
+        const ringR=Math.max(8,6+(sh.w||6)*0.25*wm);
+        if(Math.hypot(n[0]+ringR-p.x,n[1]-p.y)<11){
+          PATH.sels=[]; PATH.sel=si; PATH.node=i; vecPush();
+          PATH.drag={kind:'width',s:si,i:i,baseR:Math.max(8,6+(sh.w||6)*0.25),cx:n[0]};
+          render(); return true;
+        }
+      }
+    }
+    for(const si of cand){
+      const sh=list[si]; if(!sh)continue; const nodes=sh.p||[];
+      for(let i=nodes.length-1;i>=0;i--){
+        const n=nodes[i]; if(!Array.isArray(n))continue;
+        if(Math.hypot(n[0]-p.x,n[1]-p.y)<12){
+          PATH.sels=[]; PATH.sel=si; PATH.node=i; render(); return true;
+        }
+      }
+    }
+    let best=null, bestD=Infinity;
+    for(const si of cand){
+      const sh=list[si]; if(!sh)continue; const nodes=sh.p||[]; const pad=Math.max(4,(+sh.w||6)/2);
+      for(let i=0;i<nodes.length;i++){
+        const a=nodes[i], b=nodes[(i+1)%nodes.length];
+        if(i===nodes.length-1&&!sh.closed)break;
+        const vx=b[0]-a[0], vy=b[1]-a[1], l2=vx*vx+vy*vy||1;
+        const t=Math.max(0,Math.min(1,((p.x-a[0])*vx+(p.y-a[1])*vy)/l2));
+        const d=Math.hypot(a[0]+vx*t-p.x,a[1]+vy*t-p.y);
+        if(d<bestD){ const da=Math.hypot(a[0]-p.x,a[1]-p.y), db=Math.hypot(b[0]-p.x,b[1]-p.y);
+          bestD=d; best={si:si,ni:da<=db?i:((i+1)%nodes.length),pad:pad}; }
+      }
+    }
+    if(best&&bestD<=Math.max(12,best.pad+6)){
+      PATH.sels=[]; PATH.sel=best.si; PATH.node=best.ni; render(); return true;
+    }
+    return false;
+  }
   // Multi-selection transform box (8 scale handles + rotation handle + pivot; box transform scoped).
   const multiIdxs=((PATH.sels&&PATH.sels.length>1)?PATH.sels.filter(i=>i>=0&&i<list.length):[]);
   if(multiIdxs.length>1 && !(p&&p.shift)){
@@ -326,6 +374,8 @@ function pathMove(r){
     s.widths[PATH.drag.i] = Math.round(wm*100)/100;
     const sel=document.getElementById('vsWidthNode'); const mul=document.getElementById('vsWidthMul'); const val=document.getElementById('vsWidthVal');
     if(sel) sel.value=String(PATH.drag.i); if(mul) mul.value=String(s.widths[PATH.drag.i]); if(val) val.textContent=String(s.widths[PATH.drag.i].toFixed(2))+'x';
+    if(typeof window.__drawVecWidthGraph==='function') window.__drawVecWidthGraph();
+    if(typeof window.__drawVecStrokePreview==='function') window.__drawVecStrokePreview();
     render();return true;
   }
   if(PATH.drag.kind==='node'){n[0]=r.x;n[1]=r.y}
@@ -333,14 +383,15 @@ function pathMove(r){
   else {n[5]=r.x-n[0];n[6]=r.y-n[1]}
   render();return true;
 }
-function pathUp(){if(!PATH.drag)return false;if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}const k=PATH.drag.kind||'';PATH.drag=null;if(k==='mpivot'){render();return true}if(k==='mscale'||k==='mmove')PATH.pivot=null;save();sync();return true}
+function pathUp(){if(!PATH.drag)return false;if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}const k=PATH.drag.kind||'';PATH.drag=null;if(k==='mpivot'){render();return true}if(k==='mscale'||k==='mmove')PATH.pivot=null;if(k==='width'&&typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();save();sync();return true}
 function pathOverlay(c,fi){
-  if(tool!=='vec'||playing)return;const list=vlist(fi,cur.l);const s=list[PATH.sel];if(!s)return;
+  if((tool!=='vec'&&tool!=='width')||playing)return;const list=vlist(fi,cur.l);const s=list[PATH.sel];if(!s)return;
+  const isWidthTool=(tool==='width');
   c.save();c.lineWidth=1.5;c.strokeStyle='#7df9ff';c.fillStyle='#fff';
   const pts=s.p||[];
   const selIdxs=(Array.isArray(PATH.sels)&&PATH.sels.length)?PATH.sels.filter(i=>Number.isInteger(i)&&i>=0&&i<list.length):((PATH.sel>=0&&PATH.sel<list.length)?[PATH.sel]:[]);
   const multi=selIdxs.length>1;
-  if(multi){
+  if(multi&&!isWidthTool){
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const si2 of selIdxs){ const ss=list[si2]; for(const n of ((ss&&ss.p)||[])){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; } }
     if(isFinite(minX)){
@@ -360,7 +411,7 @@ function pathOverlay(c,fi){
       c.restore();
     }
   }
-  if(pts.length){
+  if(pts.length&&!isWidthTool){
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const n of pts){ if(n[0]<minX)minX=n[0]; if(n[1]<minY)minY=n[1]; if(n[0]>maxX)maxX=n[0]; if(n[1]>maxY)maxY=n[1]; }
     const bx=minX-6, by=minY-6, bw=(maxX-minX)+12, bh=(maxY-minY)+12;
@@ -373,6 +424,25 @@ function pathOverlay(c,fi){
     c.beginPath(); c.moveTo(rxh,by); c.lineTo(rxh,ryh+5); c.stroke();
     c.beginPath(); c.arc(rxh,ryh,5,0,Math.PI*2); c.fillStyle='#ffd166'; c.fill(); c.stroke();
     c.restore();
+  }
+  // post-57 C7: dedicated Width tool overlay - per-node width rings + draggable right-hand handles.
+  if(isWidthTool){
+    const SH=window.AvaShapes;
+    const shapes=selIdxs.map(i=>list[i]).filter(Boolean);
+    shapes.forEach((sh)=>{
+      const nodes=sh.p||[];
+      nodes.forEach((n,i)=>{
+        const wm=SH?SH.widthAtNode(sh,i):((Array.isArray(sh.widths)&&sh.widths[i]!=null)?(+sh.widths[i]||1):1);
+        const eff=SH?SH.effectiveWidthAt(sh,i):wm;
+        const ringR=Math.max(8,6+(sh.w||6)*0.25*wm);
+        const active=(sh===s&&i===PATH.node);
+        c.beginPath(); c.arc(n[0],n[1],active?7:4.5,0,Math.PI*2); c.fillStyle=active?'#fff':'#ffe6a8'; c.fill(); c.strokeStyle='#16303a'; c.lineWidth=1.2; c.stroke();
+        c.save(); c.strokeStyle=active?'#8ee7ff':'rgba(255,255,255,.45)'; c.lineWidth=active?1.8:1.1; c.beginPath(); c.arc(n[0],n[1],ringR,0,Math.PI*2); c.stroke(); c.restore();
+        c.beginPath(); c.arc(n[0]+ringR,n[1],active?5:3.5,0,Math.PI*2); c.fillStyle=active?'#8ee7ff':'rgba(142,231,255,.75)'; c.fill(); c.strokeStyle='#16303a'; c.lineWidth=1; c.stroke();
+        if(active){ c.save(); c.fillStyle='#fff'; c.font='10px sans-serif'; c.fillText('w'+wm.toFixed(2)+' eff '+eff.toFixed(2), n[0]+10, n[1]-10); c.restore(); }
+      });
+    });
+    c.restore(); return;
   }
   // Gradient handles (basic)
   const f=s.fill;

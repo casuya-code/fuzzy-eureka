@@ -1117,6 +1117,114 @@
     return shapes;
   }
 
+  /* ---------------- post-57 C7: width graph helpers + vector brush library ---------------- */
+  function widthProfilePreset(n, kind) {
+    const count = Math.max(0, Math.floor(+n || 0));
+    const out = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const t = count > 1 ? i / (count - 1) : 0;
+      let v = 1;
+      if (kind === 'startThin') v = 0.25 + 0.75 * t;
+      else if (kind === 'endThin') v = 1 - 0.75 * t;
+      else if (kind === 'bothThin') v = 0.25 + 0.75 * Math.sin(Math.PI * t);
+      else if (kind === 'pressure') v = 0.5 + 0.5 * Math.sin(Math.PI * t);
+      out[i] = Math.max(0.05, Math.min(3, Math.round(v * 100) / 100));
+    }
+    return out;
+  }
+  function taperFactorAt(s, i) {
+    const n = shapePoints(s).length;
+    if (!s || !n || s.closed || n <= 2) return 1;
+    const t0 = (s.taperStart == null ? 1 : Math.max(0.05, Math.min(2, +s.taperStart || 1)));
+    const t1 = (s.taperEnd == null ? 1 : Math.max(0.05, Math.min(2, +s.taperEnd || 1)));
+    if (Math.abs(t0 - 1) <= 0.01 && Math.abs(t1 - 1) <= 0.01) return 1;
+    if (i < 0 || i >= n) return 1;
+    const t = n > 1 ? i / (n - 1) : 0;
+    return t0 + (t1 - t0) * t;
+  }
+  function effectiveWidthAt(s, i) {
+    return widthAtNode(s, i) * taperFactorAt(s, i);
+  }
+  function effectiveWidthProfile(s) {
+    const n = shapePoints(s).length;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = effectiveWidthAt(s, i);
+    return out;
+  }
+
+  function defaultVectorBrushes() {
+    return [
+      { name: 'Ink Round', cap: 'round', join: 'round', taperStart: 1, taperEnd: 1, widthProfile: 'uniform', builtin: true },
+      { name: 'Ink Pen', cap: 'round', join: 'round', taperStart: 0.35, taperEnd: 0.35, widthProfile: 'bothThin', builtin: true },
+      { name: 'Marker', cap: 'square', join: 'round', taperStart: 1, taperEnd: 1, widthProfile: 'uniform', builtin: true },
+      { name: 'Soft Brush', cap: 'round', join: 'round', taperStart: 0.45, taperEnd: 0.45, widthProfile: 'pressure', builtin: true },
+      { name: 'Chalk', cap: 'butt', join: 'bevel', taperStart: 0.6, taperEnd: 0.85, widthProfile: 'startThin', builtin: true },
+      { name: 'Calligraphy', cap: 'butt', join: 'miter', taperStart: 0.4, taperEnd: 1, widthProfile: 'endThin', builtin: true }
+    ];
+  }
+  function sanitizeVectorBrush(raw, i) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const name = String(raw.name == null ? '' : raw.name).trim().slice(0, 40);
+    if (!name) return null;
+    const cap = (raw.cap === 'butt' || raw.cap === 'square') ? raw.cap : 'round';
+    const join = (raw.join === 'miter' || raw.join === 'bevel') ? raw.join : 'round';
+    const clampTaper = function (v) {
+      if (v == null || v === '') return 1;
+      const n = +v;
+      return Number.isFinite(n) ? Math.max(0.05, Math.min(2, Math.round(n * 100) / 100)) : 1;
+    };
+    const widthProfile = (raw.widthProfile === 'startThin' || raw.widthProfile === 'endThin' || raw.widthProfile === 'bothThin' || raw.widthProfile === 'pressure') ? raw.widthProfile : 'uniform';
+    return { name: name, cap: cap, join: join, taperStart: clampTaper(raw.taperStart), taperEnd: clampTaper(raw.taperEnd), widthProfile: widthProfile, builtin: !!raw.builtin };
+  }
+  function normalizeVectorBrushes(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    const seen = Object.create(null);
+    for (let i = 0; i < list.length && out.length < 80; i++) {
+      const b = sanitizeVectorBrush(list[i], i);
+      if (!b) continue;
+      const key = b.name.toLowerCase();
+      if (seen[key]) continue;
+      seen[key] = true;
+      b.builtin = false;
+      out.push(b);
+    }
+    return out;
+  }
+  function vectorBrushLibrary(custom) {
+    const builtins = defaultVectorBrushes();
+    const reserved = Object.create(null);
+    for (let i = 0; i < builtins.length; i++) reserved[builtins[i].name.toLowerCase()] = true;
+    const customClean = normalizeVectorBrushes(custom).filter(function (b) { return !reserved[b.name.toLowerCase()]; });
+    return builtins.concat(customClean);
+  }
+  function vectorBrushByName(list, name) {
+    const key = String(name == null ? '' : name).trim().toLowerCase();
+    if (!key) return null;
+    if (Array.isArray(list)) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i] && String(list[i].name || '').trim().toLowerCase() === key) return list[i];
+      }
+      return null;
+    }
+    return vectorBrushLibrary(list).find(function (b) { return b.name.toLowerCase() === key; }) || null;
+  }
+  function applyVectorBrush(shape, brush) {
+    if (!shape || !brush) return shape;
+    const b = sanitizeVectorBrush(brush, 0);
+    if (!b) return shape;
+    shape.cap = b.cap;
+    shape.join = b.join;
+    shape.taperStart = b.taperStart;
+    shape.taperEnd = b.taperEnd;
+    const n = shapePoints(shape).length;
+    if (n >= 2) {
+      if (b.widthProfile === 'uniform') delete shape.widths;
+      else shape.widths = widthProfilePreset(n, b.widthProfile);
+    }
+    return shape;
+  }
+
   const api = {
     clamp01: clamp01,
     fmt: fmt,
@@ -1133,6 +1241,16 @@
     widthAtNode: widthAtNode,
     shapeWidthProfile: shapeWidthProfile,
     hasWidthProfile: hasWidthProfile,
+    widthProfilePreset: widthProfilePreset,
+    taperFactorAt: taperFactorAt,
+    effectiveWidthAt: effectiveWidthAt,
+    effectiveWidthProfile: effectiveWidthProfile,
+    defaultVectorBrushes: defaultVectorBrushes,
+    sanitizeVectorBrush: sanitizeVectorBrush,
+    normalizeVectorBrushes: normalizeVectorBrushes,
+    vectorBrushLibrary: vectorBrushLibrary,
+    vectorBrushByName: vectorBrushByName,
+    applyVectorBrush: applyVectorBrush,
     variableStrokeSegments: variableStrokeSegments,
     shapeHintMap: shapeHintMap,
     shapeEase: shapeEase,
@@ -1752,17 +1870,7 @@
   let _vecWidthDrag = false;
   let _copiedWidths = null;
   function vecWidthProfilePreset(n, kind) {
-    const out = new Array(n);
-    for (let i = 0; i < n; i++) {
-      const t = n > 1 ? i / (n - 1) : 0;
-      let v = 1;
-      if (kind === 'startThin') v = 0.25 + 0.75 * t;
-      else if (kind === 'endThin') v = 1 - 0.75 * t;
-      else if (kind === 'bothThin') v = 0.25 + 0.75 * Math.sin(Math.PI * t);
-      else if (kind === 'pressure') v = 0.5 + 0.5 * Math.sin(Math.PI * t);
-      out[i] = Math.round(Math.max(0.05, Math.min(3, v)) * 100) / 100;
-    }
-    return out;
+    return SH.widthProfilePreset(n, kind);
   }
   window.__buildWidthProfile = vecWidthProfilePreset;
   function syncVecWidthUI() {
@@ -1794,7 +1902,297 @@
     if (val) val.textContent = w.toFixed(2) + 'x';
     if (typeof syncShapeHintUI === 'function') syncShapeHintUI();
     syncVecStopsUI();
+    drawVecWidthGraph();
+    drawVecStrokePreview();
   }
+  function _primaryVecShape() {
+    if (typeof cur === 'undefined' || typeof frames === 'undefined') return null;
+    let list = []; try { list = vlistFor(cur.f, cur.l, false); } catch (_) { return null; }
+    const P = (typeof PATH !== 'undefined') ? PATH : null;
+    if (!list.length || !P) return null;
+    let idx = -1;
+    if (P.sel >= 0 && P.sel < list.length) idx = P.sel;
+    else if (P.sels && P.sels.length && P.sels[0] >= 0 && P.sels[0] < list.length) idx = P.sels[0];
+    return idx >= 0 ? list[idx] : null;
+  }
+  function _vecGraphLayout(c) {
+    return { w: c.width, h: c.height, left: 26, right: 10, top: 10, bottom: 18,
+      plotW: Math.max(1, c.width - 36), plotH: Math.max(1, c.height - 28) };
+  }
+  function _vecGraphY(L, v) {
+    return L.top + L.plotH * (1 - Math.max(0, Math.min(3, +v || 0)) / 3);
+  }
+  function drawVecWidthGraph() {
+    const c = $('vsWidthGraph');
+    if (!c || !c.getContext) return;
+    const g = c.getContext('2d');
+    if (!g) return;
+    const L = _vecGraphLayout(c);
+    g.clearRect(0, 0, L.w, L.h);
+    g.fillStyle = '#10161d'; g.fillRect(0, 0, L.w, L.h);
+    const s = _primaryVecShape();
+    const info = $('vsWidthGraphInfo');
+    const pts = (s && Array.isArray(s.p)) ? s.p : [];
+    if (!pts.length) {
+      g.fillStyle = '#8d99a6'; g.font = '11px sans-serif';
+      g.fillText('Select a vector shape', 12, L.h / 2 + 4);
+      if (info) info.textContent = 'Width graph: select a vector shape';
+      return;
+    }
+    // Grid lines at 0x, 1x, 2x, 3x.
+    g.strokeStyle = '#263341'; g.lineWidth = 1;
+    for (let k = 0; k <= 3; k++) {
+      const y = _vecGraphY(L, k);
+      g.beginPath(); g.moveTo(L.left, y); g.lineTo(L.left + L.plotW, y); g.stroke();
+      g.fillStyle = '#5f6f80'; g.font = '9px sans-serif';
+      g.fillText(k + 'x', 4, y + 3);
+    }
+    const n = pts.length;
+    const base = pts.map(function (_, i) { return SH.widthAtNode(s, i); });
+    const eff = pts.map(function (_, i) { return SH.effectiveWidthAt(s, i); });
+    const xAt = function (i) { return L.left + (n > 1 ? (i / (n - 1)) * L.plotW : L.plotW / 2); };
+    // Effective width area (includes pressure profile + taper envelope).
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = xAt(i), y = _vecGraphY(L, eff[i]);
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.lineTo(xAt(n - 1), _vecGraphY(L, 0)); g.lineTo(xAt(0), _vecGraphY(L, 0)); g.closePath();
+    g.fillStyle = 'rgba(255,209,102,.12)'; g.fill();
+    // Base node width profile.
+    g.beginPath();
+    for (let i = 0; i < n; i++) { const x = xAt(i), y = _vecGraphY(L, base[i]); if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); }
+    g.strokeStyle = '#7df9ff'; g.lineWidth = 2; g.stroke();
+    // Effective width (base * taper), dashed amber.
+    g.save(); g.setLineDash([4, 3]);
+    g.beginPath();
+    for (let i = 0; i < n; i++) { const x = xAt(i), y = _vecGraphY(L, eff[i]); if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); }
+    g.strokeStyle = '#ffd166'; g.lineWidth = 1.5; g.stroke(); g.restore();
+    // Node dots + selected node highlight.
+    const selNode = (typeof PATH !== 'undefined' && PATH.node >= 0 && PATH.node < n) ? PATH.node : -1;
+    for (let i = 0; i < n; i++) {
+      const x = xAt(i), y = _vecGraphY(L, base[i]);
+      g.beginPath(); g.arc(x, y, i === selNode ? 4 : 3, 0, Math.PI * 2);
+      g.fillStyle = i === selNode ? '#ffffff' : '#7df9ff'; g.fill();
+      if (i === selNode) { g.strokeStyle = '#ffd166'; g.lineWidth = 1.5; g.stroke(); }
+    }
+    const lo = Math.min.apply(null, eff), hi = Math.max.apply(null, eff);
+    const t0 = pts.length > 1 && !s.closed ? (s.taperStart == null ? 1 : +s.taperStart) : 1;
+    const t1 = pts.length > 1 && !s.closed ? (s.taperEnd == null ? 1 : +s.taperEnd) : 1;
+    if (info) info.textContent = 'Nodes: ' + n + ' | effective ' + lo.toFixed(2) + 'x-' + hi.toFixed(2) + 'x | taper ' + t0.toFixed(2) + ' -> ' + t1.toFixed(2) + ' | click/drag graph to edit';
+  }
+  function _vecGraphPoint(e) {
+    const c = $('vsWidthGraph');
+    const s = _primaryVecShape();
+    if (!c || !s || !Array.isArray(s.p) || !s.p.length) return null;
+    const r = c.getBoundingClientRect();
+    const x = (e.clientX - r.left) * (c.width / Math.max(1, r.width));
+    const y = (e.clientY - r.top) * (c.height / Math.max(1, r.height));
+    const L = _vecGraphLayout(c);
+    const n = s.p.length;
+    let idx = n <= 1 ? 0 : Math.round(((x - L.left) / L.plotW) * (n - 1));
+    idx = Math.max(0, Math.min(n - 1, idx));
+    let val = 3 * (1 - (y - L.top) / L.plotH);
+    val = Math.max(0.05, Math.min(3, Math.round(val * 20) / 20));
+    return { idx: idx, val: val };
+  }
+  function _vecGraphApply(e) {
+    const hit = _vecGraphPoint(e);
+    if (!hit) return false;
+    if (typeof PATH !== 'undefined') PATH.node = hit.idx;
+    const sel = $('vsWidthNode');
+    if (sel) sel.value = String(hit.idx);
+    applyNodeWidthLive(hit.val);
+    drawVecWidthGraph();
+    drawVecStrokePreview();
+    return true;
+  }
+  window.__vecWidthGraphSet = function (idx, val) {
+    const s = _primaryVecShape();
+    if (!s || !Array.isArray(s.p) || !s.p.length) return false;
+    idx = Math.max(0, Math.min(s.p.length - 1, Math.floor(+idx || 0)));
+    val = Math.max(0.05, Math.min(3, Math.round((+val || 1) * 20) / 20));
+    if (typeof PATH !== 'undefined') PATH.node = idx;
+    const sel = $('vsWidthNode');
+    if (sel) sel.value = String(idx);
+    const ok = applyNodeWidthLive(val);
+    drawVecWidthGraph();
+    drawVecStrokePreview();
+    return ok;
+  };
+  window.__vecWidthGraphCommit = function () {
+    _vecWidthDrag = false;
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    drawVecWidthGraph();
+    drawVecStrokePreview();
+    return true;
+  };
+  window.__drawVecWidthGraph = drawVecWidthGraph;
+  function drawVecStrokePreview() {
+    const c = $('vsWidthPreview');
+    if (!c || !c.getContext) return;
+    const g = c.getContext('2d');
+    if (!g) return;
+    const w = c.width, h = c.height;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#10161d'; g.fillRect(0, 0, w, h);
+    const cap = ($('vsCap') && $('vsCap').value) || 'round';
+    const join = ($('vsJoin') && $('vsJoin').value) || 'round';
+    const ts = Math.max(0.05, Math.min(2, +(($('vsTaperStart') || {}).value) || 1));
+    const te = Math.max(0.05, Math.min(2, +(($('vsTaperEnd') || {}).value) || 1));
+    const prof = ($('vsWidthProfile') && $('vsWidthProfile').value) || 'uniform';
+    const n = 9, pts = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      pts.push([18 + t * (w - 36), h / 2 + Math.sin(t * Math.PI * 2) * 11, 0.6, 0, 0, 0, 0, 'smooth']);
+    }
+    const sample = { p: pts, c: (typeof color !== 'undefined' ? color : '#7df9ff') || '#7df9ff',
+      w: Math.max(4, Math.min(20, (typeof size !== 'undefined' ? +size : 6) || 6)),
+      cap: cap, join: join, taperStart: ts, taperEnd: te };
+    if (prof !== 'uniform') sample.widths = SH.widthProfilePreset(n, prof);
+    if (!SH.hasWidthProfile(sample) && ts === 1 && te === 1) {
+      g.strokeStyle = sample.c; g.lineWidth = sample.w; g.lineCap = cap; g.lineJoin = join;
+      g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 0; k < n - 1; k++) {
+        const a = pts[k], b = pts[k + 1], h1 = SH.handleOut(a, b), h2 = SH.handleIn(b, a);
+        g.bezierCurveTo(a[0] + h1.x, a[1] + h1.y, b[0] + h2.x, b[1] + h2.y, b[0], b[1]);
+      }
+      g.stroke();
+    } else {
+      const segs = SH.variableStrokeSegments(sample, sample.w, 12);
+      if (segs && segs.length) {
+        g.strokeStyle = sample.c; g.lineCap = 'round'; g.lineJoin = join;
+        for (let i = 0; i < segs.length; i++) {
+          const q = segs[i];
+          g.lineWidth = q[4];
+          g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[2], q[3]); g.stroke();
+        }
+      }
+    }
+    g.fillStyle = '#8d99a6'; g.font = '9px sans-serif';
+    g.fillText('cap ' + cap + ' | join ' + join + ' | taper ' + ts.toFixed(2) + '->' + te.toFixed(2) + ' | ' + prof, 6, h - 4);
+  }
+  window.__drawVecStrokePreview = drawVecStrokePreview;
+
+  /* Named vector brush library (built-ins + localStorage/project custom brushes). */
+  let _vecBrushCustom = null;
+  function vecBrushCustom() {
+    if (_vecBrushCustom) return _vecBrushCustom;
+    try {
+      const raw = JSON.parse(localStorage.getItem('fb.vectorBrushes') || '[]');
+      _vecBrushCustom = SH.normalizeVectorBrushes(raw);
+    } catch (_) { _vecBrushCustom = []; }
+    return _vecBrushCustom;
+  }
+  function vecBrushAll() { return SH.vectorBrushLibrary(vecBrushCustom()); }
+  window.__getVectorBrushCustom = function () {
+    try { return JSON.parse(JSON.stringify(vecBrushCustom())); } catch (_) { return []; }
+  };
+  window.__setVectorBrushCustom = function (list) {
+    const reserved = SH.defaultVectorBrushes().map(function (b) { return b.name.toLowerCase(); });
+    _vecBrushCustom = SH.normalizeVectorBrushes(list).filter(function (b) { return reserved.indexOf(b.name.toLowerCase()) < 0; });
+    try { localStorage.setItem('fb.vectorBrushes', JSON.stringify(_vecBrushCustom)); } catch (_) {}
+    renderVecBrushUI();
+    return window.__getVectorBrushCustom();
+  };
+  window.__mergeVectorBrushCustom = function (list) {
+    const cur = vecBrushCustom().slice();
+    const incoming = SH.normalizeVectorBrushes(list);
+    for (let i = 0; i < incoming.length; i++) {
+      const b = incoming[i];
+      const at = cur.findIndex(function (x) { return x.name.toLowerCase() === b.name.toLowerCase(); });
+      if (at >= 0) cur[at] = b; else cur.push(b);
+    }
+    return window.__setVectorBrushCustom(cur);
+  };
+  window.__getVectorBrushes = function () {
+    try { return JSON.parse(JSON.stringify(vecBrushAll())); } catch (_) { return []; }
+  };
+  function renderVecBrushUI() {
+    const sel = $('vsBrushSel');
+    if (!sel) return;
+    const cur = sel.value;
+    const list = vecBrushAll();
+    sel.textContent = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Choose brush...'; sel.appendChild(o0);
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i], o = document.createElement('option');
+      o.value = b.name; o.textContent = b.name + (b.builtin ? ' (built-in)' : ' (saved)');
+      sel.appendChild(o);
+    }
+    if (cur && list.some(function (b) { return b.name === cur; })) sel.value = cur;
+  }
+  function vecBrushReadControls() {
+    const val = function (id, d) { const el = $(id); return el ? el.value : d; };
+    return {
+      name: String(val('vsBrushName', '')).trim(),
+      cap: val('vsCap', 'round'),
+      join: val('vsJoin', 'round'),
+      taperStart: +val('vsTaperStart', 1) || 1,
+      taperEnd: +val('vsTaperEnd', 1) || 1,
+      widthProfile: val('vsWidthProfile', 'uniform')
+    };
+  }
+  function vecBrushWriteControls(b) {
+    const set = function (id, v) { const el = $(id); if (el && v != null) el.value = String(v); };
+    set('vsCap', b.cap); set('vsJoin', b.join); set('vsTaperStart', b.taperStart);
+    set('vsTaperEnd', b.taperEnd); set('vsWidthProfile', b.widthProfile);
+    const nameEl = $('vsBrushName'); if (nameEl) nameEl.value = b.name || '';
+    drawVecStrokePreview();
+  }
+  function applyVecBrushToSelected(rawBrush) {
+    if (window.__procBlock && window.__procBlock()) return false;
+    const b = SH.sanitizeVectorBrush(rawBrush, 0);
+    if (!b) return false;
+    vecBrushWriteControls(b);
+    window.__vecBrushDefaults = { cap: b.cap, join: b.join, taperStart: b.taperStart, taperEnd: b.taperEnd, widthProfile: b.widthProfile };
+    const ss = selectedVectorShapeList();
+    if (!ss.length) {
+      flashMsg('Brush "' + b.name + '" set as default for new vector strokes');
+      return true;
+    }
+    if (typeof vecPush === 'function') vecPush();
+    for (let i = 0; i < ss.length; i++) SH.applyVectorBrush(ss[i], b);
+    _vecWidthDrag = false;
+    if (typeof markThumb === 'function') markThumb(cur.f);
+    if (typeof save === 'function') save();
+    if (typeof sync === 'function') sync();
+    if (typeof render === 'function') render();
+    syncVecWidthUI();
+    flashMsg('Brush "' + b.name + '" applied' + (ss.length > 1 ? ' (' + ss.length + ' shapes)' : ''));
+    return true;
+  }
+  window.__applyVectorBrush = applyVecBrushToSelected;
+  function saveVecBrushFromUI() {
+    const b = SH.sanitizeVectorBrush(vecBrushReadControls(), 0);
+    if (!b) { flashMsg('Enter a brush name first'); return false; }
+    const reserved = SH.defaultVectorBrushes().some(function (x) { return x.name.toLowerCase() === b.name.toLowerCase(); });
+    if (reserved) { flashMsg('Built-in brush names are reserved; choose another name'); return false; }
+    const list = vecBrushCustom().filter(function (x) { return x.name.toLowerCase() !== b.name.toLowerCase(); });
+    list.unshift({ name: b.name, cap: b.cap, join: b.join, taperStart: b.taperStart, taperEnd: b.taperEnd, widthProfile: b.widthProfile });
+    window.__setVectorBrushCustom(list);
+    const sel = $('vsBrushSel'); if (sel) sel.value = b.name;
+    flashMsg('Saved vector brush "' + b.name + '"');
+    return true;
+  }
+  window.__saveVecBrush = saveVecBrushFromUI;
+  function deleteVecBrushFromUI() {
+    const sel = $('vsBrushSel');
+    const name = sel ? sel.value : '';
+    if (!name) { flashMsg('Choose a saved brush first'); return false; }
+    const custom = vecBrushCustom();
+    const found = SH.vectorBrushByName(custom, name);
+    if (!found) {
+      flashMsg('Built-in brushes cannot be deleted');
+      return false;
+    }
+    window.__setVectorBrushCustom(custom.filter(function (x) { return x.name.toLowerCase() !== name.toLowerCase(); }));
+    if (sel) sel.value = '';
+    flashMsg('Deleted saved vector brush "' + name + '"');
+    return true;
+  }
+  window.__deleteVecBrush = deleteVecBrushFromUI;
   function applyNodeWidthLive(v) {
     if (typeof cur === 'undefined' || typeof frames === 'undefined') return false;
     if (window.__procBlock && window.__procBlock()) return false;
@@ -3602,10 +4000,17 @@
       '<div class="rigRow" style="margin-top:4px"><label>Taper start<input type="number" id="vsTaperStart" value="1" min="0.05" max="2" step="0.05" style="width:58px"></label><label>Taper end<input type="number" id="vsTaperEnd" value="1" min="0.05" max="2" step="0.05" style="width:58px"></label></div>' +
       '<div class="btn-grid" style="grid-template-columns:1fr;margin-top:4px"><button id="vsStrokeApply">Apply stroke</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Width profile<select id="vsWidthProfile" style="width:96px"><option value="uniform">Uniform</option><option value="startThin">Start thin</option><option value="endThin">End thin</option><option value="bothThin">Both thin</option><option value="pressure">Pressure</option></select></label></div>' +
-      '<div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px"><button id="vsWidthApply">Apply profile</button><button id="vsWidthTool" title="Use vector tool and drag node width handles on the canvas">Width tool</button></div>' +
+      '<div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px"><button id="vsWidthApply">Apply profile</button><button id="vsWidthTool" title="Switch to dedicated Width tool: click nodes/width handles on the canvas or drag the graph">Width tool (W)</button></div>' +
       '<div class="rigRow" style="margin-top:4px"><label>Node<select id="vsWidthNode" style="width:54px"></select></label><label>Width<input type="range" id="vsWidthMul" min="0.05" max="3" step="0.05" value="1" style="width:106px"><span id="vsWidthVal" style="display:inline-block;min-width:30px">1.00</span></label></div>' +
+      '<canvas id="vsWidthGraph" width="240" height="90" style="width:100%;height:90px;background:#10161d;border:1px solid #263341;border-radius:6px;margin-top:4px;cursor:crosshair" title="Width graph: click or drag to set per-node width (0.05x-3x); cyan = node widths, amber = effective width with taper"></canvas>' +
+      '<div id="vsWidthGraphInfo" style="color:var(--mu);font-size:11px;margin-top:2px">Width graph: select a vector shape</div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsWidthReset">Reset widths</button><button id="vsWidthRev">Reverse</button><button id="vsWidthSmooth">Smooth</button></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsWidthCopy">Copy widths</button><button id="vsWidthPaste">Paste widths</button><button id="vsWidthAll">All = node</button></div>' +
+      '<canvas id="vsWidthPreview" width="240" height="46" style="width:100%;height:46px;background:#10161d;border:1px solid #263341;border-radius:6px;margin-top:4px" title="Pressure/taper preview: current cap, join, taper and width profile"></canvas>' +
+      '<div style="font-weight:600;font-size:11px;margin-top:6px">Vector brush library</div>' +
+      '<div class="rigRow" style="margin-top:2px"><label style="flex:1">Brush<select id="vsBrushSel" style="width:100%"></select></label></div>' +
+      '<div class="rigRow" style="margin-top:2px"><label style="flex:1">Name<input type="text" id="vsBrushName" maxlength="40" placeholder="My brush" style="width:100%"/></label></div>' +
+      '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsBrushApply" title="Apply the selected library brush to selected vector shapes and new strokes">Apply brush</button><button id="vsBrushSave" title="Save current cap/join/taper/profile as a named brush (localStorage + project)">Save brush</button><button id="vsBrushDelete" title="Delete the selected saved brush">Delete brush</button></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px"><button id="vsSimplify" title="Simplify selected vector path points (keeps shape, removes small jitters)">Simplify</button><button id="vsBrushDefaults" title="Save current cap/join/taper/profile as defaults for new vector brush strokes">Set brush defaults</button></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsUnion" title="Union of selected closed vector shapes">Union</button><button id="vsSubtract" title="Subtract the other selected shapes from the lowest selected shape">Subtract</button><button id="vsIntersect" title="Intersect selected closed vector shapes">Intersect</button></div>' +
       '<div class="btn-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px"><button id="vsShapeTween">Tween range</button><button id="vsShapeCheck">Check compat</button><button id="vsShapePreview">Preview frame</button></div>' +
@@ -3649,8 +4054,8 @@
     if ($('rt')) $('rt').addEventListener('change', syncShapeHintUI);
     bind('vsWidthApply', applyWidthProfileToSelected);
     bind('vsWidthTool', function(){
-      if(typeof setTool==='function') setTool('vec');
-      flashMsg('Width tool: select a vector stroke node, then drag the width handle or use Node Width slider.');
+      if(typeof setTool==='function') setTool('width');
+      flashMsg('Width tool: click a vector node, drag its on-canvas width handle, or drag the width graph.');
       syncVecWidthUI();
     });
     bind('vsWidthReset', resetSelectedWidths);
@@ -3659,14 +4064,57 @@
     bind('vsWidthCopy', copySelectedWidths);
     bind('vsWidthPaste', pasteSelectedWidths);
     bind('vsWidthAll', setAllWidthsFromSelectedNode);
+    let _vecGraphDrag = false;
+    const _gcv = $('vsWidthGraph');
+    if (_gcv) {
+      _gcv.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        _vecWidthDrag = false;
+        if (_vecGraphApply(e)) {
+          _vecGraphDrag = true;
+          try { _gcv.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+      _gcv.addEventListener('pointermove', function (e) {
+        if (!_vecGraphDrag) return;
+        _vecGraphApply(e);
+      });
+      const graphUp = function () {
+        if (!_vecGraphDrag) return;
+        _vecGraphDrag = false;
+        _vecWidthDrag = false;
+        if (typeof save === 'function') save();
+        if (typeof sync === 'function') sync();
+        syncVecWidthUI();
+        flashMsg('Width graph updated');
+      };
+      _gcv.addEventListener('pointerup', graphUp);
+      _gcv.addEventListener('pointercancel', graphUp);
+    }
+    ['vsCap','vsJoin','vsTaperStart','vsTaperEnd','vsWidthProfile'].forEach(function (id) {
+      const el = $(id);
+      if (el) el.addEventListener('input', drawVecStrokePreview);
+      if (el) el.addEventListener('change', function () { drawVecStrokePreview(); drawVecWidthGraph(); });
+    });
+    renderVecBrushUI();
+    if ($('vsBrushSel')) {
+      $('vsBrushSel').addEventListener('change', function () {
+        const b = SH.vectorBrushByName(vecBrushAll(), $('vsBrushSel').value);
+        if (b) vecBrushWriteControls(b);
+      });
+    }
+    bind('vsBrushApply', function () {
+      const b = SH.vectorBrushByName(vecBrushAll(), $('vsBrushSel') ? $('vsBrushSel').value : '');
+      if (!b) { flashMsg('Choose a brush first'); return; }
+      applyVecBrushToSelected(b);
+    });
+    bind('vsBrushSave', saveVecBrushFromUI);
+    bind('vsBrushDelete', deleteVecBrushFromUI);
     bind('vsBrushDefaults', function(){
-      const cap=$('vsCap')?$('vsCap').value:'round';
-      const join=$('vsJoin')?$('vsJoin').value:'round';
-      const taperStart=$('vsTaperStart')?+$('vsTaperStart').value:1;
-      const taperEnd=$('vsTaperEnd')?+$('vsTaperEnd').value:1;
-      const widthProfile=$('vsWidthProfile')?$('vsWidthProfile').value:'uniform';
-      window.__vecBrushDefaults={cap,join,taperStart,taperEnd,widthProfile};
-      flashMsg('Vector brush defaults saved ('+widthProfile+', cap '+cap+', join '+join+')');
+      const b = vecBrushReadControls();
+      window.__vecBrushDefaults={cap:b.cap,join:b.join,taperStart:b.taperStart,taperEnd:b.taperEnd,widthProfile:b.widthProfile};
+      flashMsg('Vector brush defaults saved ('+b.widthProfile+', cap '+b.cap+', join '+b.join+')');
     });
     bind('vsSimplify', simplifySelectedShape);
     bind('vsUnion', function () { booleanSelectedShapes('union'); });

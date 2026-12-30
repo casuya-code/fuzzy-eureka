@@ -296,4 +296,30 @@ res = S.prepare(badStyles);
 assert.strictEqual(res.ok, true, res.errors.join('; '));
 assert.deepStrictEqual(res.project.styles, []);
 
+// --- saved vector brush library normalization (post-57 C7) ---
+let brushProj = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0,
+  vectorBrushes: [
+    { name: '  My Ink  ', cap: 'square', join: 'bevel', taperStart: 9, taperEnd: 0.02, widthProfile: 'pressure' },
+    { name: 'my ink', cap: 'butt', join: 'miter', taperStart: 1, taperEnd: 1, widthProfile: 'uniform' },
+    { name: '', cap: 'round' },
+    null,
+    { name: 'Weird', cap: 'x', join: 'y', taperStart: 'bad', taperEnd: null, widthProfile: 'z' }
+  ],
+  scenes: [scene1()]
+};
+res = S.prepare(clone(brushProj));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.vectorBrushes.length, 2);
+assert.deepStrictEqual(res.project.vectorBrushes[0], { name: 'My Ink', cap: 'square', join: 'bevel', taperStart: 2, taperEnd: 0.05, widthProfile: 'pressure' });
+assert.deepStrictEqual(res.project.vectorBrushes[1], { name: 'Weird', cap: 'round', join: 'round', taperStart: 1, taperEnd: 1, widthProfile: 'uniform' });
+assert.ok(Array.isArray(S.finalize(clone(res.project)).vectorBrushes));
+let noBrushes = { v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [scene1()] };
+res = S.prepare(noBrushes);
+assert.deepStrictEqual(res.project.vectorBrushes, []);
+assert.ok(Array.isArray(S.finalize({ v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [scene1()] }).vectorBrushes));
+let badBrushVal = S.validate({ v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, vectorBrushes: { oops: true }, scenes: [scene1()] });
+assert.strictEqual(badBrushVal.ok, false);
+assert.ok(badBrushVal.errors.some(e => /vector brush library/.test(e)));
+
 console.log('PROJECT SCHEMA TESTS PASSED');

@@ -328,6 +328,28 @@
       }
       return { name: String(st.name || ('Style ' + (i + 1))).trim().slice(0, 40), settings: settings };
     }).filter(function (st) { return !!st.name; }).slice(0, 60);
+    // Saved vector brush library (post-57 C7): named cap/join/taper/profile presets.
+    if (!isArr(r.vectorBrushes)) r.vectorBrushes = [];
+    else {
+      const seenBrushes = Object.create(null);
+      const clampTaper = function (v) {
+        if (v == null || v === '') return 1;
+        const n = +v;
+        return isFinite(n) ? Math.max(0.05, Math.min(2, Math.round(n * 100) / 100)) : 1;
+      };
+      r.vectorBrushes = r.vectorBrushes.filter(isObj).map(function (b) {
+        const name = String(b.name == null ? '' : b.name).trim().slice(0, 40);
+        const cap = (b.cap === 'butt' || b.cap === 'square') ? b.cap : 'round';
+        const join = (b.join === 'miter' || b.join === 'bevel') ? b.join : 'round';
+        const widthProfile = (b.widthProfile === 'startThin' || b.widthProfile === 'endThin' || b.widthProfile === 'bothThin' || b.widthProfile === 'pressure') ? b.widthProfile : 'uniform';
+        return { name: name, cap: cap, join: join, taperStart: clampTaper(b.taperStart), taperEnd: clampTaper(b.taperEnd), widthProfile: widthProfile };
+      }).filter(function (b) {
+        const k = b.name.toLowerCase();
+        if (!k || seenBrushes[k]) return false;
+        seenBrushes[k] = true;
+        return true;
+      }).slice(0, 80);
+    }
     if (r.assets !== undefined && !isObj(r.assets)) {
       errors.push('Project assets section is damaged (expected an object).');
     }
@@ -398,6 +420,7 @@
     if (p.library !== undefined && !isArr(p.library)) errors.push('Project symbol library is damaged (expected a list).');
     if (p.audioAssets !== undefined && !isArr(p.audioAssets)) errors.push('Project audio asset library is damaged (expected a list).');
     if (p.styles !== undefined && !isArr(p.styles)) errors.push('Project saved styles section is damaged (expected a list).');
+    if (p.vectorBrushes !== undefined && !isArr(p.vectorBrushes)) errors.push('Project vector brush library section is damaged (expected a list).');
     if (p.assets !== undefined && !isObj(p.assets)) errors.push('Project assets section is damaged (expected an object).');
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }
@@ -420,6 +443,7 @@
     project.tlv = 1;
     if (!isArr(project.audioAssets)) project.audioAssets = [];
     if (!isArr(project.styles)) project.styles = [];
+    if (!isArr(project.vectorBrushes)) project.vectorBrushes = [];
     project.preloader = safePreloader(project.preloader);
     if (isArr(project.scenes)) {
       project.scenes.forEach(function (s) { if (isObj(s)) { s.components = safeComponents(s.components); s.inputs = safeInputs(s.inputs); } });

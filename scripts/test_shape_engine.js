@@ -384,4 +384,70 @@ assert.strictEqual(SH.maskToContourShapes(new Uint8Array(mw * mh), mw, mh, {}).l
   // Empty/invalid shape is safe.
   assert.strictEqual(SH.transformShapeGeometry(null, {}), null);
 }
+// ---------------- post-57 C7: width graph helpers + vector brush library ----------------
+{
+  // Width profile presets + effective (pressure profile * taper) widths.
+  const p5 = SH.widthProfilePreset(5, 'bothThin');
+  assert.strictEqual(p5.length, 5);
+  assert.ok(Math.abs(p5[0] - 0.25) < 1e-9 && Math.abs(p5[2] - 1) < 1e-9 && Math.abs(p5[4] - 0.25) < 1e-9, JSON.stringify(p5));
+  assert.deepStrictEqual(SH.widthProfilePreset(4, 'startThin'), [0.25, 0.5, 0.75, 1]);
+  assert.deepStrictEqual(SH.widthProfilePreset(4, 'endThin'), [1, 0.75, 0.5, 0.25]);
+  assert.deepStrictEqual(SH.widthProfilePreset(4, 'pressure'), [0.5, 0.93, 0.93, 0.5]);
+  assert.deepStrictEqual(SH.widthProfilePreset(4, 'uniform'), [1, 1, 1, 1]);
+  const taperShape = { p: [[0, 0], [10, 0], [20, 0], [30, 0], [40, 0]], w: 8, taperStart: 0.25, taperEnd: 1, widths: [1, 1, 1, 1, 1] };
+  assert.ok(Math.abs(SH.taperFactorAt(taperShape, 0) - 0.25) < 1e-9);
+  assert.ok(Math.abs(SH.taperFactorAt(taperShape, 2) - 0.625) < 1e-9);
+  assert.ok(Math.abs(SH.taperFactorAt(taperShape, 4) - 1) < 1e-9);
+  assert.ok(Math.abs(SH.effectiveWidthAt(taperShape, 0) - 0.25) < 1e-9);
+  assert.ok(Math.abs(SH.effectiveWidthAt(taperShape, 2) - 0.625) < 1e-9);
+  assert.ok(Math.abs(SH.effectiveWidthProfile(taperShape)[4] - 1) < 1e-9);
+  const closedShape = { p: taperShape.p, closed: true, taperStart: 0.25, taperEnd: 0.25 };
+  assert.strictEqual(SH.taperFactorAt(closedShape, 0), 1);
+  assert.strictEqual(SH.effectiveWidthAt(closedShape, 0), 1);
+  const uniformShape = { p: taperShape.p, taperStart: 1, taperEnd: 1 };
+  assert.strictEqual(SH.effectiveWidthAt(uniformShape, 2), 1);
+
+  // Built-in named brushes + custom sanitization/dedupe/limit.
+  const builtins = SH.defaultVectorBrushes();
+  assert.ok(builtins.length >= 6 && builtins.every(b => b.builtin === true && b.name && b.cap && b.join && b.widthProfile));
+  assert.ok(builtins.some(b => b.name === 'Ink Round') && builtins.some(b => b.name === 'Soft Brush' && b.widthProfile === 'pressure'));
+  const rawBrushes = [
+    { name: '  My Brush  ', cap: 'square', join: 'bevel', taperStart: 9, taperEnd: -2, widthProfile: 'bothThin' },
+    { name: 'my brush', cap: 'butt', join: 'miter', taperStart: 1, taperEnd: 1, widthProfile: 'uniform' },
+    { name: '', cap: 'round' }, null, 'x',
+    { name: 'Bad opts', cap: 'weird', join: 'weird', taperStart: 'x', taperEnd: null, widthProfile: 'weird' }
+  ];
+  const norm = SH.normalizeVectorBrushes(rawBrushes);
+  assert.strictEqual(norm.length, 2);
+  assert.strictEqual(norm[0].name, 'My Brush');
+  assert.strictEqual(norm[0].cap, 'square'); assert.strictEqual(norm[0].join, 'bevel');
+  assert.strictEqual(norm[0].taperStart, 2); assert.strictEqual(norm[0].taperEnd, 0.05);
+  assert.strictEqual(norm[0].widthProfile, 'bothThin'); assert.strictEqual(norm[0].builtin, false);
+  assert.strictEqual(norm[1].cap, 'round'); assert.strictEqual(norm[1].join, 'round');
+  assert.strictEqual(norm[1].taperStart, 1); assert.strictEqual(norm[1].taperEnd, 1);
+  assert.strictEqual(norm[1].widthProfile, 'uniform');
+  assert.deepStrictEqual(SH.normalizeVectorBrushes(null), []);
+  assert.strictEqual(SH.normalizeVectorBrushes(Array.from({ length: 90 }, (_, i) => ({ name: 'B' + i }))).length, 80);
+
+  // Library merges built-ins + custom (reserved built-in names ignored for custom list); lookup by name.
+  const lib = SH.vectorBrushLibrary([{ name: 'Ink Round', cap: 'butt' }, { name: 'My Brush', cap: 'square', join: 'bevel', taperStart: 0.5, taperEnd: 0.5, widthProfile: 'bothThin' }]);
+  assert.strictEqual(lib.filter(b => b.name === 'Ink Round').length, 1);
+  assert.strictEqual(lib.find(b => b.name === 'Ink Round').cap, 'round');
+  const my = SH.vectorBrushByName(lib, ' my brush ');
+  assert.ok(my && my.cap === 'square' && my.taperStart === 0.5);
+  assert.strictEqual(SH.vectorBrushByName(lib, 'nope'), null);
+
+  // applyVectorBrush mutates shape style + width profile; uniform clears widths.
+  const target = { p: [[0, 0], [10, 0], [20, 10], [30, 10]], c: '#111' };
+  SH.applyVectorBrush(target, my);
+  assert.strictEqual(target.cap, 'square'); assert.strictEqual(target.join, 'bevel');
+  assert.strictEqual(target.taperStart, 0.5); assert.strictEqual(target.taperEnd, 0.5);
+  assert.deepStrictEqual(target.widths, SH.widthProfilePreset(4, 'bothThin'));
+  SH.applyVectorBrush(target, SH.vectorBrushByName(lib, 'Ink Round'));
+  assert.strictEqual(target.cap, 'round'); assert.strictEqual(target.join, 'round');
+  assert.strictEqual(target.taperStart, 1); assert.strictEqual(target.taperEnd, 1);
+  assert.strictEqual(target.widths, undefined);
+  assert.strictEqual(SH.sanitizeVectorBrush(null), null);
+  assert.strictEqual(SH.sanitizeVectorBrush({ name: '' }), null);
+}
 console.log('shape-engine tests OK');

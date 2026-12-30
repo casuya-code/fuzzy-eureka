@@ -11,8 +11,9 @@ function vecPush(){
   if(hist.length>30)hist.shift();redo=[];
 }
 function vecDown(p){
-  if(tool!=='vec')return false;if(window.__procBlock&&window.__procBlock()){drw=null;if(window.__PATH)window.__PATH.drag=null;return true}if(pre())return true;
+  if(tool!=='vec'&&tool!=='width')return false;if(window.__procBlock&&window.__procBlock()){drw=null;if(window.__PATH)window.__PATH.drag=null;return true}if(pre())return true;
   if(window.__pathDown&&window.__pathDown(p)){if(typeof window.__updateVecSelList==='function')window.__updateVecSelList();return true;}
+  if(tool==='width'){if(typeof flash==='function')flash('Width tool: click a vector node or drag its width handle');return true;}
   const list=vlist(cur.f,cur.l,true);
   for(let s=list.length-1;s>=0;s--){
     const pts=list[s].p||[];
@@ -138,7 +139,7 @@ function vecBase(target,m,fr,i,ox,oy){
 }
 function vecDrawLayer(target,c,m,i,fr,ox,oy){return vecBase(target,m,fr,i,ox,oy)}
 function vecDraw(c,fi){
-  if(tool!=='vec'||playing)return;const list=vlist(fi,cur.l);if(!list.length)return;
+  if((tool!=='vec'&&tool!=='width')||playing)return;const list=vlist(fi,cur.l);if(!list.length)return;
   c.save();c.fillStyle='#ff3b6b';c.strokeStyle='#fff';c.lineWidth=1.5;
   list.forEach(s=>(s.p||[]).forEach(p=>{c.beginPath();c.arc(p[0],p[1],5,0,7);c.fill();c.stroke()}));
   c.restore();if(window.__pathOverlay)window.__pathOverlay(c,fi);
