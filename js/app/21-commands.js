@@ -109,14 +109,17 @@
       recordCommand('layer_warp_reset',{layer:cur.l});
       if(typeof flash==='function') flash('Warp reset');
     }; }
+    const gridSize=function(){ const ci=document.getElementById('warpCols'), ri=document.getElementById('warpRows'); const clampN=v=>{ const n=Math.round(+v); return Number.isFinite(n)?Math.max(1,Math.min(12,n)):3; }; return {cols:clampN(ci?ci.value:3), rows:clampN(ri?ri.value:3)}; };
+    const makeGrid=function(cols,rows){ if(window.AvaWarp && typeof window.AvaWarp.createGrid==='function') return window.AvaWarp.createGrid(cols, rows, W, H); const pts=[]; for(let ry=0; ry<=rows; ry++){ for(let cxg=0; cxg<=cols; cxg++){ pts.push({dx:0,dy:0,sx:(cxg/cols)*W,sy:(ry/rows)*H,pinned:false}); } } return {on:true,cols,rows,pts,showGrid:true}; };
     if(grid && !grid.__bound){ grid.__bound=true; grid.addEventListener('click', ()=>{
       if(typeof LM==='undefined' || !LM[cur.l]) return;
-      const cols=3, rows=3;
-      const pts=[]; for(let ry=0; ry<=rows; ry++){ for(let cxg=0; cxg<=cols; cxg++){ pts.push({dx:0,dy:0,sx:(cxg/cols)*W,sy:(ry/rows)*H}); } }
-      LM[cur.l].warp={on:true,cols,rows,pts,showGrid:true};
+      const sz=gridSize();
+      LM[cur.l].warp=makeGrid(sz.cols, sz.rows);
+      window.__warpSelIdx=-1;
       if(typeof save==='function') save(); if(typeof render==='function') render();
-      recordCommand('layer_warp_grid',{layer:cur.l,cols,rows});
-      if(typeof flash==='function') flash('Warp mesh grid created (3x3)');
+      if(window.__warpRefresh) window.__warpRefresh({syncSize:true, clearStatus:true});
+      recordCommand('layer_warp_grid',{layer:cur.l,cols:sz.cols,rows:sz.rows});
+      if(typeof flash==='function') flash('Warp mesh grid created ('+sz.cols+'x'+sz.rows+')');
     }); }
     if(bindBone && !bindBone.__bound){ bindBone.__bound=true; bindBone.addEventListener('click', ()=>{
       if(typeof LM==='undefined' || !LM[cur.l] || !LM[cur.l].warp || !Array.isArray(LM[cur.l].warp.pts)) { if(typeof flash==='function') flash('Create a mesh grid first'); return; }
@@ -128,21 +131,34 @@
         if(rigLi>=0){ b = LM[rigLi].bindPose || LM[rigLi].rig; a = (frames[cur.f]&&frames[cur.f].rig&&frames[cur.f].rig[rigLi]) || LM[rigLi].rig; }
       }
       if(!b||!a || typeof window.__boneEnvelopeDeform!=='function'){ if(typeof flash==='function') flash('Need bone pose delta (drag bone) or rig bind pose + current pose'); return; }
-      const pts = LM[cur.l].warp.pts.map((p,idx)=>{
-        const sx = (typeof p.sx==='number')?p.sx:((idx%((LM[cur.l].warp.cols||3)+1))/((LM[cur.l].warp.cols||3)||1))*W;
-        const sy = (typeof p.sy==='number')?p.sy:(Math.floor(idx/((LM[cur.l].warp.cols||3)+1))/((LM[cur.l].warp.rows||3)||1))*H;
-        const srcPt=[sx+(+p.dx||0), sy+(+p.dy||0),1,0,0,0,0,'smooth'];
-        const out = window.__boneEnvelopeDeform([srcPt], b, a)[0];
-        return {dx:(+out[0]||sx)-sx, dy:(+out[1]||sy)-sy, sx, sy};
-      });
-      LM[cur.l].warp.pts = pts; LM[cur.l].warp.on=true;
+      const sEl=document.getElementById('warpBindStrength');
+      let strength=sEl?+sEl.value:1; if(!Number.isFinite(strength)) strength=1; strength=Math.max(0,Math.min(1,strength));
+      let moved=-1, pinned=0;
+      if(window.AvaWarp && typeof window.AvaWarp.bindToBones==='function'){
+        const res=window.AvaWarp.bindToBones(LM[cur.l].warp, b, a, {W, H, strength, deformFn:window.__boneEnvelopeDeform});
+        if(!res.ok){ if(typeof flash==='function') flash(res.error||'Warp bind failed'); return; }
+        LM[cur.l].warp=res.warp; moved=res.moved; pinned=res.pinned||0;
+      } else {
+        const pts = LM[cur.l].warp.pts.map((p,idx)=>{
+          const sx = (typeof p.sx==='number')?p.sx:((idx%((LM[cur.l].warp.cols||3)+1))/((LM[cur.l].warp.cols||3)||1))*W;
+          const sy = (typeof p.sy==='number')?p.sy:(Math.floor(idx/((LM[cur.l].warp.cols||3)+1))/((LM[cur.l].warp.rows||3)||1))*H;
+          if(p.pinned) return {dx:+p.dx||0, dy:+p.dy||0, sx, sy, pinned:true};
+          const srcPt=[sx+(+p.dx||0), sy+(+p.dy||0),1,0,0,0,0,'smooth'];
+          const out = window.__boneEnvelopeDeform([srcPt], b, a)[0];
+          return {dx:(+out[0]||sx)-sx, dy:(+out[1]||sy)-sy, sx, sy};
+        });
+        LM[cur.l].warp.pts = pts;
+      }
+      LM[cur.l].warp.on=true;
       if(typeof save==='function') save(); if(typeof render==='function') render();
-      recordCommand('layer_warp_bind_bones',{layer:cur.l,points:pts.length});
-      if(typeof flash==='function') flash('Warp mesh bound to bone pose delta ('+pts.length+' pts)');
+      if(window.__warpRefresh) window.__warpRefresh();
+      const pc=LM[cur.l].warp.pts.length;
+      recordCommand('layer_warp_bind_bones',{layer:cur.l,points:pc,strength,moved,pinned});
+      if(typeof flash==='function') flash('Warp mesh bound to bone pose delta ('+pc+' pts'+(strength<1?', strength '+strength:'')+(pinned?' - '+pinned+' pinned':'')+')');
     }); }
-    window.__setLayerWarp = function(layerIndex, warp){ if(typeof LM==='undefined'||!LM[layerIndex]) return false; LM[layerIndex].warp=warp||null; if(typeof save==='function') save(); if(typeof render==='function') render(); return true; };
-    window.__createLayerWarpGrid = function(layerIndex, cols=3, rows=3){ if(typeof LM==='undefined'||!LM[layerIndex]) return false; const pts=[]; for(let ry=0; ry<=rows; ry++){ for(let cxg=0; cxg<=cols; cxg++){ pts.push({dx:0,dy:0,sx:(cxg/cols)*W,sy:(ry/rows)*H}); } } LM[layerIndex].warp={on:true,cols,rows,pts,showGrid:true}; if(typeof save==='function') save(); if(typeof render==='function') render(); return true; };
-    window.__bindLayerWarpToBones = function(layerIndex, before, after){ const m=LM&&LM[layerIndex]; if(!m||!m.warp||!Array.isArray(m.warp.pts)||!before||!after||typeof window.__boneEnvelopeDeform!=='function') return false; const cols=m.warp.cols||3, rows=m.warp.rows||3; m.warp.pts = m.warp.pts.map((p,idx)=>{ const sx=(typeof p.sx==='number')?p.sx:((idx%(cols+1))/cols)*W; const sy=(typeof p.sy==='number')?p.sy:(Math.floor(idx/(cols+1))/rows)*H; const out=window.__boneEnvelopeDeform([[sx+(+p.dx||0),sy+(+p.dy||0),1,0,0,0,0,'smooth']], before, after)[0]; return {dx:(+out[0]||sx)-sx, dy:(+out[1]||sy)-sy, sx, sy}; }); m.warp.on=true; if(typeof save==='function') save(); if(typeof render==='function') render(); return true; };
+    window.__setLayerWarp = function(layerIndex, warp){ if(typeof LM==='undefined'||!LM[layerIndex]) return false; let w=warp||null; if(w && window.AvaWarp && typeof window.AvaWarp.serialize==='function') w=window.AvaWarp.serialize(w, W, H); LM[layerIndex].warp=w; if(window.__warpRefresh) window.__warpRefresh(); if(typeof save==='function') save(); if(typeof render==='function') render(); return true; };
+    window.__createLayerWarpGrid = function(layerIndex, cols=3, rows=3){ if(typeof LM==='undefined'||!LM[layerIndex]) return false; LM[layerIndex].warp=makeGrid(cols, rows); window.__warpSelIdx=-1; if(window.__warpRefresh) window.__warpRefresh({syncSize:true, clearStatus:true}); if(typeof save==='function') save(); if(typeof render==='function') render(); return true; };
+    window.__bindLayerWarpToBones = function(layerIndex, before, after, opts){ const m=LM&&LM[layerIndex]; if(!m||!m.warp||!Array.isArray(m.warp.pts)||!before||!after||typeof window.__boneEnvelopeDeform!=='function') return false; if(window.AvaWarp && typeof window.AvaWarp.bindToBones==='function'){ const res=window.AvaWarp.bindToBones(m.warp, before, after, Object.assign({W,H,deformFn:window.__boneEnvelopeDeform},opts||{})); if(!res.ok) return false; m.warp=res.warp; } else { const cols=m.warp.cols||3, rows=m.warp.rows||3; m.warp.pts = m.warp.pts.map((p,idx)=>{ const sx=(typeof p.sx==='number')?p.sx:((idx%(cols+1))/cols)*W; const sy=(typeof p.sy==='number')?p.sy:(Math.floor(idx/(cols+1))/rows)*H; if(p.pinned) return {dx:+p.dx||0, dy:+p.dy||0, sx, sy, pinned:true}; const out=window.__boneEnvelopeDeform([[sx+(+p.dx||0),sy+(+p.dy||0),1,0,0,0,0,'smooth']], before, after)[0]; return {dx:(+out[0]||sx)-sx, dy:(+out[1]||sy)-sy, sx, sy}; }); } m.warp.on=true; if(window.__warpRefresh) window.__warpRefresh(); if(typeof save==='function') save(); if(typeof render==='function') render(); return true; };
   }
   function boot(){
     panel();

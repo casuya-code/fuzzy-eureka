@@ -1047,8 +1047,9 @@ function compose(fr,c,opts={}){
             const d0=dstPts[tri[0]], d1=dstPts[tri[1]], d2=dstPts[tri[2]];
             drawTexturedTriangle(target,img,p0[0],p0[1],p1[0],p1[1],p2[0],p2[1],d0[0],d0[1],d1[0],d1[1],d2[0],d2[1]);
           }
-          // optional mesh overlay (edit handles)
-          if(warp && warp.showGrid){
+          // optional mesh overlay (edit handles; pinned cyan, selected point halo)
+          const _meshEditVisible = !!(window.__warpEditOn && typeof cur!=='undefined' && cur.l===i);
+          if(warp && (warp.showGrid || _meshEditVisible)){
             target.save();
             target.strokeStyle='rgba(255,120,0,0.45)'; target.lineWidth=1;
             const colsN = isGrid?cols:2, rowsN=isGrid?rows:2;
@@ -1057,7 +1058,14 @@ function compose(fr,c,opts={}){
             if(isGrid){
               for(let ry=0; ry<=rowsN; ry++){ target.beginPath(); for(let cxg=0; cxg<=colsN; cxg++){ const p=getPt(ry,cxg); if(cxg===0) target.moveTo(p[0],p[1]); else target.lineTo(p[0],p[1]); } target.stroke(); }
               for(let cxg=0; cxg<=colsN; cxg++){ target.beginPath(); for(let ry=0; ry<=rowsN; ry++){ const p=getPt(ry,cxg); if(ry===0) target.moveTo(p[0],p[1]); else target.lineTo(p[0],p[1]); } target.stroke(); }
-              for(let i=0;i<dstPts.length;i++){ const p=dstPts[i]; target.fillStyle='rgba(255,120,0,0.85)'; target.fillRect(p[0]-3,p[1]-3,6,6); }
+              const selPt = _meshEditVisible && Number.isFinite(+window.__warpSelIdx) ? Math.round(+window.__warpSelIdx) : -1;
+              for(let k=0;k<dstPts.length;k++){
+                const p=dstPts[k]; const pv=!!(warp.pts[k] && warp.pts[k].pinned);
+                if(k===selPt){ target.fillStyle='rgba(255,255,255,0.95)'; target.fillRect(p[0]-5,p[1]-5,10,10); }
+                target.fillStyle = pv ? 'rgba(34,211,238,0.95)' : 'rgba(255,120,0,0.85)';
+                target.fillRect(p[0]-3,p[1]-3,6,6);
+                if(pv){ target.strokeStyle='rgba(255,255,255,0.85)'; target.lineWidth=1; target.strokeRect(p[0]-5,p[1]-5,10,10); }
+              }
             }
             target.restore();
           }
