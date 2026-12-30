@@ -376,6 +376,7 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
       const tdyn=$('txtDynamic'); if(tdyn) tdyn.checked=!!hit.dynamic;
       const tsp=$('txtSpacing'); if(tsp) tsp.value=String(+hit.spacing||0);
       const tpath=$('txtPath'); if(tpath) tpath.value=hit.textPath||'';
+      if(typeof avaWriteTextAnimPanel==='function') avaWriteTextAnimPanel(hit);
       render(); flash('Text object selected (drag to move, or edit fields then Apply text)');
       drw=null; return;
     }
@@ -388,8 +389,10 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
     const stroke = ($('txtStroke')&&$('txtStroke').value) || '#000000';
     const dynamic = !!($('txtDynamic') && $('txtDynamic').checked);
     const spacing = Math.max(-20,Math.min(80,+($('txtSpacing')?.value||0)||0));
-    const textPath = ($('txtPath')&&$('txtPath').value)||'';
-    const obj={id:'txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),x:Math.round(p.x),y:Math.round(p.y),text:txt,font:ff,size:fs,color:fill,stroke,outline,align,lineHeight,opacity,layer:cur.l,dynamic,spacing,...(textPath?{textPath}:{} )};
+    const textPathRaw = ($('txtPath')&&$('txtPath').value)||'';
+    const textPath = textPathRaw==='custom' ? '' : textPathRaw;
+    const animFields = (typeof avaReadTextAnimPanel==='function') ? avaReadTextAnimPanel() : {};
+    const obj={id:'txt_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7),x:Math.round(p.x),y:Math.round(p.y),text:txt,font:ff,size:fs,color:fill,stroke,outline,align,lineHeight,opacity,layer:cur.l,dynamic,spacing,...(textPath?{textPath}:{} ),...animFields};
     fr.txt.push(obj); window.__selTextId=obj.id;
     render(); thumb(cur.f); save(); drw=null; if(window.__editMultiFramesApply) window.__editMultiFramesApply(); flash('Text object added (editable)');
     return;

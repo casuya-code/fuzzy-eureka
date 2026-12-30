@@ -547,7 +547,12 @@ function avaTextResolve(t, fi, tf){
 }
 function avaTextPathKind(t){
   const v=t&&t.textPath;
-  return (v==='arcUp'||v==='arcDown'||v==='wave')?v:'';
+  if(v==='arcUp'||v==='arcDown'||v==='wave') return v;
+  if(v==='custom' && t && Array.isArray(t.textPathPoints) && t.textPathPoints.length>=2){
+    const a=t.textPathPoints[0]; const ok=(p)=>Array.isArray(p)?Number.isFinite(+p[0])&&Number.isFinite(+p[1]):(p&&Number.isFinite(+p.x)&&Number.isFinite(+p.y));
+    if(ok(a)&&ok(t.textPathPoints[t.textPathPoints.length-1])) return 'custom';
+  }
+  return '';
 }
 function avaTextSpacing(t){
   const fs=Math.max(8,Math.min(300,+((t&&t.size)||48)));
@@ -565,6 +570,11 @@ function avaTextPathPoint(kind, t, off, totalWidth, lineIndex){
   const fs=Math.max(8,Math.min(300,+((t&&t.size)||48)));
   const lh=(+((t&&t.lineHeight)||1.2))*fs;
   const bx=(t&&+t.x)||0, by=((t&&+t.y)||0)+(lineIndex||0)*lh;
+  if(kind==='custom'){
+    let pt={x:0,y:0,rot:0};
+    try{ if(window.AvaTextAnim&&window.AvaTextAnim.pathPoint) pt=window.AvaTextAnim.pathPoint((t&&t.textPathPoints)||[],off,totalWidth); }catch(_){ }
+    return {x:bx+(+pt.x||0), y:by+(+pt.y||0), rot:(+pt.rot||0)};
+  }
   if(kind==='wave'){
     const amp=Math.max(10,Math.min(90,fs*0.38)), k=2*Math.PI/Math.max(70,fs*4.4);
     return {x:bx+off, y:by+Math.sin(off*k)*amp, rot:Math.atan2(Math.cos(off*k)*amp*k,1)};
@@ -602,17 +612,33 @@ function avaDrawTextObject(c,t,opts){
   const spacing=avaTextSpacing(t), kind=avaTextPathKind(t);
   const op=Math.max(0,Math.min(1,(t.opacity==null?1:+t.opacity)));
   c.save();
-  c.globalAlpha=(opts.baseAlpha!=null?+opts.baseAlpha:1)*op;
+  const baseAlpha=(opts.baseAlpha!=null?+opts.baseAlpha:1)*op;
+  c.globalAlpha=baseAlpha;
   c.fillStyle=t.color||'#16202b';
   c.strokeStyle=t.stroke||'#000';
   c.lineWidth=Math.max(1,fs*(t.outline?0.08:0.05));
   c.font=avaTextFontCss(t);
   c.lineCap='round'; c.lineJoin='round';
+  const _ta=(typeof window!=='undefined'&&window.AvaTextAnim)?window.AvaTextAnim:null;
+  const _anim=_ta?_ta.animSettings(t):{mode:''};
+  const _animOn=!!_anim.mode;
+  const _state=(idx,total)=>_ta?_ta.charState(t,tf,idx,total):null;
   if(kind){
     c.textAlign='center'; c.textBaseline='middle';
-    const all=[]; lines.forEach((ln,li)=>{ const lay=avaTextCharLayout(t,ln,li); all.push(...lay.chars); });
-    if(t.outline){ for(const ch of all){ if(!ch.ch.trim()) continue; c.save(); c.translate(ch.x,ch.y); c.rotate(ch.rot); c.strokeText(ch.ch,0,0); c.restore(); } }
-    for(const ch of all){ if(!ch.ch.trim()) continue; c.save(); c.translate(ch.x,ch.y); c.rotate(ch.rot); c.fillText(ch.ch,0,0); c.restore(); }
+    const all=[]; let gi=0;
+    lines.forEach((ln,li)=>{ const lay=avaTextCharLayout(t,ln,li); for(const ch of lay.chars){ ch._gi=gi++; all.push(ch); } gi++; });
+    const pass=(stroke)=>{ for(const ch of all){ if(!ch.ch||!ch.ch.trim()) continue; const st=_animOn?_state(ch._gi,all.length):null; if(st&&(!st.visible||st.alpha<=0.001)) continue; c.save(); if(st) c.globalAlpha=baseAlpha*st.alpha; c.translate(ch.x+(st?st.dx:0),ch.y+(st?st.dy:0)); c.rotate(ch.rot+(st?st.rot:0)); if(st) c.scale(st.scale||1,st.scale||1); if(stroke) c.strokeText(ch.ch,0,0); else c.fillText(ch.ch,0,0); c.restore(); } };
+    if(t.outline) pass(true);
+    pass(false);
+  } else if(_animOn){
+    c.textAlign='center'; c.textBaseline='middle';
+    const lays=lines.map((ln,li)=>avaTextCharLayout(t,ln,li));
+    const totalChars=lines.reduce((n,ln)=>n+ln.length+1,0);
+    const x0=+t.x||0, y0=+t.y||0, al=t.align||'left';
+    const lineX=(total)=> al==='center'?(x0-total/2):(al==='right'?(x0-total):x0);
+    const pass=(stroke)=>{ let gi=0; lays.forEach((lay,li)=>{ const sx=lineX(lay.total), cy=y0+li*lh+fs*0.5; for(const ch of lay.chars){ const g=gi++; if(!ch.ch||ch.ch==='\n'||!ch.ch.trim()) continue; const st=_state(g,totalChars); if(st&&(!st.visible||st.alpha<=0.001)) continue; const px=sx+ch.cx+lay.total/2; c.save(); if(st) c.globalAlpha=baseAlpha*st.alpha; c.translate(px+(st?st.dx:0),cy+(st?st.dy:0)); if(st) c.rotate(st.rot); if(st) c.scale(st.scale||1,st.scale||1); if(stroke) c.strokeText(ch.ch,0,0); else c.fillText(ch.ch,0,0); c.restore(); } gi++; }); };
+    if(t.outline) pass(true);
+    pass(false);
   } else if(Math.abs(spacing)>0.001){
     c.textAlign='left'; c.textBaseline='top';
     const lays=lines.map((ln,li)=>avaTextCharLayout(t,ln,li));

@@ -80,10 +80,10 @@ const FEATURES = [
   },
   {
     area: 'Text objects, fonts, captions and animated captions', queues: '28',
-    modules: ['js/app/01-state-render-timeline.js', 'js/app/06-pose-import-director.js'],
-    manual: ['Text input + Font + Size + Outline + Dynamic + Spacing + Path + Text tool', 'Captions Text / Length / Animation / Anim frames / Add / Remove', 'Dynamic, spacing, path text + font embedding (partial)'],
-    master: ['text object', 'caption'], kb: ['text', 'font'],
-    node: [], browser: ['smoke_text_engine.py', 'test_caption_animation.py']
+    modules: ['js/app/01-state-render-timeline.js', 'js/app/06-pose-import-director.js', 'js/app/54-text-anim.js'],
+    manual: ['Text input + Font + Size + Outline + Dynamic + Spacing + Path + Text tool', 'Captions Text / Length / Animation / Anim frames / Add / Remove', 'Dynamic, spacing, path text + font embedding (partial)', 'Per-character text animation, custom path strokes, persisted fonts (queue 28 pass 2)'],
+    master: ['text object', 'caption', 'AvaTextAnim'], kb: ['text', 'font', 'AvaTextAnim'],
+    node: ['test_text_anim.js'], browser: ['smoke_text_engine.py', 'smoke_text_anim_pass2.py', 'test_caption_animation.py']
   },
   {
     area: 'Filter stack, color/blend effects, saved FX presets, camera/VFX physics polish', queues: '29-33',
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-29.224')) errors.push('Master guide does not reference manual version 2026-12-29.224');
+  if (!master.includes('2026-12-30.225')) errors.push('Master guide does not reference manual version 2026-12-30.225');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

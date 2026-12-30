@@ -932,6 +932,33 @@ let shapeA=null; // {points:[{x,y}], layer, frame}
 let lastLassoPts=null;
 bindLayerFX();
 const txtBtn=$('txtBtn'); if(txtBtn) txtBtn.onclick=()=>{ setTool('text'); flash('Text tool: click canvas to place text.'); };
+function avaReadTextAnimPanel(){
+  const val=id=>{ const el=document.getElementById(id); return el?el.value:''; };
+  const mode=String(val('txtCharAnim')||'').toLowerCase();
+  const out={};
+  if(['typewriter','fade','pop','wave'].indexOf(mode)>=0){
+    out.charAnim=mode;
+    const st=+val('txtCharStagger'), du=+val('txtCharDur'), am=+val('txtCharAmp');
+    out.charStagger=Math.max(0,Math.min(30,Number.isFinite(st)?st:2));
+    out.charDuration=Math.max(1,Math.min(60,Number.isFinite(du)?du:8));
+    out.charAmp=Math.max(0,Math.min(80,Number.isFinite(am)?am:12));
+  }
+  return out;
+}
+function avaWriteTextAnimPanel(t){
+  t=t||{};
+  const set=(id,v)=>{ const el=document.getElementById(id); if(el) el.value=String(v); };
+  const a=(window.AvaTextAnim&&window.AvaTextAnim.animSettings)?window.AvaTextAnim.animSettings(t):null;
+  set('txtCharAnim', a&&a.mode?a.mode:'');
+  set('txtCharStagger', a&&a.stagger!=null?a.stagger:2);
+  set('txtCharDur', a&&a.duration!=null?a.duration:8);
+  set('txtCharAmp', a&&a.amp!=null?a.amp:12);
+}
+function avaApplyTextAnimFields(t){
+  const a=avaReadTextAnimPanel();
+  if(a.charAnim){ t.charAnim=a.charAnim; t.charStagger=a.charStagger; t.charDuration=a.charDuration; t.charAmp=a.charAmp; }
+  else { delete t.charAnim; delete t.charStagger; delete t.charDuration; delete t.charAmp; }
+}
 const txtApply=$('txtApply'); if(txtApply) txtApply.onclick=()=>{
   const fr=frames[cur.f]; if(!fr||!Array.isArray(fr.txt)) return flash('No text object selected');
   const t=fr.txt.find(x=>x&&x.id===window.__selTextId);
@@ -948,8 +975,13 @@ const txtApply=$('txtApply'); if(txtApply) txtApply.onclick=()=>{
   t.dynamic=!!($('txtDynamic')&&$('txtDynamic').checked);
   const _sp=($('txtSpacing')&&$('txtSpacing').value);
   t.spacing=Math.max(-20,Math.min(80,+(_sp==null?0:_sp)||0));
+  avaApplyTextAnimFields(t);
   const _tpath=($('txtPath')&&$('txtPath').value)||'';
-  if(_tpath)t.textPath=_tpath; else delete t.textPath;
+  if(_tpath==='custom'){
+    if(Array.isArray(t.textPathPoints)&&t.textPathPoints.length>=2) t.textPath='custom';
+    else { delete t.textPath; delete t.textPathPoints; flash('Attach a vector stroke first (Path from stroke)'); }
+  } else if(_tpath){ t.textPath=_tpath; delete t.textPathPoints; }
+  else { delete t.textPath; delete t.textPathPoints; }
   render(); thumb(cur.f); save(); flash('Text object updated');
 };
 const txtInEl=$('txtIn'); if(txtInEl && !txtInEl.dataset.txtEnter){ txtInEl.dataset.txtEnter='1'; txtInEl.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=$('txtApply'); if(b) b.click(); } }); }
@@ -1040,6 +1072,7 @@ if(fontFile) fontFile.onchange=async (e)=>{
       if(t){ t.font=fam; render(); if(typeof thumb==='function')thumb(cur.f); save(); }
     }
     if(txtFontLoad){ txtFontLoad.textContent = 'Font: ' + (nm.length>18?nm.slice(0,15)+'...':nm); txtFontLoad.title = 'Loaded + embedded font for glyph outlines/text SVG: ' + nm + ' (click to load another)'; }
+    if(fam && typeof save==='function') save();
     flash('Font loaded + embedded' + (fam?' (selected in Font dropdown)':'') + ': ' + nm);
   }catch(err){ console.error(err); flash('Font load failed: ' + (err&&err.message?err.message:err)); }
 };
@@ -1063,6 +1096,21 @@ const txtCY=$('txtCY'); if(txtCY) txtCY.onclick=()=>{
   const lines=(typeof avaTextResolve==='function'?avaTextResolve(t,cur.f,cur.f):String(t.text||'')).split(/\n/); const lh=(+t.lineHeight||1.2)*(+t.size||48); const h=Math.max(lh, lines.length*lh);
   t.y = Math.round(H/2 - h/2);
   render(); thumb(cur.f); save(); flash('Text centered vertically');
+};
+const txtPathAttach=$('txtPathAttach'); if(txtPathAttach) txtPathAttach.onclick=()=>{
+  const fr=frames[cur.f]; const t=(fr&&Array.isArray(fr.txt))?fr.txt.find(x=>x&&x.id===window.__selTextId):null;
+  if(!t) return flash('Select a text object first');
+  let shapes=[];
+  try{ shapes=(typeof pathList==='function')?pathList():(fr.v&&Array.isArray(fr.v[cur.l])?fr.v[cur.l]:[]); }catch(_){ shapes=[]; }
+  const P=window.__PATH||{};
+  let idx=(P.sel>=0&&P.sel<shapes.length)?P.sel:((Array.isArray(P.sels)&&P.sels.length)?P.sels[0]:-1);
+  if(idx<0||!shapes[idx]) return flash('Select a vector stroke shape first (Vector Path tool)');
+  const TA=window.AvaTextAnim;
+  const att=(TA&&TA.attachPathFromShape)?TA.attachPathFromShape(shapes[idx]):null;
+  if(!att) return flash('Selected shape has no usable path geometry');
+  t.textPath='custom'; t.textPathPoints=att.points; t.x=att.x; t.y=att.y;
+  const sel=$('txtPath'); if(sel) sel.value='custom';
+  render(); thumb(cur.f); save(); flash('Text path attached from selected vector stroke ('+att.points.length+' pts)');
 };
 
 

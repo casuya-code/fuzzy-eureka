@@ -3496,6 +3496,46 @@
     return '@font-face{font-family:"' + String(family).replace(/["\\]/g, '\\$&') + '";src:url("' + f.dataUrl + '") format("' + fmt + '");font-display:block;}';
   };
   window.__embeddedFontList = () => Object.keys(_embeddedFonts);
+  window.__embeddedFontPack = function () {
+    const list = Object.keys(_embeddedFonts).map(function (k) {
+      const f = _embeddedFonts[k] || {};
+      return { family: f.family || k, name: f.name || f.family || k, mime: f.mime || 'font/ttf', bytes: +f.bytes || 0, dataUrl: f.dataUrl || '' };
+    });
+    const TA = window.AvaTextAnim;
+    return (TA && typeof TA.sanitizeFonts === 'function') ? TA.sanitizeFonts(list) : list.filter(function (f) { return !!f.family && !!f.dataUrl; });
+  };
+  window.__embeddedFontLoad = async function (list) {
+    const TA = window.AvaTextAnim;
+    const clean = (TA && typeof TA.sanitizeFonts === 'function') ? TA.sanitizeFonts(list) : (Array.isArray(list) ? list.slice() : []);
+    Object.keys(_embeddedFonts).forEach(function (k) { delete _embeddedFonts[k]; });
+    for (let i = 0; i < clean.length; i++) {
+      const r = clean[i];
+      _embeddedFonts[r.family] = { name: r.name, family: r.family, mime: r.mime, dataUrl: r.dataUrl, bytes: r.bytes };
+      try {
+        if (typeof FontFace !== 'undefined' && document.fonts && document.fonts.add) {
+          const ff = new FontFace(r.family, 'url("' + r.dataUrl + '")');
+          await ff.load();
+          document.fonts.add(ff);
+        }
+      } catch (e) { console.warn('Embedded font reload failed:', r.family, e); }
+    }
+    try {
+      const sel = document.getElementById('txtFont');
+      if (sel) {
+        for (let oi = sel.options.length - 1; oi >= 0; oi--) {
+          if (String(sel.options[oi].value).indexOf('AvaEmbedded_') === 0) sel.remove(oi);
+        }
+        clean.forEach(function (r) {
+          const opt = document.createElement('option');
+          opt.value = r.family;
+          const nm = String(r.name || r.family);
+          opt.textContent = 'Embedded: ' + (nm.length > 16 ? nm.slice(0, 13) + '...' : nm);
+          sel.appendChild(opt);
+        });
+      }
+    } catch (_) { }
+    return clean.length;
+  };
   window.__glyphFontFamily = () => _glyphFontFamily;
   function ensureOpenType() {
     if (window.opentype) return Promise.resolve(window.opentype);
@@ -3748,22 +3788,61 @@
     const font = esc(t.font || 'Impact, Arial Black, sans-serif');
     const fill = esc(t.color || '#16202b');
     const stroke = t.outline ? ' stroke="' + esc(t.stroke || '#000') + '" stroke-width="' + fmt(Math.max(1, fs * 0.08)) + '" paint-order="stroke fill"' : '';
+    const TA = (typeof window !== 'undefined') ? window.AvaTextAnim : null;
+    const anim = (TA && typeof TA.animSettings === 'function') ? TA.animSettings(t) : { mode: '' };
+    const animOn = !!anim.mode;
+    const totalChars = lines.reduce(function (n, ln) { return n + ln.length + 1; }, 0);
+    const stateFor = function (g) {
+      if (!animOn || !TA || typeof TA.charState !== 'function') return null;
+      try { return TA.charState(t, tf, g, totalChars); } catch (_) { return null; }
+    };
+    const charAttrs = function (r) {
+      let a = ' transform="translate(' + fmt(r.x) + ' ' + fmt(r.y) + ')' + (Math.abs(r.rot) > 1e-4 ? ' rotate(' + fmt(r.rot * 180 / Math.PI) + ')' : '') + (Math.abs((r.scale || 1) - 1) > 1e-4 ? ' scale(' + fmt(r.scale) + ')' : '') + '"';
+      const ao = Math.max(0, Math.min(1, r.alpha));
+      if (ao < 0.9999) a += ' opacity="' + fmt(ao) + '"';
+      return a;
+    };
+    const attrs = ' font-family="' + font + '" font-size="' + fmt(fs) + '" fill="' + fill + '"';
     if (kind && typeof avaTextCharLayout === 'function') {
-      let inner = '';
+      let inner = '', gi = 0;
       for (let li = 0; li < lines.length; li++) {
         const lay = avaTextCharLayout(t, lines[li], li);
         for (let ci = 0; ci < lay.chars.length; ci++) {
-          const ch = lay.chars[ci];
+          const ch = lay.chars[ci], g = gi++;
           if (!ch.ch || !ch.ch.trim()) continue;
-          const deg = ch.rot * 180 / Math.PI;
-          inner += '<text x="0" y="0" transform="translate(' + fmt(ch.x) + ' ' + fmt(ch.y) + ') rotate(' + fmt(deg) + ')" font-family="' + font + '" font-size="' + fmt(fs) + '" fill="' + fill + '" text-anchor="middle" dominant-baseline="central"' + stroke + '>' + esc(ch.ch) + '</text>';
+          const st = stateFor(g);
+          if (st && (!st.visible || st.alpha <= 0.001)) continue;
+          const r = st ? { x: ch.x + (st.dx || 0), y: ch.y + (st.dy || 0), rot: ch.rot + (st.rot || 0), scale: st.scale || 1, alpha: op * st.alpha } : { x: ch.x, y: ch.y, rot: ch.rot, scale: 1, alpha: op };
+          if (r.alpha <= 0.001) continue;
+          inner += '<text x="0" y="0"' + charAttrs(r) + attrs + ' text-anchor="middle" dominant-baseline="central"' + stroke + '>' + esc(ch.ch) + '</text>';
         }
+        gi++;
       }
-      return '<g data-text-object="1" data-text-path="' + esc(kind) + '"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + (op < 1 ? ' opacity="' + fmt(op) + '"' : '') + '>' + inner + '</g>';
+      return '<g data-text-object="1" data-text-path="' + esc(kind) + '"' + (animOn ? ' data-text-char-mode="' + esc(anim.mode) + '"' : '') + (t.dynamic ? ' data-text-dynamic="1"' : '') + '>' + inner + '</g>';
+    }
+    if (animOn && typeof avaTextCharLayout === 'function') {
+      let inner = '', gi = 0;
+      const al = t.align || 'left';
+      for (let li = 0; li < lines.length; li++) {
+        const lay = avaTextCharLayout(t, lines[li], li);
+        const sx = al === 'center' ? tx - lay.total / 2 : (al === 'right' ? tx - lay.total : tx);
+        const cy = ty + li * lh + fs * 0.5;
+        for (let ci = 0; ci < lay.chars.length; ci++) {
+          const ch = lay.chars[ci], g = gi++;
+          if (!ch.ch || !ch.ch.trim()) continue;
+          const st = stateFor(g);
+          if (st && (!st.visible || st.alpha <= 0.001)) continue;
+          const r = st ? { x: sx + ch.cx + lay.total / 2 + (st.dx || 0), y: cy + (st.dy || 0), rot: st.rot || 0, scale: st.scale || 1, alpha: op * st.alpha } : { x: sx + ch.cx + lay.total / 2, y: cy, rot: 0, scale: 1, alpha: op };
+          if (r.alpha <= 0.001) continue;
+          inner += '<text x="0" y="0"' + charAttrs(r) + attrs + ' text-anchor="middle" dominant-baseline="central"' + stroke + '>' + esc(ch.ch) + '</text>';
+        }
+        gi++;
+      }
+      return '<g data-text-object="1" data-text-char-mode="' + esc(anim.mode) + '"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + '>' + inner + '</g>';
     }
     const anchor = t.align === 'center' ? 'middle' : (t.align === 'right' ? 'end' : 'start');
     const spans = lines.map((ln, i) => '<tspan x="' + fmt(tx) + '" y="' + fmt(ty + fs + i * lh) + '">' + esc(ln) + '</tspan>').join('');
-    return '<text data-text-object="1" data-text-baseline="top"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + ' font-family="' + font + '" font-size="' + fmt(fs) + '" fill="' + fill + '" text-anchor="' + anchor + '"' + (Math.abs(spacing) > 0.001 ? ' letter-spacing="' + fmt(spacing) + '"' : '') + (op < 1 ? ' opacity="' + fmt(op) + '"' : '') + stroke + '>' + spans + '</text>';
+    return '<text data-text-object="1" data-text-baseline="top"' + (t.dynamic ? ' data-text-dynamic="1"' : '') + attrs + ' text-anchor="' + anchor + '"' + (Math.abs(spacing) > 0.001 ? ' letter-spacing="' + fmt(spacing) + '"' : '') + (op < 1 ? ' opacity="' + fmt(op) + '"' : '') + stroke + '>' + spans + '</text>';
   }
   window.__textObjectToSVG = textObjectToSVG;
   function _svgOptimizeRequested(opts) {

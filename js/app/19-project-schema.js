@@ -315,6 +315,14 @@
       if (r.syms !== undefined) delete r.syms;
     }
     if (isArr(r.library) && r.library.length) seedLibraryIntoScenes(r, warnings);
+    // Embedded text fonts (queue 28 pass 2): project-persisted data-URL font records.
+    if (r.embeddedFonts !== undefined) {
+      if (root.AvaTextAnim && typeof root.AvaTextAnim.sanitizeFonts === 'function') r.embeddedFonts = root.AvaTextAnim.sanitizeFonts(r.embeddedFonts);
+      else if (!isArr(r.embeddedFonts)) r.embeddedFonts = [];
+      else r.embeddedFonts = r.embeddedFonts.filter(function (f) {
+        return isObj(f) && /^[A-Za-z0-9_.-]{1,80}$/.test(String(f.family || '')) && /^data:font\/(ttf|otf|woff|woff2);base64,[A-Za-z0-9+/=]+$/i.test(String(f.dataUrl || ''));
+      }).slice(0, 8);
+    }
     // Audio asset library (queue 37 pass 2): reusable imported/recorded clips.
     if (!isArr(r.audioAssets)) r.audioAssets = [];
     else r.audioAssets = r.audioAssets.filter(isObj).map(function (a, i) {
@@ -510,6 +518,8 @@
     if (!isArr(project.styles)) project.styles = [];
     if (!isArr(project.vectorBrushes)) project.vectorBrushes = [];
     if (!isArr(project.rigTemplates)) project.rigTemplates = [];
+    if (!isArr(project.embeddedFonts)) project.embeddedFonts = [];
+    else if (root.AvaTextAnim && typeof root.AvaTextAnim.sanitizeFonts === 'function') project.embeddedFonts = root.AvaTextAnim.sanitizeFonts(project.embeddedFonts);
     project.preloader = safePreloader(project.preloader);
     if (isArr(project.scenes)) {
       project.scenes.forEach(function (s) {
