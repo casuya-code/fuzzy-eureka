@@ -32,6 +32,7 @@ function updateVecSelList(){
     if(e.shiftKey)vecToggleShapeSel(+b.dataset.i,true);else vecToggleShapeSel(+b.dataset.i,false);
   };
   if(typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();
+  if(typeof window.__syncInkUI==='function')window.__syncInkUI();
 }
 window.__updateVecSelList=updateVecSelList;
 

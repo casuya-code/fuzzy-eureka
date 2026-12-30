@@ -12,7 +12,12 @@ function vecPush(){
 }
 function vecDown(p){
   if(tool!=='vec'&&tool!=='width')return false;if(window.__procBlock&&window.__procBlock()){drw=null;if(window.__PATH)window.__PATH.drag=null;return true}if(pre())return true;
-  if(window.__pathDown&&window.__pathDown(p)){if(typeof window.__updateVecSelList==='function')window.__updateVecSelList();return true;}
+  // Queue 20 pass 2: Merge shape / Merge raster are painting modes, so a press over an
+  // existing shape starts a freehand stroke (not a path/shape drag or node edit).
+  const dmEl=(typeof $!=='undefined'&&$('drawMode'))?$('drawMode'):null;
+  const dm=dmEl?dmEl.value:((typeof $!=='undefined'&&$('objDraw')&&!$('objDraw').checked)?'merge-raster':'object');
+  const painting=(tool==='vec'&&(dm==='merge-shape'||dm==='merge-raster'));
+  if(!painting&&window.__pathDown&&window.__pathDown(p)){if(typeof window.__updateVecSelList==='function')window.__updateVecSelList();return true;}
   if(tool==='width'){if(typeof flash==='function')flash('Width tool: click a vector node or drag its width handle');return true;}
   const list=vlist(cur.f,cur.l,true);
   for(let s=list.length-1;s>=0;s--){
@@ -85,22 +90,31 @@ function vecUp(){
           }
         }
       }catch(_){ }
-      if(mode==='merge-shape'){
-        // Merge shape mode (scoped): try to union with selected shape; fallback to adding as object.
+      if(mode==='merge-shape' && window.AvaShapes && typeof window.AvaShapes.mergeStrokeIntoShapes==='function'){
+        // Merge shape mode (queue 20 pass 2): union the painted stroke geometry into selected
+        // shapes or every shape touched by the stroke (open brush strokes become closed ribbons).
         const P=(window.__PATH||null);
-        const sel=(P && Number.isInteger(P.sel) && P.sel>=0 && P.sel<list.length) ? P.sel : -1;
-        if(sel>=0 && list[sel] && window.SH && typeof window.SH.booleanShapes==='function'){
-          try{
-            const merged = window.SH.booleanShapes([list[sel], shape], 'union', {steps:12});
-            if(Array.isArray(merged) && merged.length){
-              // preserve stroke style from existing shape
-              merged.forEach(m=>{ if(!m.c) m.c=list[sel].c||shape.c; if(!m.w) m.w=list[sel].w||shape.w; });
-              list.splice(sel,1,...merged);
-              if(P) { P.sel=sel; P.sels=[sel]; }
-            } else {
-              list.push(shape);
-            }
-          }catch(_){ list.push(shape); }
+        let selIdxs=[];
+        if(P){
+          if(Array.isArray(P.sels)&&P.sels.length) selIdxs=P.sels.slice();
+          else if(Number.isInteger(P.sel)&&P.sel>=0&&P.sel<list.length) selIdxs=[P.sel];
+        }
+        let merged=null;
+        try{
+          merged=window.AvaShapes.mergeStrokeIntoShapes(list, selIdxs, shape, {points:drawPts, steps:12});
+        }catch(_){ merged=null; }
+        if(merged && merged.ok && Array.isArray(merged.shapes) && merged.shapes.length){
+          const replaced=Array.isArray(merged.replaced)?merged.replaced.slice().sort((a,b)=>a-b):[];
+          if(replaced.length){
+            const insAt=replaced[0];
+            for(let k=replaced.length-1;k>=0;k--) list.splice(replaced[k],1);
+            for(let r=0;r<merged.shapes.length;r++) list.splice(insAt+r,0,merged.shapes[r]);
+            if(P){ P.sel=insAt; P.sels=[]; P.node=-1; P.pivot=null; }
+          } else {
+            const insAt=list.length;
+            for(const s of merged.shapes) list.push(s);
+            if(P){ P.sel=insAt; P.sels=[]; P.node=-1; P.pivot=null; }
+          }
         } else {
           list.push(shape);
         }

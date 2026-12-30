@@ -1279,7 +1279,16 @@
     if (!res.ok || !res.shapes.length) {
       return { ok: false, merged: false, replaced: [], shapes: [], error: res.error || 'Union failed' };
     }
-    return { ok: true, merged: true, replaced: targets, shapes: res.shapes };
+    // Boolean ops can emit numerically degenerate zero-area slivers along near-collinear
+    // ribbon edges; drop those so a merged stroke stays a clean single/few-part shape.
+    const cleaned = res.shapes.filter(function (s) {
+      const b = shapeBounds(s);
+      return b.w >= 0.05 && b.h >= 0.05;
+    });
+    if (!cleaned.length) {
+      return { ok: true, merged: false, replaced: [], shapes: [ribbon] };
+    }
+    return { ok: true, merged: true, replaced: targets, shapes: cleaned };
   }
 
   /* ---- Ink bottle style pick / transfer / apply ---- */
@@ -5386,9 +5395,9 @@
   }
   function readInkStyleFromUI() {
     const colEl = $('col');
-    const col = (typeof color === 'string' && color) ? color : ((colEl && colEl.value) || '#16202b');
     const szEl = $('sz');
-    const strokeW = (typeof size === 'number' && size > 0) ? size : (+((szEl && szEl.value) || 6) || 6);
+    const col = (colEl && colEl.value) || ((typeof color === 'string' && color) ? color : '#16202b');
+    const strokeW = (szEl && +szEl.value > 0) ? +szEl.value : ((typeof size === 'number' && size > 0) ? size : 6);
     const cap = ($('vsCap') && $('vsCap').value) || 'round';
     const join = ($('vsJoin') && $('vsJoin').value) || 'round';
     const ts = $('vsTaperStart'), te = $('vsTaperEnd');
@@ -5497,7 +5506,7 @@
     } catch (_) {}
     const mode = ($('inkMode') && $('inkMode').value) || 'stroke';
     const target = ($('inkTarget') && $('inkTarget').value) || 'selected';
-    info.textContent = 'Ink bottle: mode ' + mode + ', target ' + target + ' — ' + selN + ' selected / ' + n + ' shape(s)';
+    info.textContent = 'Ink bottle: mode ' + mode + ', target ' + target + ' - ' + selN + ' selected / ' + n + ' shape(s)';
   }
   window.__applyInkBottleAt = applyInkBottleAt;
   window.__inkBottleApply = applyInkFromPanel;

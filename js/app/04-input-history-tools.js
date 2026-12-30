@@ -395,8 +395,10 @@ cv.onpointerdown=e=>{dismissEmptyHint();if(tool==='eyedrop' || window.__eyedropO
     return;
   }
 if(tool=='ink'){
-    // Ink bottle (scoped): apply current stroke style (and optionally fill) to clicked/selected vector shape(s).
+    // Ink bottle (queue 20 pass 2): shared engine helper handles stroke/fill/both/clear,
+    // clicked shape or multi-selection, and panel/picked style state.
     if(typeof isRig==='function' && isRig(cur.l)){ flash('Ink bottle: select a vector/raster drawing layer (not rig)'); return; }
+    if(typeof window.__applyInkBottleAt==='function'){ window.__applyInkBottleAt(p); return; }
     const fr=frames[cur.f]; const list=(fr&&fr.v&&fr.v[cur.l])||[];
     let hit=-1;
     for(let i=list.length-1;i>=0;i--){
@@ -411,25 +413,10 @@ if(tool=='ink'){
     const P=(typeof PATH!=='undefined')?PATH:(window.__PATH||null);
     const sels=(P && Array.isArray(P.sels) && P.sels.indexOf(hit)>=0 && P.sels.length>1) ? P.sels.slice() : [hit];
     const applyFill = !!($('inkFill') && $('inkFill').checked);
-    const cap=$('vsCap'); const join=$('vsJoin'); const ts=$('vsTaperStart'); const te=$('vsTaperEnd');
-    const fillType=$('vsFillType'); const colorA=$('vsColorA'); const colorB=$('vsColorB'); const angle=$('vsAngle');
     for(const idx of sels){
       const sh=list[idx]; if(!sh) continue;
       sh.c=color; sh.w=+size||(+sh.w||6);
-      if(cap && cap.value) sh.cap=cap.value;
-      if(join && join.value) sh.join=join.value;
-      if(ts) sh.taperStart=+ts.value||1;
-      if(te) sh.taperEnd=+te.value||1;
-      if(applyFill && fillType){
-        const kind=fillType.value||'solid';
-        if(kind==='none'){ sh.fill=null; }
-        else {
-          const b=(typeof window.__shapeBounds==='function')?window.__shapeBounds(sh):null;
-          const bb=b||{minX:0,minY:0,maxX:W,maxY:H,cx:W/2,cy:H/2};
-          if(window.SH && window.SH.makeFill) sh.fill = window.SH.makeFill(kind, (colorA&&colorA.value)||color, (colorB&&colorB.value)||color, bb, +(angle&&angle.value||0));
-          else if(kind==='solid') sh.fill={type:'solid',color:(colorA&&colorA.value)||color};
-        }
-      }
+      if(applyFill) sh.fill={type:'solid',color:($('vsColorA')&&$('vsColorA').value)||color};
     }
     save(); sync(); flash('Ink bottle applied to '+sels.length+' shape'+(sels.length>1?'s':'')+(applyFill?' (stroke+fill)':' (stroke)'));
     return;

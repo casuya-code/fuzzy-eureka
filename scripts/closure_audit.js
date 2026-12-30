@@ -60,9 +60,9 @@ const FEATURES = [
   {
     area: 'Vector engine, fills/gradients, paths, booleans, contour fill, SVG', queues: '15-21',
     modules: ['js/app/11-vector-strokes.js', 'js/app/13-vector-path-editor.js', 'js/app/16-shape-engine.js', 'js/app/30-vector-pathfinder.js'],
-    manual: ['Vector shape fills', 'Fill tool on vector shapes', 'Vector contour fill (paint bucket)', 'Vector path editing (basic)', 'Vector multi-selection transform box (queue 15 pass 2)', 'Stroke width tool, width graph and vector brush library (queue 16 pass 2)', 'Vector boolean ops (basic)', 'Gradient handles (basic)', 'Gradient handles polish (queue 17 pass 2)', 'SVG frame export', 'SVG import (expanded)', 'SVG fidelity, optimizer and tweened animated SVG (queue 19 pass 2)', 'Vector transforms'],
+    manual: ['Vector shape fills', 'Fill tool on vector shapes', 'Vector contour fill (paint bucket)', 'Vector path editing (basic)', 'Vector multi-selection transform box (queue 15 pass 2)', 'Stroke width tool, width graph and vector brush library (queue 16 pass 2)', 'Vector boolean ops (basic)', 'Gradient handles (basic)', 'Gradient handles polish (queue 17 pass 2)', 'SVG frame export', 'SVG import (expanded)', 'SVG fidelity, optimizer and tweened animated SVG (queue 19 pass 2)', 'Ink bottle and merge-shape drawing modes (queue 20 pass 2)', 'Vector transforms'],
     master: ['vector', 'SVG'], kb: ['vector', 'svg'],
-    node: ['test_shape_engine.js'], browser: ['test_vector_shapes.py', 'smoke_vector_multiselect.py', 'smoke_vector_width_brush.py', 'smoke_gradient_handles.py', 'smoke_svg_fidelity_pass2.py']
+    node: ['test_shape_engine.js'], browser: ['test_vector_shapes.py', 'smoke_vector_multiselect.py', 'smoke_vector_width_brush.py', 'smoke_gradient_handles.py', 'smoke_svg_fidelity_pass2.py', 'smoke_ink_bottle_merge.py']
   },
   {
     area: 'Guides, smart guides, measurement and transform ergonomics align', queues: '18, 39',
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-29.218')) errors.push('Master guide does not reference manual version 2026-12-29.218');
+  if (!master.includes('2026-12-29.219')) errors.push('Master guide does not reference manual version 2026-12-29.219');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

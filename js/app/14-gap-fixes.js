@@ -76,9 +76,12 @@ function smearMove(p){if(!smearDrw||tool!=='smear')return false;if(window.__proc
   smearDrw.last=p;x.globalAlpha=1;sync1();return true}
 function smearUp(){if(tool!=='smear'||!smearDrw)return false;if(window.__procBlock&&window.__procBlock()){smearDrw=null;return true}smearDrw=null;save();sync();return true}
 
-/* 4.1 pressure-shaped vector stroke width */
+/* 4.1 pressure-shaped vector stroke width
+   Delegates to 11-vector-strokes vecUp so its pressure `widths` profile and Draw mode
+   (object / merge-raster / merge-shape) handling both run. The old override pushed a raw
+   stroke here and bypassed merge-raster/merge-shape entirely. */
 const _vecUp=vecUp;
-vecUp=function(){if(drw&&drw.vecPath){if(window.__procBlock&&window.__procBlock()){drw=null;return true}if(drw.pts.length>1){const list=vlist(cur.f,cur.l,true);const avg=drw.pts.reduce((s,p)=>s+(p[2]||.6),0)/drw.pts.length;list.push({p:drw.pts,c:color,w:Math.max(1,(+size||6)*(0.45+avg*0.9)),vp:drw.pts.map(p=>+(p[2]||.6).toFixed(3))});}drw=null;save();sync();return true}return _vecUp();};
+vecUp=function(){return _vecUp();};
 // Re-publish: window.__upgradeVecUp was bound to the original function in
 // 11-vector-strokes.js, so without this the pressure-vector patch never runs.
 window.__upgradeVecUp=vecUp;
