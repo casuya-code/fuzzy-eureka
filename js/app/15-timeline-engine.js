@@ -262,6 +262,7 @@
         f: +k.f,
         props: cleanProps(k.props || {}),
         ease: k.ease != null ? k.ease : undefined,
+        mode: (k.mode === 'hold' || k.mode === 'linear' || k.mode === 'bezier') ? k.mode : undefined,
         propEase: (k.propEase && typeof k.propEase==='object') ? Object.assign({}, k.propEase) : undefined
       });
     }
@@ -339,7 +340,31 @@
       var pts = cleanTweenPath(tw.path);
       if (pts.length >= 2) out.path = pts;
     }
+    if (tw.guideLayer != null && Number.isInteger(+tw.guideLayer) && +tw.guideLayer >= 0) out.guideLayer = +tw.guideLayer;
     return Object.keys(out).length ? out : null;
+  }
+
+  /* Convert a vector shape's bezier nodes ([x,y,smooth,hInX,hInY,hOutX,hOutY,kind]) into
+     a tween path point list ({x,y,hIn?,hOut?}). Corner nodes get explicit zero handles;
+     smooth nodes keep explicit handles when stored, otherwise Catmull-Rom defaults apply. */
+  function tweenPathFromVectorShape(shape) {
+    var raw = shape && Array.isArray(shape.p) ? shape.p : [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var n = raw[i];
+      if (!n || !Number.isFinite(+n[0]) || !Number.isFinite(+n[1])) continue;
+      var pt = { x: +n[0], y: +n[1] };
+      var corner = n[7] === 'corner';
+      var hasIn = n.length > 4 && (n[3] || n[4]);
+      var hasOut = n.length > 6 && (n[5] || n[6]);
+      if (corner) { pt.hIn = { x: 0, y: 0 }; pt.hOut = { x: 0, y: 0 }; }
+      else {
+        if (hasIn) pt.hIn = { x: +n[3] || 0, y: +n[4] || 0 };
+        if (hasOut) pt.hOut = { x: +n[5] || 0, y: +n[6] || 0 };
+      }
+      out.push(pt);
+    }
+    return out;
   }
 
   /* Cubic control points for path segment i. Explicit hOut/hIn offsets win;
@@ -489,8 +514,17 @@
           var u = clamp01((t - from) / (to - from));
           var ease = easeFromSpanOrKey(sp, keys);
           var e = evalEase(u, ease);
-          var props = (ka.propEase && typeof ka.propEase==='object') ? lerpPropsWithPropEase(ka.props, kb.props, u, ease, ka.propEase) : lerpProps(ka.props, kb.props, e);
-          if (sp.tween) props = applyTweenToSample(props, ka.props, kb.props, u, e, cleanTweenConfig(sp.tween));
+          var props;
+          if (ka.mode === 'hold') {
+            props = Object.assign({}, ka.props);
+            e = 0;
+          } else if (ka.mode === 'linear') {
+            props = lerpProps(ka.props, kb.props, u);
+            e = u;
+          } else {
+            props = (ka.propEase && typeof ka.propEase==='object') ? lerpPropsWithPropEase(ka.props, kb.props, u, ease, ka.propEase) : lerpProps(ka.props, kb.props, e);
+          }
+          if (sp.tween && ka.mode !== 'hold' && ka.mode !== 'linear') props = applyTweenToSample(props, ka.props, kb.props, u, e, cleanTweenConfig(sp.tween));
           return {
             props: props,
             span: i,
@@ -522,7 +556,16 @@
     var uu = clamp01((t - prev.f) / (next.f - prev.f));
     var ease = prev.ease != null ? prev.ease : (next.ease != null ? next.ease : 'linear');
     var ee = evalEase(uu, ease);
-    var props = (prev.propEase && typeof prev.propEase==='object') ? lerpPropsWithPropEase(prev.props, next.props, uu, ease, prev.propEase) : lerpProps(prev.props, next.props, ee);
+    var props;
+    if (prev.mode === 'hold') {
+      props = Object.assign({}, prev.props);
+      ee = 0;
+    } else if (prev.mode === 'linear') {
+      props = lerpProps(prev.props, next.props, uu);
+      ee = uu;
+    } else {
+      props = (prev.propEase && typeof prev.propEase==='object') ? lerpPropsWithPropEase(prev.props, next.props, uu, ease, prev.propEase) : lerpProps(prev.props, next.props, ee);
+    }
     return {
       props: props,
       from: prev.f,
@@ -667,6 +710,7 @@
     var key = { f: +f, props: cleanProps(props) };
     if (ease != null) key.ease = ease;
     else if (prev && prev.ease != null) key.ease = prev.ease;
+    if (prev && (prev.mode === 'hold' || prev.mode === 'linear' || prev.mode === 'bezier')) key.mode = prev.mode;
     if (prev && prev.propEase && typeof prev.propEase === 'object') key.propEase = Object.assign({}, prev.propEase);
     var replaced = false;
     for (var i = 0; i < tr.keyframes.length; i++) {
@@ -674,6 +718,17 @@
     }
     if (!replaced) tr.keyframes.push(key);
     tr.keyframes.sort(function (a, b) { return (+a.f) - (+b.f); });
+    return key;
+  }
+
+  /* Keyframe interpolation mode: 'auto' uses the key/segment ease, 'linear' forces
+     linear interpolation for the outgoing segment, 'hold' keeps the key value until
+     the next key. Returns the updated key, or null when no key exists at frame f. */
+  function setLayerKeyMode(scene, layerId, f, mode) {
+    var key = layerKeyAt(scene, layerId, f);
+    if (!key) return null;
+    if (mode === 'hold' || mode === 'linear' || mode === 'bezier') key.mode = mode;
+    else delete key.mode;
     return key;
   }
 
@@ -695,6 +750,7 @@
       return e;
     }
     key.ease = copyEase(ease);
+    if (key.mode === 'hold' || key.mode === 'linear') delete key.mode;
     var tr = getLayerTrack(scene, layerId);
     if (tr && Array.isArray(tr.spans)) {
       for (var i = 0; i < tr.spans.length; i++) {
@@ -1247,6 +1303,7 @@
     ensureLayerTransformKey: ensureLayerTransformKey,
     removeLayerKey: removeLayerKey,
     setLayerEase: setLayerEase,
+    setLayerKeyMode: setLayerKeyMode,
     setLayerSpan: setLayerSpan,
     removeLayerSpan: removeLayerSpan,
     removeLayerSpansAt: removeLayerSpansAt,
@@ -1254,6 +1311,7 @@
     setLayerSpansMode: setLayerSpansMode,
     clearLayerTrack: clearLayerTrack,
     cleanTweenConfig: cleanTweenConfig,
+    tweenPathFromVectorShape: tweenPathFromVectorShape,
     sampleTweenPath: sampleTweenPath,
     insertTweenPathPoint: insertTweenPathPoint,
     interpRotDir: interpRotDir,
@@ -1898,6 +1956,22 @@
     if (v == null || !Number.isFinite(+v)) v = mePropDefault(prop);
     return +v;
   }
+  function meGraphMode() {
+    const sel = el('meGraphMode');
+    return (sel && sel.value === 'speed') ? 'speed' : 'value';
+  }
+  /* Speed graph: display-unit change per frame (central difference, clamped at range edges). */
+  function meGraphSpeedAt(tr, prop, t, maxT) {
+    if (!tr) return null;
+    const mt = Number.isFinite(+maxT) ? +maxT : 0;
+    const h = 0.5;
+    const a = Math.max(0, Math.min(mt, t - h));
+    const b = Math.max(0, Math.min(mt, t + h));
+    if (b - a < 1e-6) return 0;
+    const va = meRawToDisp(prop, meGraphRawAt(tr, prop, a));
+    const vb = meRawToDisp(prop, meGraphRawAt(tr, prop, b));
+    return (vb - va) / (b - a);
+  }
   function easeToControl(ease) {
     const out = { sel: 'linear', x1: 0.42, y1: 0, x2: 0.58, y2: 1 };
     if (ease == null) return out;
@@ -1977,6 +2051,9 @@
     const pc = el('mePropEaseClr'); if (pc) pc.disabled = !editable;
     const pca = el('mePropEaseClrAll'); if (pca) pca.disabled = !editable;
     const pcall = el('meCurveAll'); if (pcall) pcall.disabled = !editable;
+    ['mePropPreset', 'meCurveCopy', 'meCurvePaste', 'meKeyMode'].forEach(function (id) {
+      const ctl = el(id); if (ctl) ctl.disabled = !editable;
+    });
     const pcl = el('mePropCurveList');
     if (pcl) {
       const seg = meCurrentSegment();
@@ -2004,6 +2081,7 @@
   }
   let _easeDrag = null;
   let _copiedEase = null;
+  let _copiedPropCurve = null;
   let _copiedKey = null;
   let _copiedKeyRange = null;
   function easeGraphGeom() {
@@ -2286,6 +2364,15 @@
     if (prevBtn) prevBtn.disabled = !editable || !keys.length;
     if (nextBtn) nextBtn.disabled = !editable || !keys.length;
     if (atKey) setMotionEaseControls(easeForKey(tr, atKey));
+    const keyModeSel = el('meKeyMode');
+    if (keyModeSel) {
+      const wantMode = (atKey && (atKey.mode === 'hold' || atKey.mode === 'linear')) ? atKey.mode : 'auto';
+      if (document.activeElement !== keyModeSel) keyModeSel.value = wantMode;
+      keyModeSel.disabled = !editable || !atKey;
+      keyModeSel.title = atKey ? 'Interpolation mode for the key at frame ' + (cur.f + 1) : 'No key at current frame';
+    }
+    const graphModeSel = el('meGraphMode');
+    if (graphModeSel) graphModeSel.disabled = nested || !!rig;
     syncMotionEaseUI(editable);
     const info = el('meInfo');
     if (info) {
@@ -2338,20 +2425,22 @@
       return;
     }
     const n = Math.max(1, frames.length);
+    const speedMode = meGraphMode() === 'speed';
+    const maxT = Math.max(0, n - 1);
     const padL = 52, padR = 14, padT = 12, padB = 20;
     const x0 = padL, x1 = Math.max(padL + 10, w - padR);
     const y0 = padT, y1 = Math.max(padT + 10, h - padB);
     const keyPts = keys.map(function (k) {
       const kf = +k.f;
       const raw = meValueAtFrame(tr, prop, kf);
-      return { f: kf, raw: raw, val: meRawToDisp(prop, raw) };
+      return { f: kf, raw: raw, val: speedMode ? meGraphSpeedAt(tr, prop, kf, maxT) : meRawToDisp(prop, raw) };
     });
     const curve = [];
     const samples = Math.max(1, Math.min(400, Math.round((x1 - x0) / 3)));
     for (let i = 0; i <= samples; i++) {
       const t = n <= 1 ? 0 : (i / samples) * (n - 1);
       const raw = meGraphRawAt(tr, prop, t);
-      curve.push({ t: t, v: raw == null ? null : meRawToDisp(prop, raw) });
+      curve.push({ t: t, v: raw == null ? null : (speedMode ? meGraphSpeedAt(tr, prop, t, maxT) : meRawToDisp(prop, raw)) });
     }
     let min = Infinity, max = -Infinity;
     keyPts.forEach(function (p) { if (Number.isFinite(p.val)) { if (p.val < min) min = p.val; if (p.val > max) max = p.val; } });
@@ -2360,7 +2449,7 @@
     const fixedDrag = _meDrag && _meDrag.prop === prop && Number.isFinite(_meDrag.min) && Number.isFinite(_meDrag.max);
     if (fixedDrag) {
       min = _meDrag.min; max = _meDrag.max;
-    } else if (prop === 'opacity') {
+    } else if (prop === 'opacity' && !speedMode) {
       let span = max - min;
       if (span < 0.02) { min = 0; max = 1; }
       else { min = Math.max(0, min - span * 0.12); max = Math.min(1, max + span * 0.12); }
@@ -2408,7 +2497,7 @@
     ctx.save();
     ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
     // Multi-prop overlay (normalized per property) when enabled
-    const showAll = !!(el('meAllProps') && el('meAllProps').checked);
+    const showAll = !speedMode && !!(el('meAllProps') && el('meAllProps').checked);
     if(showAll){
       const colors = {x:'#7dd3fc', y:'#86efac', rot:'#fda4af', scaleX:'#fcd34d', scaleY:'#fb923c', opacity:'#c4b5fd'};
       ME_PROPS.forEach(mp=>{
@@ -2475,7 +2564,7 @@
     // Bezier tangent handles for current segment (scoped: edits segment cubic-bezier ease)
     const g = { w:w, h:h, x0:x0, x1:x1, y0:y0, y1:y1, min:min, max:max, n:n };
     const segCur = meCurrentSegment();
-    const ch = meCurveHandles(g, prop, segCur);
+    const ch = speedMode ? null : meCurveHandles(g, prop, segCur);
     if (ch) {
       ctx.save();
       ctx.strokeStyle='rgba(255,210,120,.72)'; ctx.lineWidth=1;
@@ -2519,7 +2608,7 @@
       }
       // selected-key box-transform handles (visual)
       const selPts = (pts||[]).filter(p=>_meSel && _meSel.has(p.f));
-      if(selPts.length>1){
+      if(!speedMode && selPts.length>1){
         let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
         selPts.forEach(p=>{ if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x; if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y; });
         ctx.save(); ctx.strokeStyle='rgba(140,255,190,.7)'; ctx.setLineDash([2,2]); ctx.strokeRect(minX-6,minY-6,(maxX-minX)+12,(maxY-minY)+12); ctx.setLineDash([]);
@@ -2534,7 +2623,11 @@
       ctx.fillRect(bx0,by0,bx1-bx0,by1-by0); ctx.strokeRect(bx0+0.5,by0+0.5,bx1-bx0,by1-by0); ctx.restore();
     }
     ctx.restore();
-    _meGeom = { w: w, h: h, x0: x0, x1: x1, y0: y0, y1: y1, prop: prop, min: min, max: max, n: n, points: pts };
+    if (speedMode) {
+      ctx.fillStyle = 'rgba(255,210,120,.85)'; ctx.font = '10px "Cascadia Mono", ui-monospace, monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+      ctx.fillText('SPEED / frame', x1 - 4, y0 + 4);
+    }
+    _meGeom = { w: w, h: h, x0: x0, x1: x1, y0: y0, y1: y1, prop: prop, min: min, max: max, n: n, points: pts, mode: speedMode ? 'speed' : 'value' };
   }
   function refreshMotionEditor() {
     if (!motionEditorOpen()) return;
@@ -2602,6 +2695,8 @@
   }
   function meSegmentEase(seg, prop){
     if(!seg) return 'linear';
+    if(seg.a && seg.a.mode==='linear') return 'linear';
+    if(seg.a && seg.a.mode==='hold') return 'hold';
     // prefer per-property curve on key when present
     if(prop && seg.a && seg.a.propEase && typeof seg.a.propEase==='object' && seg.a.propEase[prop]!=null) return seg.a.propEase[prop];
     // prefer span starting at a.f
@@ -2650,6 +2745,7 @@
         _meSel = new Set([hit.f]);
       }
       if (cur.f !== hit.f) timelineGoFrame(hit.f + 1);
+      if (g.mode === 'speed') { drawMotionGraph(); if (ev.preventDefault) ev.preventDefault(); return; }
       if (!motionEditorEditable()) { drawMotionGraph(); return; }
       const s = timelineScene();
       const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
@@ -2686,7 +2782,7 @@
       return;
     }
     // tangent handle hit (value-curve bezier, per segment) - scoped
-    if (motionEditorEditable()) {
+    if (motionEditorEditable() && g.mode !== 'speed') {
       const seg = meCurrentSegment();
       const prop = motionSelectedProp();
       const ch = meCurveHandles(g, prop, seg);
@@ -2704,7 +2800,7 @@
       }
     }
     // Direct overlay curve picking: click near another property's overlay curve to select it for editing
-    if (el('meAllProps') && el('meAllProps').checked) {
+    if (g.mode !== 'speed' && el('meAllProps') && el('meAllProps').checked) {
       const colorsProps = ME_PROPS.filter(mp=>mp.k!==prop);
       let best=null;
       for (let pi=0; pi<colorsProps.length; pi++){
@@ -2753,7 +2849,7 @@
       }
     }
     // Box-transform handles for selected keys (direct handle manipulation)
-    {
+    if (g.mode !== 'speed') {
       const selPts = (g.points||[]).filter(p=>_meSel && _meSel.has(p.f));
       if(selPts.length>1){
         let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minF=Infinity,maxF=-Infinity,minV=Infinity,maxV=-Infinity;
@@ -3295,6 +3391,7 @@
   function onMotionGraphDblClick(ev) {
     if (window.__procBlock && window.__procBlock()) return;
     if (!motionEditorOpen() || !_meGeom) return;
+    if (_meGeom.mode === 'speed') { notify('Speed graph is read-only — switch to Value graph to edit key values'); return; }
     if (!motionActionAllowed()) return;
     const pos = motionGraphPos(ev);
     if (!pos) return;
@@ -3427,6 +3524,68 @@
     };
     const meAllProps = el('meAllProps');
     if (meAllProps) meAllProps.onchange = function(){ refreshMotionEditor(); };
+    const meGraphMode = el('meGraphMode');
+    if (meGraphMode) meGraphMode.onchange = function(){ refreshMotionEditor(); };
+    const meKeyMode = el('meKeyMode');
+    if (meKeyMode) meKeyMode.onchange = function () {
+      if (!canTimelineEdit()) { refreshMotionEditor(); return; }
+      const mode = meKeyMode.value;
+      const s = timelineScene();
+      const k = s ? window.AvaTimeline.layerKeyAt(s, cur.l, cur.f) : null;
+      if (!k) { notify('No key at frame ' + (cur.f + 1)); refreshMotionEditor(); return; }
+      const before = captureTimeline();
+      window.AvaTimeline.setLayerKeyMode(s, cur.l, cur.f, mode);
+      commitTimelineScene();
+      pushTimelineHistory(before, captureTimeline(), 'Set key interpolation mode');
+      if (typeof sync === 'function') sync(); else refreshMotionEditor();
+      refreshMotionEditor();
+      notify('Key at frame ' + (cur.f + 1) + ' mode: ' + mode);
+    };
+    const mePropPreset = el('mePropPreset');
+    if (mePropPreset) mePropPreset.onchange = function () {
+      const v = mePropPreset.value;
+      mePropPreset.value = '';
+      if (!v) return;
+      if (!canTimelineEdit()) return;
+      const s = timelineScene(); const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const prop = motionSelectedProp();
+      const seg = meCurrentSegment();
+      const k = (tr && Array.isArray(tr.keyframes)) ? (seg ? tr.keyframes.find(function(x){ return +x.f === +seg.a.f; }) : tr.keyframes.find(function(x){ return +x.f === +cur.f; })) : null;
+      if (!k) { notify('No key/segment at current frame'); return; }
+      const before = captureTimeline();
+      if (!k.propEase || typeof k.propEase !== 'object') k.propEase = {};
+      k.propEase[prop] = v;
+      commitTimelineScene();
+      pushTimelineHistory(before, captureTimeline(), 'Set per-property curve preset');
+      if (typeof sync === 'function') sync(); else refreshMotionEditor();
+      refreshMotionEditor();
+      notify('Curve preset "' + v + '" applied to ' + prop);
+    };
+    const meCurveCopy = el('meCurveCopy');
+    if (meCurveCopy) meCurveCopy.onclick = function () {
+      const seg = meCurrentSegment();
+      if (!seg) { notify('No segment at current frame'); return; }
+      _copiedPropCurve = JSON.parse(JSON.stringify(meSegmentEase(seg, motionSelectedProp())));
+      notify('Property curve copied (' + motionSelectedProp() + ')');
+    };
+    const meCurvePaste = el('meCurvePaste');
+    if (meCurvePaste) meCurvePaste.onclick = function () {
+      if (!canTimelineEdit()) return;
+      if (!_copiedPropCurve) { notify('Copy a property curve first'); return; }
+      const s = timelineScene(); const tr = s ? window.AvaTimeline.getLayerTrack(s, cur.l) : null;
+      const prop = motionSelectedProp();
+      const seg = meCurrentSegment();
+      const k = (tr && Array.isArray(tr.keyframes)) ? (seg ? tr.keyframes.find(function(x){ return +x.f === +seg.a.f; }) : tr.keyframes.find(function(x){ return +x.f === +cur.f; })) : null;
+      if (!k) { notify('No key/segment at current frame'); return; }
+      const before = captureTimeline();
+      if (!k.propEase || typeof k.propEase !== 'object') k.propEase = {};
+      k.propEase[prop] = JSON.parse(JSON.stringify(_copiedPropCurve));
+      commitTimelineScene();
+      pushTimelineHistory(before, captureTimeline(), 'Paste per-property curve');
+      if (typeof sync === 'function') sync(); else refreshMotionEditor();
+      refreshMotionEditor();
+      notify('Property curve pasted to ' + prop);
+    };
     const keyCopyBtn = el('meKeyCopy');
     if (keyCopyBtn) keyCopyBtn.onclick = function () {
       if (!canTimelineEdit()) return;
@@ -3595,13 +3754,86 @@
   function selectedTweenConfig(existing){
     const rotEl = el('tlRot');
     const orientEl = el('tlOrientPath');
+    const orientOffEl = el('tlOrientOff');
     const tw = (existing && typeof existing==='object') ? JSON.parse(JSON.stringify(existing)) : {};
     const rot = rotEl ? rotEl.value : 'shortest';
     if(rot && rot!=='shortest') tw.rotateDir = rot; else delete tw.rotateDir;
     if(orientEl && orientEl.checked) tw.orient = true; else delete tw.orient;
+    if(orientOffEl){
+      const off = +orientOffEl.value;
+      if(Number.isFinite(off) && Math.abs(off) > 1e-6) tw.orientOffset = Math.round(off * 100) / 100; else delete tw.orientOffset;
+    }
+    if(!(orientEl && orientEl.checked)) delete tw.orientOffset;
     if(existing && Array.isArray(existing.path) && existing.path.length>=2 && !tw.path) tw.path = JSON.parse(JSON.stringify(existing.path));
     if(!Array.isArray(tw.path) || tw.path.length < 2) delete tw.path;
     return (Object.keys(tw).length ? tw : null);
+  }
+  /* Find the guide layer that feeds the active tween span: current layer when marked
+     guide, else the span's stored guideLayer while it is still a guide, else first
+     visible guide layer in the stack. Returns -1 when none exists. */
+  function findGuideLayerForSpan(sp){
+    if(typeof LM==='undefined' || !Array.isArray(LM)) return -1;
+    if(LM[cur.l] && LM[cur.l].guide) return cur.l;
+    const tw = sp && sp.tween;
+    if(tw && tw.guideLayer != null && LM[tw.guideLayer] && LM[tw.guideLayer].guide) return +tw.guideLayer;
+    for(let i=0;i<LM.length;i++){ const m=LM[i]; if(m && m.guide && m.v && !m.maskRole && m.type!=='folder') return i; }
+    return -1;
+  }
+  /* Read the guide layer's first vector shape at frame f as a list of path points. */
+  function guideTweenPathAt(layerIdx, f){
+    if(typeof frames==='undefined' || !Array.isArray(frames)) return null;
+    const fi = Math.max(0, Math.min(frames.length-1, Math.round(+f||0)));
+    const fr = frames[fi];
+    const list = fr && fr.v && fr.v[layerIdx];
+    if(!Array.isArray(list) || !list.length) return null;
+    for(let i=0;i<list.length;i++){
+      const shape = list[i];
+      if(!shape || !Array.isArray(shape.p) || shape.p.length < 2) continue;
+      const path = window.AvaTimeline.tweenPathFromVectorShape ? window.AvaTimeline.tweenPathFromVectorShape(shape) : null;
+      if(path && path.length >= 2) return { path, shapeIndex: i };
+    }
+    return null;
+  }
+  /* Apply the guide layer's vector path to the active tween span: copies/paths the
+     points, anchors the span endpoint keys' x/y to the path ends, and stores guideLayer. */
+  function applyGuidePathToSpan(sp, guideIdx){
+    if(!sp || !window.AvaTimeline) return false;
+    if(guideIdx == null || guideIdx < 0) guideIdx = findGuideLayerForSpan(sp);
+    if(guideIdx < 0){ notify('No guide layer found — mark a layer as guide (G in the Layers panel) with a vector shape'); return false; }
+    const from = +sp.from, to = +sp.to;
+    let gp = guideTweenPathAt(guideIdx, from);
+    if(!gp) gp = guideTweenPathAt(guideIdx, cur.f);
+    if(!gp){ notify('Guide layer has no vector shape with 2+ points to use as a motion path'); return false; }
+    const path = JSON.parse(JSON.stringify(gp.path));
+    const p0 = { x: path[0].x, y: path[0].y };
+    const p1 = { x: path[path.length-1].x, y: path[path.length-1].y };
+    if(!sp.tween || typeof sp.tween!=='object') sp.tween = {};
+    sp.tween.path = path;
+    sp.tween.guideLayer = guideIdx;
+    const s = timelineScene();
+    if(s){
+      [ [from, p0], [to, p1] ].forEach(function(pair){
+        const ff = pair[0], pp = pair[1];
+        if(!Number.isFinite(+ff)) return;
+        const k = window.AvaTimeline.layerKeyAt(s, cur.l, ff);
+        const base = k ? Object.assign({}, k.props) : window.AvaTimeline.fullPropsFromMatrix((window.__currentLayerMatrix?window.__currentLayerMatrix(cur.l, ff):currentLayerMatrix(cur.l, ff)) || [1,0,0,1,0,0]);
+        base.x = pp.x; base.y = pp.y;
+        const nk = window.AvaTimeline.setLayerKey(s, cur.l, ff, base, k ? k.ease : 'linear');
+        if(k && k.mode && nk) nk.mode = k.mode;
+        const q = frames[ff] && frames[ff].c && frames[ff].c[cur.l];
+        if(q && LM[cur.l] && LM[cur.l].type !== 'rig'){
+          const m = window.AvaTimeline.propsToMatrix(nk ? nk.props : base);
+          if(typeof setM === 'function') setM(q, m); else q._t = m;
+        }
+      });
+    }
+    return true;
+  }
+  function _tweenPathSelectedPoint(sp){
+    if(!sp || !sp.tween || !Array.isArray(sp.tween.path)) return null;
+    const i = _tweenPathEdit.selected;
+    if(!Number.isInteger(i) || i < 0 || i >= sp.tween.path.length) return null;
+    return sp.tween.path[i];
   }
   function selectedSpanFromInputs(){
     const s = timelineScene();
@@ -3621,6 +3853,38 @@
     const hasPath = !!(tw && Array.isArray(tw.path) && tw.path.length>=2);
     if(pathBtn){ pathBtn.textContent = (_tweenPathEdit.active && _tweenPathEdit.spanFrom===+(sp&&sp.from) && _tweenPathEdit.spanTo===+(sp&&sp.to)) ? 'Done path' : (hasPath?'Edit path':'Create path'); pathBtn.disabled = !sp; }
     if(clrBtn) clrBtn.disabled = !hasPath;
+    const offEl = el('tlOrientOff');
+    if(offEl) offEl.value = String((tw && Number.isFinite(+tw.orientOffset)) ? +tw.orientOffset : 0);
+    const guideBtn = el('tlGuideUse');
+    if(guideBtn){
+      const gIdx = findGuideLayerForSpan(sp);
+      guideBtn.disabled = !sp || gIdx < 0;
+      guideBtn.title = gIdx >= 0 ? ('Use guide layer L' + (gIdx + 1) + ' vector path as this span\'s motion path (anchors endpoint keys)') : 'No guide layer found — mark a layer as guide (G) with a vector shape';
+    }
+    const peSel = el('tlPathEase');
+    if(peSel){
+      const selPt = _tweenPathSelectedPoint(sp);
+      const canSeg = !!(selPt && tw && Array.isArray(tw.path) && _tweenPathEdit.selected < tw.path.length - 1);
+      peSel.disabled = !canSeg;
+      const val = canSeg && selPt.ease != null ? (typeof selPt.ease === 'string' ? selPt.ease : 'custom') : 'linear';
+      peSel.value = ['linear','easein','easeout','easeinout','hold','custom'].indexOf(val) >= 0 ? val : 'linear';
+      peSel.title = canSeg ? ('Ease for path segment ' + (_tweenPathEdit.selected + 1) + ' (selected path point)') : 'Click a motion-path point in Edit path mode to set its outgoing segment ease';
+    }
+    const info = el('tlTweenInfo');
+    if(info){
+      if(!sp) info.textContent = 'Tween: (select a Motion/Classic span)';
+      else {
+        const bits = [];
+        bits.push('Tween: ' + ((tw && tw.rotateDir) ? ('rot ' + tw.rotateDir) : 'rot auto'));
+        if(tw && tw.orient) bits.push('orient' + (Number.isFinite(+tw.orientOffset) && +tw.orientOffset ? (' ' + (+tw.orientOffset > 0 ? '+' : '') + (+tw.orientOffset) + '°') : ''));
+        if(hasPath){
+          const peCount = tw.path.filter(function(p){ return p && p.ease != null; }).length;
+          bits.push('path ' + tw.path.length + ' pts' + (tw.guideLayer != null ? (' · guide L' + (+tw.guideLayer + 1)) : '') + (peCount ? (' · ' + peCount + ' seg ease') : ''));
+          if(_tweenPathEdit.active && _tweenPathEdit.selected >= 0) bits.push('sel pt ' + (_tweenPathEdit.selected + 1));
+        } else bits.push('no path');
+        info.textContent = bits.join(' · ');
+      }
+    }
   }
   function ensureSpanTweenPath(sp){
     if(!sp) return null;
@@ -3654,12 +3918,12 @@
     if(active && (!sp || (sp.kind!=='motion' && sp.kind!=='classic'))){ notify('Select a Motion/Classic span first (set From/To over a span)'); return; }
     _tweenPathEdit.active = !!active;
     if(_tweenPathEdit.active && sp){
-      _tweenPathEdit.layer = cur.l; _tweenPathEdit.spanFrom=+sp.from; _tweenPathEdit.spanTo=+sp.to;
+      _tweenPathEdit.layer = cur.l; _tweenPathEdit.spanFrom=+sp.from; _tweenPathEdit.spanTo=+sp.to; _tweenPathEdit.selected=-1;
       if(!sp.tween) sp.tween={};
       ensureSpanTweenPath(sp);
       if(window.__commitTimelineScene) window.__commitTimelineScene();
     } else {
-      _tweenPathEdit.drag=null;
+      _tweenPathEdit.drag=null; _tweenPathEdit.selected=-1;
     }
     syncTweenControlsFromSpan(sp);
     if(typeof render==='function') render();
@@ -3734,9 +3998,9 @@
       render(); return true;
     }
     if(hit.type==='pt' && e && e.detail>=2 && hit.i>0 && hit.i<sp.tween.path.length-1){
-      sp.tween.path.splice(hit.i,1); _tweenPathEdit.drag=null; if(window.__commitTimelineScene) window.__commitTimelineScene(); render(); syncTweenControlsFromSpan(sp); return true;
+      sp.tween.path.splice(hit.i,1); _tweenPathEdit.drag=null; _tweenPathEdit.selected=-1; if(window.__commitTimelineScene) window.__commitTimelineScene(); render(); syncTweenControlsFromSpan(sp); return true;
     }
-    _tweenPathEdit.drag=hit; _tweenPathEdit.selected=hit.i; render(); return true;
+    _tweenPathEdit.drag=hit; _tweenPathEdit.selected=hit.i; if(hit.type!=='hIn' && hit.type!=='hOut') syncTweenControlsFromSpan(sp); render(); return true;
   };
   window.__tweenPathPointerMove = function(p){
     const d=_tweenPathEdit.drag; if(!_tweenPathEdit.active||!d) return false;
@@ -3754,9 +4018,45 @@
   window.__tweenPathPointerUp = function(){
     if(!_tweenPathEdit.active||!_tweenPathEdit.drag) return false;
     _tweenPathEdit.drag=null;
+    const sp=_activeTweenSpan();
     if(window.__commitTimelineScene) window.__commitTimelineScene();
     if(typeof save==='function') save();
+    syncTweenControlsFromSpan(sp);
     return true;
+  };
+  /* Public test/debug hooks for the tween object + guide workflow. */
+  window.__applyGuideToSpan = function(from, to){
+    if(!canTimelineEdit()) return false;
+    const s=timelineScene(); if(!s) return false;
+    const tr=window.AvaTimeline.getLayerTrack(s,cur.l); if(!tr||!Array.isArray(tr.spans)) return false;
+    let sp=null;
+    if(from!=null && to!=null) sp=tr.spans.find(function(x){ return x && +x.from===+from && +x.to===+to; }) || null;
+    if(!sp) sp=_activeTweenSpan();
+    if(!sp) return false;
+    const gIdx=findGuideLayerForSpan(sp);
+    if(gIdx<0) return false;
+    let ok=false;
+    const before=window.__captureTimeline?window.__captureTimeline():null;
+    runTimelineEdit('Use guide path for span', function(){ ok=applyGuidePathToSpan(sp, gIdx); return ok; });
+    if(ok){
+      if(window.__commitTimelineScene) window.__commitTimelineScene();
+      if(window.__pushTimelineHistory && before) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Use guide path for span');
+      syncTweenControlsFromSpan(sp);
+      if(typeof sync==='function') sync(); else render();
+    }
+    return ok;
+  };
+  window.__tweenPathEditSetSelected = function(i){
+    _tweenPathEdit.selected=Number.isInteger(i)?i:-1;
+    const sp=_activeTweenSpan(); syncTweenControlsFromSpan(sp);
+    return _tweenPathEdit.selected;
+  };
+  window.__tweenDebugInfo = function(){
+    const sp=_activeTweenSpan();
+    return {
+      active: !!_tweenPathEdit.active, selected: _tweenPathEdit.selected,
+      span: sp ? { from:+sp.from, to:+sp.to, kind:sp.kind||'motion', tween: sp.tween ? JSON.parse(JSON.stringify(sp.tween)) : null } : null
+    };
   };
 
   function addSpanFromInputs() {
@@ -4158,7 +4458,36 @@
       runTimelineEdit('Clear motion path', function(){ if(sp.tween){ delete sp.tween.path; if(!Object.keys(sp.tween).length) delete sp.tween; } });
       _tweenPathEdit.active=false; _tweenPathEdit.drag=null; sync(); notify('Motion path cleared');
     });
-    ['tlRot','tlOrientPath'].forEach(function(id){ const n=el(id); if(!n) return; n.addEventListener('change', function(){ const sp=_activeTweenSpan(); if(!sp) return; if(!canTimelineEdit()) return; const tw=selectedTweenConfig(sp.tween); runTimelineEdit('Update span tween', function(){ if(tw) sp.tween=Object.assign({}, sp.tween||{}, tw); else if(sp.tween){ delete sp.tween.rotateDir; delete sp.tween.orient; if(!sp.tween.path) delete sp.tween; } }); if(window.__commitTimelineScene) window.__commitTimelineScene(); if(typeof save==='function') save(); syncTweenControlsFromSpan(sp); render(); }); });
+    ['tlRot','tlOrientPath','tlOrientOff'].forEach(function(id){ const n=el(id); if(!n) return; n.addEventListener('change', function(){ const sp=_activeTweenSpan(); if(!sp) return; if(!canTimelineEdit()) return; const before=window.__captureTimeline?window.__captureTimeline():null; const tw=selectedTweenConfig(sp.tween); runTimelineEdit('Update span tween', function(){ if(tw) sp.tween=Object.assign({}, sp.tween||{}, tw); else if(sp.tween){ delete sp.tween.rotateDir; delete sp.tween.orient; delete sp.tween.orientOffset; if(!sp.tween.path && sp.tween.guideLayer==null) delete sp.tween; } }); if(window.__commitTimelineScene) window.__commitTimelineScene(); if(typeof save==='function') save(); syncTweenControlsFromSpan(sp); render(); }); });
+    bind('tlGuideUse', function(){
+      if(!canTimelineEdit()) return;
+      const sp=_activeTweenSpan();
+      if(!sp || (sp.kind!=='motion' && sp.kind!=='classic')){ notify('Select a Motion/Classic span first'); return; }
+      const gIdx=findGuideLayerForSpan(sp);
+      if(gIdx<0){ notify('No guide layer found — mark a layer as guide (G in Layers) and draw a vector shape on it'); return; }
+      let ok=false;
+      const before=window.__captureTimeline?window.__captureTimeline():null;
+      runTimelineEdit('Use guide path for span', function(){ ok=applyGuidePathToSpan(sp, gIdx); return ok; });
+      if(ok){
+        if(window.__commitTimelineScene) window.__commitTimelineScene();
+        if(window.__pushTimelineHistory && before) window.__pushTimelineHistory(before, window.__captureTimeline(), 'Use guide path for span');
+        syncTweenControlsFromSpan(sp);
+        if(typeof sync==='function') sync(); else render();
+        notify('Motion path set from guide layer L' + (gIdx + 1) + ' (' + sp.tween.path.length + ' points)');
+      }
+    });
+    const pathEaseSel = el('tlPathEase');
+    if(pathEaseSel) pathEaseSel.addEventListener('change', function(){
+      if(!canTimelineEdit()) return;
+      const sp=_activeTweenSpan(); const selPt=_tweenPathSelectedPoint(sp);
+      if(!sp || !selPt || _tweenPathEdit.selected >= sp.tween.path.length - 1){ notify('Click a motion-path point (Edit path) to choose its segment ease'); syncTweenControlsFromSpan(sp); return; }
+      const v=pathEaseSel.value;
+      if(v==='linear' || !v) delete selPt.ease; else selPt.ease=v;
+      if(window.__commitTimelineScene) window.__commitTimelineScene();
+      if(typeof save==='function') save();
+      syncTweenControlsFromSpan(sp); render();
+      notify('Path segment ' + (_tweenPathEdit.selected + 1) + ' ease: ' + v);
+    });
     ['tlSpanFrom', 'tlSpanTo'].forEach(function (id) {
       const inp = el(id);
       if (!inp) return;
@@ -4241,6 +4570,17 @@
     };
     paintAutoKey();
   }
+
+  window.__motionGraphInfo = function () {
+    return _meGeom ? {
+      mode: _meGeom.mode || 'value', prop: _meGeom.prop, n: _meGeom.n,
+      points: (function () {
+        const tr = timelineScene() ? window.AvaTimeline.getLayerTrack(timelineScene(), cur.l) : null;
+        const keys = tr ? meTrackKeys(tr) : [];
+        return keys.length;
+      })()
+    } : null;
+  };
 
   initTimelineUI();
 })();

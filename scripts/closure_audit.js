@@ -55,7 +55,7 @@ const FEATURES = [
     modules: ['js/app/14-gap-fixes.js', 'js/app/15-timeline-engine.js', 'js/app/35-production-workflows.js', 'js/app/03-motion-tween.js'],
     manual: ['Layers list', '+ Folder', '+ Mask / mask layers (guide/mask semantics)', 'Motion editor', 'Multi-frame edit', 'Motion path dropdown', 'Shape tween (basic/raster)', 'Exposure beats and range holds', 'Timeline undo/redo'],
     master: ['timeline', 'exposure'], kb: ['timeline', 'tween'],
-    node: ['test_timeline_engine.js'], browser: ['smoke_timeline_ops.py', 'smoke_production_workflows.py', 'test_animate_upgrades.py']
+    node: ['test_timeline_engine.js'], browser: ['smoke_timeline_ops.py', 'smoke_production_workflows.py', 'test_animate_upgrades.py', 'smoke_motion_curves.py', 'smoke_motion_tween_path.py']
   },
   {
     area: 'Vector engine, fills/gradients, paths, booleans, contour fill, SVG', queues: '15-21',
@@ -317,7 +317,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-29.208')) errors.push('Master guide does not reference manual version 2026-12-29.208');
+  if (!master.includes('2026-12-29.210')) errors.push('Master guide does not reference manual version 2026-12-29.210');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

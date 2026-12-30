@@ -48,7 +48,7 @@ async def main():
           };
         }""")
         ok('manual opens with queue 56 and a full section/item list',
-           man['version'] == '2026-12-29.208' and man['sections'] >= 6 and man['items'] >= 322 and man['queue56'], man)
+           man['version'] == '2026-12-29.210' and man['sections'] >= 6 and man['items'] >= 322 and man['queue56'], man)
         await page.fill('.manual-search', 'queue 57')
         await page.wait_for_function("() => document.querySelector('.manual-count').textContent.includes('1 item')", timeout=5000)
         hit = await page.evaluate("""() => ({

@@ -615,4 +615,127 @@ approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'impl
   assert.strictEqual(k2.props.persp3d, 500);
   assert.strictEqual(k2.props.y, 8);
 }
+// Keyframe interpolation modes (auto / linear / hold) and per-property curve presets
+{
+  const A = require('../js/app/15-timeline-engine.js');
+  // implicit: hold holds the start key value until the next key
+  const holdScene = { layerTimeline: { 0: { keyframes: [
+    { f: 0, props: { x: 0 }, ease: 'easeinout' },
+    { f: 10, props: { x: 100 }, ease: 'easeinout' }
+  ] } } };
+  A.setLayerKeyMode(holdScene, 0, 0, 'hold');
+  assert.strictEqual(holdScene.layerTimeline[0].keyframes[0].mode, 'hold');
+  approx(A.sampleLayerProp(holdScene.layerTimeline[0], 5, 'x'), 0, 1e-9, 'hold key holds value at midpoint');
+  approx(A.sampleLayerProp(holdScene.layerTimeline[0], 9.9, 'x'), 0, 1e-9, 'hold key holds value near next key');
+
+  // explicit span with easein: key mode linear overrides ease
+  const linScene = { layerTimeline: { 0: {
+    keyframes: [
+      { f: 0, props: { x: 0 }, ease: 'easein', mode: 'linear' },
+      { f: 10, props: { x: 100 }, ease: 'easein' }
+    ],
+    spans: [{ from: 0, to: 10, kind: 'motion', ease: 'easein' }]
+  } } };
+  approx(A.sampleLayerProp(linScene.layerTimeline[0], 5, 'x'), 50, 1e-9, 'linear key mode overrides easein span');
+
+  // explicit span with hold
+  const spanHold = { layerTimeline: { 0: {
+    keyframes: [
+      { f: 0, props: { x: 10 }, mode: 'hold' },
+      { f: 10, props: { x: 110 } }
+    ],
+    spans: [{ from: 0, to: 10, kind: 'motion', ease: 'linear' }]
+  } } };
+  approx(A.sampleLayerProp(spanHold.layerTimeline[0], 7, 'x'), 10, 1e-9, 'hold key mode overrides explicit span');
+
+  // auto mode uses ease (smoothstep midpoint = 0.5, easein midpoint = 0.25)
+  const autoScene = { layerTimeline: { 0: { keyframes: [
+    { f: 0, props: { x: 0 }, ease: 'easein' },
+    { f: 10, props: { x: 100 } }
+  ] } } };
+  approx(A.sampleLayerProp(autoScene.layerTimeline[0], 5, 'x'), 25, 1e-6, 'auto mode uses key ease');
+  A.setLayerKeyMode(autoScene, 0, 0, 'hold');
+  approx(A.sampleLayerProp(autoScene.layerTimeline[0], 5, 'x'), 0, 1e-9, 'switching to hold applies immediately');
+  A.setLayerKeyMode(autoScene, 0, 0, 'auto');
+  assert.strictEqual(autoScene.layerTimeline[0].keyframes[0].mode, undefined, 'auto removes mode field');
+  approx(A.sampleLayerProp(autoScene.layerTimeline[0], 5, 'x'), 25, 1e-6, 'auto restores ease');
+
+  // re-writing a key via setLayerKey preserves its interpolation mode, and setLayerEase resets hold/linear to auto
+  A.setLayerKey(autoScene, 0, 0, { x: 5 }, 'easein');
+  assert.strictEqual(autoScene.layerTimeline[0].keyframes[0].mode, undefined);
+  A.setLayerKeyMode(autoScene, 0, 0, 'linear');
+  A.setLayerKey(autoScene, 0, 0, { x: 5 }, 'easein');
+  assert.strictEqual(autoScene.layerTimeline[0].keyframes[0].mode, 'linear', 'setLayerKey preserves mode');
+  A.setLayerEase(autoScene, 0, 0, 'easeout');
+  assert.strictEqual(autoScene.layerTimeline[0].keyframes[0].mode, undefined, 'setLayerEase clears linear/hold override');
+
+  // per-property curve preset: hold on x only, y still interpolates
+  const propCurve = { layerTimeline: { 0: { keyframes: [
+    { f: 0, props: { x: 0, y: 0 }, propEase: { x: 'hold' } },
+    { f: 10, props: { x: 100, y: 100 } }
+  ] } } };
+  assert.strictEqual(A.sampleLayerProp(propCurve.layerTimeline[0], 5, 'x'), 0);
+  approx(A.sampleLayerProp(propCurve.layerTimeline[0], 5, 'y'), 50, 1e-9, 'per-property hold only affects x');
+  A.setLayerKeyMode(propCurve, 0, 0, 'bezier');
+  assert.strictEqual(propCurve.layerTimeline[0].keyframes[0].mode, 'bezier');
+  assert.strictEqual(A.setLayerKeyMode(propCurve, 0, 99, 'hold'), null, 'missing key returns null');
+}
+// Tween object path: per-point outgoing segment ease, guideLayer cleaning, vector shape → path
+{
+  const A = require('../js/app/15-timeline-engine.js');
+  const path = [
+    { x: 0, y: 0, ease: 'hold', hOut: { x: 100 / 3, y: 0 } },
+    { x: 100, y: 0, ease: 'linear', hIn: { x: -100 / 3, y: 0 }, hOut: { x: 100 / 3, y: 0 } },
+    { x: 200, y: 0, hIn: { x: -100 / 3, y: 0 } }
+  ];
+  // first segment hold: at u=0.25 stays at start point
+  const p0 = A.sampleTweenPath(path, 0.25);
+  approx(p0.x, 0, 1e-9, 'first path segment hold keeps start point');
+  approx(p0.y, 0, 1e-9, 'first path segment hold keeps start y');
+  // u=0.75 is halfway inside second (linear) segment (collinear control points) → x=150
+  const p1 = A.sampleTweenPath(path, 0.75);
+  approx(p1.x, 150, 1e-6, 'second path segment linear midpoint x');
+
+  // cleanTweenConfig keeps guideLayer and drops invalid/negative values
+  const tw = A.cleanTweenConfig({ rotateDir: 'cw', orient: true, orientOffset: 90, guideLayer: 2, path });
+  assert.strictEqual(tw.rotateDir, 'cw');
+  assert.strictEqual(tw.orient, true);
+  assert.strictEqual(tw.orientOffset, 90);
+  assert.strictEqual(tw.guideLayer, 2);
+  assert.strictEqual(tw.path.length, 3);
+  assert.strictEqual(A.cleanTweenConfig({ guideLayer: -1 }), null, 'negative guideLayer dropped');
+  assert.strictEqual(A.cleanTweenConfig({ guideLayer: 'x' }), null, 'non-numeric guideLayer dropped');
+
+  // Vector shape (bezier nodes) → tween path: corner nodes get zero handles, smooth get defaults/handles
+  const vp = A.tweenPathFromVectorShape({ p: [
+    [10, 20, 0.6, 0, 0, 0, 0, 'corner'],
+    [110, 20, 0.6, -5, 0, 8, 4],
+    [210, 120, 0.6, 3, 2]
+  ] });
+  assert.strictEqual(vp.length, 3);
+  assert.deepStrictEqual(vp[0].hIn, { x: 0, y: 0 });
+  assert.deepStrictEqual(vp[0].hOut, { x: 0, y: 0 });
+  assert.deepStrictEqual(vp[1].hIn, { x: -5, y: 0 });
+  assert.deepStrictEqual(vp[1].hOut, { x: 8, y: 4 });
+  assert.strictEqual(vp[2].hIn.x, 3);
+
+  // Explicit motion span with path: sampled x/y follow the path with segment eases
+  const scene = { layerTimeline: { 0: {
+    keyframes: [
+      { f: 0, props: { x: 0, y: 0, rot: 0 } },
+      { f: 10, props: { x: 200, y: 100, rot: 0 } }
+    ],
+    spans: [{ from: 0, to: 10, kind: 'motion', ease: 'linear', tween: { path: [
+      { x: 0, y: 0, ease: 'hold', hOut: { x: 100 / 3, y: 0 } },
+      { x: 100, y: 0, hIn: { x: -100 / 3, y: 0 }, hOut: { x: 100 / 3, y: 0 } },
+      { x: 200, y: 0, hIn: { x: -100 / 3, y: 0 } }
+    ] } }]
+  } } };
+  const mid = A.sampleLayerTrack(scene.layerTimeline[0], 4);
+  approx(mid.props.x, 0, 1e-6, 'hold first path segment holds x at t=0.4');
+  approx(mid.props.y, 0, 1e-6, 'hold first path segment holds y at t=0.4');
+  const late = A.sampleLayerTrack(scene.layerTimeline[0], 8);
+  approx(late.props.x, 160, 1e-5, 'path sampled inside second segment at t=0.8 (x=160)');
+}
+
 console.log('Timeline engine tests passed.');
