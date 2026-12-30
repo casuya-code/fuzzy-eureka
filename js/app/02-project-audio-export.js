@@ -1888,18 +1888,22 @@ $('sr').onclick=()=>{if(pre()||si>=SC.length-1)return;[SC[si+1],SC[si]]=[SC[si],
 {const b=$('sd');b.onclick=()=>{if(b.dataset.a!='1'){b.dataset.a='1';b.textContent='Click again';setTimeout(()=>{b.dataset.a='';b.textContent='Delete scene'},3000);return}b.dataset.a='';b.textContent='Delete scene';if(pre()||SC.length<2)return;SC.splice(si,1);enter(Math.min(si,SC.length-1));sync()}}
 const MIMES=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'];
 async function film(record){if(window.__nestEditing&&window.__nestEditing())return flash('Save or close nested timeline first');if(busy)return;if(playing)stop();commit();const keep=LM,keepSi=si;
-const c=mk(),x=c.getContext('2d'),f0=SC[0].fps||12;let rec,dst,ch=[],done;
+const c=mk(),x=c.getContext('2d'),f0=SC[0].fps||12;let rec,dst,ch=[],done,recStartAt=0,recAlignment=null;
 if(record){if(!window.MediaRecorder){$('info').textContent='This browser cannot record video';return}
 const m=MIMES.find(t=>MediaRecorder.isTypeSupported(t))||'',vs=c.captureStream(f0);await acx();dst=ACX.createMediaStreamDestination();G1.connect(dst);G2.connect(dst);G3.connect(dst);dst.stream.getAudioTracks().forEach(t=>vs.addTrack(t));
-rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6});rec.ondataavailable=e=>ch.push(e.data);done=new Promise(r=>rec.onstop=r);rec.start()}
+rec=new MediaRecorder(vs,{mimeType:m,videoBitsPerSecond:8e6});rec.ondataavailable=e=>ch.push(e.data);done=new Promise(r=>rec.onstop=r);rec.start();recStartAt=performance.now();
+recAlignment={supported:true,checked:false,mimeType:m,toleranceMs:50,startedAt:recStartAt,scenes:[],maxAbsOffsetMs:0,ok:false};window.__lastRecordAlignment=recAlignment}
+if(!record) window.__lastRecordAlignment={supported:false,checked:false,reason:'preview-only'};
 if(SC.some(q=>(q.fx||[]).some(c=>c.b)||(q._sceneScript&&q._sceneScript.audioCues&&q._sceneScript.audioCues.length)))try{await acx()}catch(e){}
 busy=true;stopF=false;$('pf').textContent=record?'Recording…':'Stop film';$('ef').disabled=record;
-for(let k=0;k<SC.length&&!stopF;k++){const s=SC[k];await ensureAudioReady(s);LM=s.LM;setAud(s.au);setAud2(s.au2);setAud3(s.au3);playAud(0,s.d1||0,s.d2||0,s.d3||0,s);playFx(0,s.frames,s.fps||12,s.fx);
+for(let k=0;k<SC.length&&!stopF;k++){const s=SC[k];await ensureAudioReady(s);LM=s.LM;setAud(s.au);setAud2(s.au2);setAud3(s.au3);
+  const t0=performance.now();
+  playAud(0,s.d1||0,s.d2||0,s.d3||0,s);playFx(0,s.frames,s.fps||12,s.fx);
+  if(recAlignment){const offsetMs=+((performance.now()-t0)).toFixed(1);recAlignment.scenes.push({scene:k,frameStartMs:+(t0-recStartAt).toFixed(1),offsetMs});recAlignment.maxAbsOffsetMs=Math.max(recAlignment.maxAbsOffsetMs,Math.abs(offsetMs));}
   const fps=s.fps||12, a=0, b=s.frames.length-1;
   const dur=(window.AvaTimeline&&window.AvaTimeline.rangeDuration)?window.AvaTimeline.rangeDuration(s.frames,fps,a,b):s.frames.slice(a,b+1).reduce((n,f)=>n+Math.max(1,+f.h||1)/fps,0);
   if(s._sceneScript&&s._sceneScript.audioCues&&s._sceneScript.audioCues.length&&typeof _viralScheduleCues==='function'&&typeof ACX!=='undefined'&&ACX){try{_viralScheduleCues(ACX,s._sceneScript,ACX.currentTime+0.06,0,dur,typeof G3!=='undefined'?G3:undefined)}catch(e){}}
   const totalSteps=Math.max(1, Math.ceil(dur*fps));
-  const t0=performance.now();
   for(let step=0; step<=totalSteps && !stopF; step++){
     const sec=Math.min(dur, step/fps);
     const smp=(window.AvaRender&&window.AvaRender.sampleAtTime)?window.AvaRender.sampleAtTime(s.frames,sec,fps,a,b):((window.AvaTimeline&&window.AvaTimeline.frameAtTime)?window.AvaTimeline.frameAtTime(s.frames,sec,fps,a,b):{index:Math.min(b,a+Math.floor(sec*fps)),tFloat:Math.min(b,a+sec*fps)});
@@ -1914,7 +1918,7 @@ for(let k=0;k<SC.length&&!stopF;k++){const s=SC[k];await ensureAudioReady(s);LM=
     else if(step%3===0) await new Promise(r=>setTimeout(r,0));
   }}
 adt.forEach(clearTimeout);aud.pause();aud2.pause();aud3.pause();try{if(window.__stopCuePreview)window.__stopCuePreview();}catch(_){}stopFx();LM=keep;si=keepSi;if(typeof ensureSceneAudio==='function')ensureSceneAudio(SC[si]);busy=false;$('pf').textContent='Preview film';$('ef').disabled=false;
-if(record){rec.stop();G1.disconnect(dst);G2.disconnect(dst);G3.disconnect(dst);await done;const v=document.createElement('video');v.src=URL.createObjectURL(new Blob(ch,{type:rec.mimeType||'video/webm'}));v.controls=true;v.loop=true;v.autoplay=true;v.muted=true;show(v,'Film with '+SC.length+' scene(s).',{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'film'})}
+if(record){if(recAlignment){recAlignment.checked=true;recAlignment.ok=recAlignment.scenes.length>0&&recAlignment.maxAbsOffsetMs<=recAlignment.toleranceMs;recAlignment.endedAt=performance.now();recAlignment.recordMs=+(recAlignment.endedAt-recStartAt).toFixed(1);}rec.stop();G1.disconnect(dst);G2.disconnect(dst);G3.disconnect(dst);await done;const v=document.createElement('video');v.src=URL.createObjectURL(new Blob(ch,{type:rec.mimeType||'video/webm'}));v.controls=true;v.loop=true;v.autoplay=true;v.muted=true;const _al=recAlignment&&recAlignment.checked?(' Audio offset '+recAlignment.maxAbsOffsetMs.toFixed(1)+' ms ('+(recAlignment.ok?'within':'exceeds')+' '+recAlignment.toleranceMs+' ms tolerance).'):'';show(v,'Film with '+SC.length+' scene(s).'+_al,{b:new Blob(ch,{type:rec.mimeType||'video/webm'}),n:'film'});if(recAlignment&&recAlignment.checked&&!recAlignment.ok&&typeof flash==='function')flash('Recording audio offset '+recAlignment.maxAbsOffsetMs.toFixed(1)+' ms exceeds '+recAlignment.toleranceMs+' ms tolerance')}
 sync()}
 $('pf').onclick=()=>{if(busy){stopF=true;return}film(false)};$('ef').onclick=async()=>{if(busy||pre())return;if(await fastExport(SC.map(s=>({s,a:0,b:s.frames.length-1})),'film'))return;film(true)};
 let pivot={x:W/2,y:H/2};

@@ -332,6 +332,90 @@
     return normCueList(list || [], key || 'd').filter(function (c) { return c.id !== id; });
   }
 
+  /* ---------------- Compact HTML audio payload helpers (post-57 C5) ----------------
+     Downsample + downmix + quantise a rendered mix into a small PCM WAV payload for
+     embedding in standalone HTML exports. Defaults: 16 kHz mono 8-bit unsigned PCM
+     (about 16 KB/s vs 192 KB/s for 48 kHz stereo 16-bit = 12x smaller). */
+  function formatAudioBytes(n) {
+    n = Math.max(0, +n || 0);
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return Math.round(n) + ' B';
+  }
+
+  function encodeCompactWav(buffer, opts) {
+    opts = opts || {};
+    if (!buffer || typeof buffer.getChannelData !== 'function') return new Uint8Array(0);
+    const targetRate = Math.max(8000, Math.min(192000, Math.round(+opts.sampleRate || 16000)));
+    const bits = +opts.bits === 16 ? 16 : 8;
+    const channels = Math.min(2, Math.max(1, Math.round(+opts.channels || 1)));
+    const inRate = Math.max(1, +buffer.sampleRate || 48000);
+    const inLen = Math.max(0, buffer.length | 0);
+    const inCh = Math.min(2, Math.max(1, buffer.numberOfChannels || 1));
+    const outLen = Math.max(0, Math.round(inLen * targetRate / inRate));
+    const block = channels * (bits / 8);
+    const dataLen = outLen * block;
+    const ab = new ArrayBuffer(44 + dataLen);
+    const v = new DataView(ab);
+    const ws = function (off, str) { for (let i = 0; i < str.length; i++) v.setUint8(off + i, str.charCodeAt(i)); };
+    ws(0, 'RIFF'); v.setUint32(4, 36 + dataLen, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, channels, true);
+    v.setUint32(24, targetRate, true); v.setUint32(28, targetRate * block, true);
+    v.setUint16(32, block, true); v.setUint16(34, bits, true);
+    ws(36, 'data'); v.setUint32(40, dataLen, true);
+    const src = [];
+    for (let c = 0; c < inCh; c++) src.push(buffer.getChannelData(c));
+    const outCh = [];
+    for (let c = 0; c < channels; c++) outCh.push(new Float32Array(outLen));
+    if (outLen > 0 && inLen > 0) {
+      const scale = inRate / targetRate;
+      for (let i = 0; i < outLen; i++) {
+        const a = Math.min(inLen - 1, Math.floor(i * scale));
+        let b = Math.min(inLen, Math.max(a + 1, Math.floor((i + 1) * scale)));
+        if (b <= a) b = a + 1;
+        const n = b - a;
+        for (let c = 0; c < channels; c++) {
+          const sc = src[Math.min(c, inCh - 1)];
+          let acc = 0;
+          if (inCh === 1 || channels > 1) {
+            for (let j = a; j < b; j++) acc += sc[j] || 0;
+          } else {
+            const other = src[1];
+            for (let j = a; j < b; j++) acc += ((sc[j] || 0) + (other[j] || 0)) * 0.5;
+          }
+          outCh[c][i] = Math.max(-1, Math.min(1, acc / n));
+        }
+      }
+    }
+    let o = 44;
+    for (let i = 0; i < outLen; i++) {
+      for (let c = 0; c < channels; c++) {
+        const val = outCh[c][i] || 0;
+        if (bits === 16) {
+          v.setInt16(o, val < 0 ? val * 0x8000 : val * 0x7FFF, true); o += 2;
+        } else {
+          v.setUint8(o, Math.max(0, Math.min(255, Math.round(val * 127 + 128)))); o += 1;
+        }
+      }
+    }
+    return new Uint8Array(ab);
+  }
+
+  function audioPayloadWarning(rawBytes, compactBytes, compact) {
+    const raw = Math.max(0, +rawBytes || 0);
+    const est = Math.max(0, +compactBytes || 0) || Math.round(raw / 12);
+    const MB = 1024 * 1024;
+    if (compact) {
+      if (est > 4 * MB) return 'Compact audio payload is still ' + formatAudioBytes(est) + ' (long export); consider trimming the range.';
+      return '';
+    }
+    if (raw > 512 * 1024) {
+      return 'Uncompressed audio payload is ' + formatAudioBytes(raw) + ' (Compact audio would be about '
+        + formatAudioBytes(est) + '). Enable Compact audio in the Export menu to shrink the HTML file.';
+    }
+    return '';
+  }
+
   function normTrack(t) {
     t = t || {};
     return {
@@ -764,6 +848,9 @@
     planCues: planCues,
     patchCueList: patchCueList,
     removeCueFromList: removeCueFromList,
+    encodeCompactWav: encodeCompactWav,
+    audioPayloadWarning: audioPayloadWarning,
+    formatAudioBytes: formatAudioBytes,
     breakpoints: breakpoints,
     slice: slice,
     frameTime: frameTime,
@@ -1473,6 +1560,11 @@
     return new Blob([ab], { type: 'audio/wav' });
   }
 
+  function audioBufferToCompactWav(buffer, opts) {
+    const u8 = AM.encodeCompactWav ? AM.encodeCompactWav(buffer, opts) : new Uint8Array(0);
+    return new Blob([u8], { type: 'audio/wav' });
+  }
+
   function decodeDataUri(off, u) {
     return new Promise(function (resolve) {
       try {
@@ -1647,6 +1739,7 @@
 
   AM.hasSceneAudio = hasSceneAudio;
   AM.audioBufferToWav = audioBufferToWav;
+  AM.audioBufferToCompactWav = audioBufferToCompactWav;
   AM.renderOfflineMix = renderOfflineMix;
   window.__renderAudioMix = renderOfflineMix;
 })();

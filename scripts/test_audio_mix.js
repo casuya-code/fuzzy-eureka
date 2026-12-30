@@ -455,4 +455,59 @@ approx(AM.slice(cSync, 0, 5, 'event').at, 1);
   assert.ok(plans.every(x => AM.slice(x.plan, 0, 5, 'stream').dur > 0.2));
 }
 
+// ---------------- C5: compact HTML audio payload + size warnings ----------------
+{
+  const fake = (len, rate, chans) => ({
+    length: len, sampleRate: rate, numberOfChannels: chans.length, duration: len / rate, getChannelData: i => chans[i]
+  });
+  const c0 = new Float32Array(4800).fill(0.5);
+  const c1 = new Float32Array(4800).fill(-0.5);
+  // Default: 16 kHz mono 8-bit unsigned PCM, stereo downmixed to mono.
+  const silent = AM.encodeCompactWav(fake(4800, 48000, [c0, c1]), {});
+  assert.strictEqual(String.fromCharCode(silent[0], silent[1], silent[2], silent[3]), 'RIFF');
+  assert.strictEqual(String.fromCharCode(silent[8], silent[9], silent[10], silent[11]), 'WAVE');
+  const dv = new DataView(silent.buffer);
+  assert.strictEqual(dv.getUint16(20, true), 1); // PCM
+  assert.strictEqual(dv.getUint16(22, true), 1); // mono
+  assert.strictEqual(dv.getUint32(24, true), 16000);
+  assert.strictEqual(dv.getUint16(34, true), 8);
+  assert.strictEqual(dv.getUint32(40, true), 1600); // 0.1s * 16000 * 1 byte
+  assert.strictEqual(silent.length, 44 + 1600);
+  assert.strictEqual(silent[44], 128); // opposite channels cancel -> midpoint
+  const mono = AM.encodeCompactWav(fake(4800, 48000, [c0]), {});
+  assert.ok(Math.abs(mono[44] - 192) <= 1, 'expected ~0.5 quantised to 8-bit unsigned ~192, got ' + mono[44]);
+  assert.ok(Math.abs(mono[44 + 1599] - 192) <= 1);
+  // 16-bit stereo at 24 kHz retains two channels and halves the length.
+  const hq = AM.encodeCompactWav(fake(4800, 48000, [c0, c1]), { sampleRate: 24000, bits: 16, channels: 2 });
+  const dv2 = new DataView(hq.buffer);
+  assert.strictEqual(dv2.getUint16(22, true), 2);
+  assert.strictEqual(dv2.getUint32(24, true), 24000);
+  assert.strictEqual(dv2.getUint16(34, true), 16);
+  assert.strictEqual(dv2.getUint32(40, true), 2400 * 4);
+  assert.strictEqual(hq.length, 44 + 2400 * 4);
+  assert.ok(dv2.getInt16(44, true) > 15000 && dv2.getInt16(46, true) < -15000);
+  // Empty / invalid buffers are safe.
+  assert.strictEqual(AM.encodeCompactWav(null, {}).length, 0);
+  assert.strictEqual(AM.formatAudioBytes(1536 * 1024), '1.5 MB');
+  assert.strictEqual(AM.formatAudioBytes(2048), '2 KB');
+  assert.strictEqual(AM.audioPayloadWarning(100 * 1024, 0, false), '');
+  const warn = AM.audioPayloadWarning(600 * 1024, 0, false);
+  assert.ok(warn.includes('Uncompressed audio payload') && warn.includes('Compact audio') && warn.includes('512 KB') === false, warn);
+  assert.ok(warn.includes('about 50 KB'), warn);
+  assert.strictEqual(AM.audioPayloadWarning(600 * 1024, 50 * 1024, true), '');
+  assert.ok(AM.audioPayloadWarning(60 * 1024 * 1024, 5 * 1024 * 1024, true).includes('still 5.0 MB'));
+  // Single-cue parity: the plan used by preview and offline render quantises to exact scene positions.
+  const gap = AM.planCues({
+    key: 'd', cues: [
+      { id: 'a', start: 0.25, offset: 0.1, dur: 0.4, gain: 0.8, fadeIn: 0.1, fadeOut: 0.1, keys: [{ t: 0.2, v: 1.2 }] },
+      { id: 'stop', start: 0.5, sync: 'stop', stopTarget: 'a' }
+    ], sourceDur: 2, sceneDur: 2, delay: 0.1
+  });
+  assert.strictEqual(gap.length, 1);
+  assert.ok(Math.abs(gap[0].plan.start - 0.35) < 1e-6);
+  assert.ok(Math.abs(gap[0].plan.end - 0.6) < 1e-6); // clipped by stop at delay 0.1 + start 0.5
+  const seg = AM.slice(gap[0].plan, 0.4, 0.5, 'stream');
+  assert.ok(Math.abs(seg.at - 0) < 1e-6 && Math.abs(seg.offset - 0.15) < 1e-6 && Math.abs(seg.dur - 0.1) < 1e-6, JSON.stringify(seg));
+}
+
 console.log('Audio mix engine tests OK.');

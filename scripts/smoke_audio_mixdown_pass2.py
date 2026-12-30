@@ -245,6 +245,62 @@ def main():
            scrubbed['paused'] is True and abs(scrubbed['t'] - 0.5) < 0.08, scrubbed)
         rt.close()
 
+        # ---- post-57 C5: optional compact HTML audio payload (16 kHz mono 8-bit WAV) ----
+        page.evaluate("""() => {
+          const cb = document.getElementById('expCompactAudio');
+          if (cb) cb.checked = false;
+          window.__captured = null;
+          document.getElementById('exportMenu').classList.add('open');
+        }""")
+        page.click('#exhtml')
+        page.wait_for_function("() => window.__captured && /^playback-/.test(window.__captured.n || '')", timeout=30000)
+        full_html = page.evaluate("async () => await window.__captured.b.text()")
+        full_audio = page.evaluate("() => window.__lastHtmlPlaybackExport && window.__lastHtmlPlaybackExport.audio")
+        page.evaluate("""() => {
+          const cb = document.getElementById('expCompactAudio'); cb.checked = true;
+          window.__captured = null;
+        }""")
+        page.click('#exhtml')
+        page.wait_for_function("() => window.__captured && /^playback-/.test(window.__captured.n || '')", timeout=30000)
+        compact_html = page.evaluate("async () => await window.__captured.b.text()")
+        compact_audio = page.evaluate("() => window.__lastHtmlPlaybackExport && window.__lastHtmlPlaybackExport.audio")
+        ok('Export menu exposes Compact audio toggle and reports payload sizes',
+           page.locator('#expCompactAudio').count() == 1
+           and full_audio and full_audio.get('compact') is False
+           and compact_audio and compact_audio.get('compact') is True
+           and compact_audio.get('rawBytes', 0) > compact_audio.get('bytes', 0)
+           and compact_audio.get('bytes', 10 ** 9) < full_audio.get('bytes', 0)
+           and len(compact_html or '') < len(full_html or ''),
+           {'full': full_audio, 'compact': compact_audio, 'len_full': len(full_html or ''), 'len_compact': len(compact_html or '')})
+        mc = re.search(r'<audio id="au"[^>]*src="data:audio/wav;base64,([^"]+)"', compact_html or '')
+        ok('compact HTML export embeds a 16 kHz mono 8-bit WAV data URI', bool(mc))
+        if mc and full_audio:
+            craw = base64.b64decode(mc.group(1))
+            crate = struct.unpack('<I', craw[24:28])[0]
+            cch = struct.unpack('<H', craw[22:24])[0]
+            cbits = struct.unpack('<H', craw[34:36])[0]
+            cdlen = struct.unpack('<I', craw[40:44])[0]
+            want_frames = int(round(full_audio.get('duration', 0) * 16000))
+            ok('compact WAV header is PCM 16 kHz mono 8-bit and ~12x smaller than raw PCM',
+               crate == 16000 and cch == 1 and cbits == 8 and len(craw) == 44 + cdlen
+               and abs(cdlen - want_frames) <= 2
+               and cdlen * 12 <= full_audio.get('rawBytes', 0) + 4096,
+               {'rate': crate, 'ch': cch, 'bits': cbits, 'data_len': cdlen, 'want': want_frames, 'raw': full_audio.get('rawBytes')})
+            rt2 = ctx.new_page()
+            rt2.on('pageerror', lambda exc: errors.append('compact runtime: ' + str(exc)))
+            rt2.set_content(compact_html, wait_until='load')
+            rt2.wait_for_function("() => { const a = document.getElementById('au'); return a && a.readyState >= 1 && isFinite(a.duration) && a.duration > 0.5; }", timeout=15000)
+            cdur = rt2.evaluate("() => document.getElementById('au').duration")
+            ok('browser decodes compact embedded WAV with expected duration',
+               abs(cdur - full_audio.get('duration', 0)) < 0.05, {'duration': cdur, 'want': full_audio.get('duration')})
+            rt2.click('#p')
+            rt2.wait_for_timeout(220)
+            cplay = rt2.evaluate("() => { const a = document.getElementById('au'); return { paused: a.paused, t: a.currentTime, label: document.getElementById('p').textContent }; }")
+            ok('standalone compact HTML playback still plays embedded audio with frames',
+               cplay['paused'] is False and cplay['t'] > 0.04 and cplay['label'] == 'Pause', cplay)
+            rt2.close()
+        page.evaluate("() => { const cb = document.getElementById('expCompactAudio'); if (cb) cb.checked = false; }")
+
         # ---- queue 14 pass 2: sync-mode UI persistence + offline mode behavior ----
         sync_api = page.evaluate("""() => {
           const AM = window.AvaAudioMix;
@@ -362,7 +418,95 @@ def main():
            cue_res and cue_res.get('pCues') == 3 and cue_res.get('uCues') == 3
            and cue_res.get('uStop') is True and cue_res.get('uKeys') is True, cue_res)
 
-        page.evaluate("() => { window.show = window.__origShow; if (window.__stopAudition) window.__stopAudition(true); }")
+        # ---- post-57 C5: uncompressed payload size warning guides users to Compact audio ----
+        warn = page.evaluate("""async ({src}) => {
+          const s = SC[si];
+          const prevShow = window.show;
+          window.show = (el, msg, opts) => { window.__captured = { msg: msg, n: opts && opts.n, b: opts && opts.b }; };
+          const keep = {
+            framesArr: s.frames, frames: (s.frames || []).slice(), fps: s.fps, audioCues: s.audioCues,
+            auD: s.auD, au: s.au, au2D: s.au2D, au3D: s.au3D, auDur: s.auDur, fx: s.fx, FX: FX,
+            sceneScript: s._sceneScript, d1: s.d1, amix: s.amix, fpsUI: $('fps') ? $('fps').value : ''
+          };
+          const waitCaptured = () => new Promise((resolve, reject) => {
+            const t0 = Date.now();
+            const iv = setInterval(() => {
+              if (window.__captured && /^playback-/.test(window.__captured.n || '')) { clearInterval(iv); resolve(window.__captured); }
+              else if (Date.now() - t0 > 25000) { clearInterval(iv); reject(new Error('capture timeout')); }
+            }, 40);
+          });
+          const cb = $('expCompactAudio');
+          try {
+            const baseFrame = s.frames[0];
+            s.frames.length = 0;
+            for (let i = 0; i < 30; i++) { s.frames.push({ c: baseFrame.c, h: 1, v: baseFrame.v || {}, rig: baseFrame.rig || {} }); }
+            s.framesArr = s.frames; s.fps = 10; if ($('fps')) $('fps').value = '10';
+            s.fx = []; FX = s.fx; s._sceneScript = null; s.amix = null; s.d1 = 0;
+            s.auD = ''; s.au = ''; s.au2D = ''; s.au3D = ''; s.auDur = 0;
+            s.audioCues = { d: [{ id: 'warn', name: 'Warn', src: src, sourceDur: 0.5, start: 0, offset: 0, dur: 0.5, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false, loop: false, sync: 'stream' }], m: [], f: [] };
+            if (typeof window.__syncCuePanel === 'function') window.__syncCuePanel();
+            cb.checked = false; window.__captured = null;
+            document.getElementById('exportMenu').classList.add('open');
+            document.getElementById('exhtml').click();
+            const cap1 = await waitCaptured();
+            const info1 = window.__lastHtmlPlaybackExport && window.__lastHtmlPlaybackExport.audio;
+            await new Promise(r => setTimeout(r, 150));
+            cb.checked = true; window.__captured = null;
+            document.getElementById('exhtml').click();
+            const cap2 = await waitCaptured();
+            const info2 = window.__lastHtmlPlaybackExport && window.__lastHtmlPlaybackExport.audio;
+            await new Promise(r => setTimeout(r, 180));
+            const ie = await window.__exportInteractiveHTML({ download: false, compactAudio: true });
+            return { info1, msg1: cap1.msg, info2, msg2: cap2.msg,
+                     ie: ie ? { bytes: ie.bytes, audio: ie.audio, warning: ie.warning, hasAudio: (ie.html || '').indexOf('data:audio/wav;base64,') >= 0 } : null };
+          } finally {
+            window.show = prevShow;
+            if (window.__stopAudition) window.__stopAudition(true);
+            cb.checked = false;
+            s.frames = keep.framesArr; s.frames.length = 0; keep.frames.forEach(f => s.frames.push(f));
+            s.fps = keep.fps; s.audioCues = keep.audioCues; s.auD = keep.auD; s.au = keep.au;
+            s.au2D = keep.au2D; s.au3D = keep.au3D; s.auDur = keep.auDur; s.fx = keep.fx; FX = keep.FX;
+            s._sceneScript = keep.sceneScript; s.d1 = keep.d1; s.amix = keep.amix;
+            if ($('fps')) $('fps').value = keep.fpsUI;
+            if (typeof sync === 'function') sync();
+            if (typeof drawWave === 'function') drawWave();
+          }
+        }""", {'src': dialog})
+        ok('long uncompressed HTML audio export reports a size warning suggesting Compact audio',
+           warn['info1'] and warn['info1'].get('compact') is False
+           and warn['info1'].get('rawBytes', 0) > 512 * 1024
+           and 'Uncompressed audio payload' in (warn['info1'].get('warning') or '')
+           and 'Compact audio' in (warn['msg1'] or '')
+           and 'Audio warning' in (warn['msg1'] or ''), warn['info1'])
+        ok('same long scene with Compact audio enabled has no warning and a much smaller payload',
+           warn['info2'] and warn['info2'].get('compact') is True
+           and warn['info2'].get('warning') == ''
+           and warn['info2'].get('bytes', 10 ** 9) < warn['info1'].get('bytes', 0) // 2
+           and 'Audio warning' not in (warn['msg2'] or ''), warn['info2'])
+        ok('Interactive HTML export honors the compact audio option and embeds the compact WAV',
+           warn.get('ie') and warn['ie']['hasAudio'] and warn['ie']['audio'].get('compact') is True
+           and warn['ie']['audio'].get('bytes', 0) > 0
+           and warn['ie']['audio'].get('bytes', 10 ** 9) < warn['ie']['audio'].get('rawBytes', 0) // 6
+           and warn['ie']['warning'] == '', warn.get('ie'))
+
+        # ---- post-57 C5: real-time MediaRecorder path reports audio/video anchor offset ----
+        page.evaluate("() => { if (window.__origShow) window.show = window.__origShow; }")
+        rec = page.evaluate("""async () => {
+          if (!window.MediaRecorder || typeof film !== 'function') return { skip: true, why: 'no MediaRecorder' };
+          if (!MediaRecorder.isTypeSupported('video/webm')) return { skip: true, why: 'no WebM recording' };
+          await film(true);
+          return { skip: false, al: window.__lastRecordAlignment || null,
+                   modal: document.getElementById('mb') ? document.getElementById('mb').textContent : '' };
+        }""")
+        if rec.get('skip'):
+            ok('real-time MediaRecorder alignment offset check skipped (browser lacks WebM MediaRecorder)', True, rec)
+        else:
+            al = rec.get('al') or {}
+            ok('real-time MediaRecorder recording reports audio/video anchor offset within tolerance',
+               al.get('supported') is True and al.get('checked') is True and al.get('ok') is True
+               and al.get('maxAbsOffsetMs', 999) <= al.get('toleranceMs', 0)
+               and len(al.get('scenes') or []) >= 1 and 'Audio offset' in (rec.get('modal') or ''), rec)
+
         ok('no page errors', not errors, errors[:5])
         browser.close()
 

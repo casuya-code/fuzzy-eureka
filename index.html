@@ -28,7 +28,7 @@
 <div class="menu-head"><span>Export</span><button class="menu-close" type="button" aria-label="Close menu" title="Close (Esc)">&#x2715;</button></div>
 <button id="exw">Export clip</button><button id="exp">Frame PNG</button><button id="exs">Spritesheet</button><button id="exseq">PNG Seq</button><button id="exgif" title="Export selected range as an animated GIF (holds map to GIF delays; Alpha = 1-bit transparency)">Animated GIF</button><button id="exapng" title="Export selected range as an animated PNG with full alpha">APNG</button><button id="exalpha" title="Alpha video path: transparent PNG sequence ZIP + metadata with ffmpeg alpha video commands">Alpha video</button><button id="exlottie" title="Export basic Lottie JSON (vector shapes as shape layers, other layers as embedded images)">Lottie JSON</button><button id="exhtml" title="Export a simple standalone HTML playback (runtime)">Export HTML</button><button id="exinteractive" title="Export interactive HTML5 bundle (player JS + assets + scene/symbol JSON)">Interactive HTML</button>
 <button id="imseq">Import seq</button>
-<label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--mu)"><input id="expAlpha" type="checkbox"/>Alpha</label>
+<label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--mu)"><input id="expAlpha" type="checkbox"/>Alpha</label><label style="flex-direction:row;align-items:center;gap:4px;font-size:12px;color:var(--mu)" title="Embed a compact 16 kHz mono 8-bit WAV mix in HTML exports instead of full 48 kHz stereo 16-bit WAV (much smaller file; lower fidelity)"><input id="expCompactAudio" type="checkbox"/>Compact audio</label>
 <input accept="image/*" hidden="" id="imseqf" multiple="" type="file"/>
 </div>
 </div>

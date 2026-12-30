@@ -170,7 +170,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-29.212';
+const USER_MANUAL_VERSION='2026-12-29.213';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -425,6 +425,7 @@ const USER_MANUAL_SECTIONS=[
     ['Per-track sync modes (queue 14 pass 2)','Each Dialogue/Music/FX mixer row has a Sync select (Event/Start/Stop/Stream), saved per scene and packed/unpacked with the project. Stream is timeline-locked: playback/export that starts inside the clip enters at the matching source offset and is clamped to the scene/range end. Event and Start are trigger-only one-shots: they sound only when playback/export reaches the clip start (starting playback/export after the trigger does not pick up mid-clip); Start restarts from the trimmed clip head on replay/loop. Stop is a stop marker and emits no audio in the current one-clip-per-track model. The same rules apply in preview, FX clips (FX Sync), shared offline mixdown, WAV sidecar, fast MP4 and Export HTML playback. Limits: one clip per track means a Stop marker cannot stop an earlier separate cue on the same track, Event/Start share the same deterministic one-shot window in single-pass export, and there is no continuous DAW drag-scrub or per-clip waveform/properties editor.'],
     ['Multi-clip keyed sound layers + Stop targets (queue 14 pass 3)','Each Dialogue/Music/FX track can hold a list of placed sound cues (`scene.audioCues[key]`), normalized by `AvaAudioMix.normCueBank`/`normCueList`; legacy single-clip scene fields migrate automatically to one cue. Each cue stores `start` (scene seconds), `offset` (source head), `dur` (0 = to source end), `gain`, `fadeIn`/`fadeOut`, `pan`, `muted`, optional per-cue `sync` (falls back to the track sync mode) and optional keyed gain (`keys:[{t,v}]`) and pan (`panKeys:[{t,v}]`) automation relative to the cue start. A cue with sync mode Stop is a Stop marker: it truncates the named earlier cue (`stopTarget` id) or, when `stopTarget` is empty, every earlier cue on the same track; Stop markers emit no audio themselves. Preview scheduling (`playAud` via `window.__stopCuePreview`) and `renderOfflineMix`/shared export use the same `planCues`/`cuePlan`/`panAt` planning, including source-offset slicing and Event/Start/Stream trigger rules; the cue bank persists through pack/unpack and project schema sanitization. This is a model/playback/export pass, not a full DAW cue-list editor yet.'],
     ['Multi-clip clip editor + DAW audition options (queue 14 pass 4 / queue 35)','When a Dialogue/Music/FX track has an explicit cue list, the waveform draws a clip lane: colored clip bars (Start/Offset/Dur, Loop repeats the source until scene end or a Stop marker), red Stop markers, trim and fade handles, and a yellow keyed gain lane. Click a clip bar or pick it in Clips to edit its Name, Start, Offset, Dur, Gain, Fade in/out, Pan, Sync, Loop, Mute and Color; use + Clip (uses the track or selected clip source at the playhead), Dup, Del and + Stop (targets the selected clip, or all earlier clips when none is selected). Drag clip edges to trim, drag the body to move, drag fade diamonds to change fades, drag yellow gain key dots in the lane, and use Key gain / Del key at the playhead to add or remove gain keys. Audition options: Audition follows timeline advances the timeline playhead while the audio-only Scrub/Range audition runs; each mixer row has an Aud off checkbox (scene.audExclude) that excludes that track from scrub/range audition only (normal playback is unchanged). Clips and audition options persist through pack/unpack.'],
+    ['Compact HTML audio + mixdown alignment diagnostics (queue 36 pass 3)','Export menu Compact audio checkbox embeds a compact 16 kHz mono 8-bit PCM WAV (about 12x smaller than 48 kHz stereo 16-bit, lower fidelity) in standalone Export HTML and Interactive HTML exports instead of always embedding full-size WAV. When uncompressed HTML audio would exceed 512 KB, the export dialog and status line show a size warning with the estimated compact size and point to Compact audio; compact payloads above 4 MB still warn. Interactive export records audio stats/warning on window.__lastInteractiveExport.audio; standalone playback records window.__lastHtmlPlaybackExport.audio. Offline mixdown alignment now has direct preview-plan vs WAV-sample checks for hold-aware multi-clip placement, keyed gain, trims and Stop targets. Real-time MediaRecorder film recording remains real-time capture (not offline WebM mux) and records an audio/video anchor offset check in window.__lastRecordAlignment (per-scene offsetMs, 50 ms tolerance, ok) shown in the film export note.'],
     ['Audio Waveform','Visual reference of dialogue/music/fx timing and current playhead. Click to scrub; the waveform shows current time/frame. Alt+click sets From frame, Shift+click sets To frame (range highlight updates). Drag near the From/To range edge on the waveform to move that range endpoint, or drag inside the From/To region to move the whole range. The bottom marker lane shows editable custom markers (add with + Marker, drag to move, edit name/color in Cue bar). Use Set In / Set Out to set range endpoints at the current frame, or Clear range. The From/To frame range is highlighted on the waveform when set. Dialogue fade in/out markers are shown as dashed lines when set. Loop range toggles loop-region mode (range badge/time indicator, Play loops the From/To range, Range button plays from range start). Caption ranges, flash frame ticks, and camera keyframe ticks are shown as read-only markers. Per-track Sync modes (Event/Start/Stop/Stream) are saved per scene and shown in the waveform time label; see "Per-track sync modes (queue 14 pass 2)" for playback and export behavior. Enable "Scrub/audition audio (stream tracks)" to hear a short preview when scrubbing frames (while stopped).'],
     ['Per-track audio mixer (Solo / Fade / Trim)','Audio Waveform panel has a mixer row for each track (D = Dialogue, M = Music, FX). Solo plays only soloed tracks (when any Solo is on, non-soloed tracks are silent; a Mute checkbox on a track still silences it). Fade in/out (seconds) ramps that track clip up from silence at its start and down at its end. Trim in/out (seconds) cuts that much audio from the start/end of the track file (delays still shift the trimmed clip in the scene). Values are saved per scene, copied with Duplicate scene, and applied in live playback and fast export. Fade/Trim apply to each track audio file; FX timeline clips follow FX Solo/Mute/volume and scene-wide Fade in/out. Waveform also shows draggable per-track trim/fade handle markers (basic).'],
     ['Mute / pan / scene fade','Mute checkboxes mute Dialogue/Music/FX. Pan sliders set stereo pan per track. Scene-wide Fade in/out (s) applies to the whole mix in playback and fast export; per-track fade/trim lives in the mixer rows above.']
@@ -709,6 +710,9 @@ window.__exportInteractiveHTML = async function(options){
   busy = true; if(exinteractiveBtn) exinteractiveBtn.disabled = true;
   try{
     const alpha = options.alpha != null ? !!options.alpha : !!($('expAlpha') && $('expAlpha').checked);
+    const AM = window.AvaAudioMix;
+    const compactAudio = options.compactAudio != null ? !!options.compactAudio : !!($('expCompactAudio') && $('expCompactAudio').checked);
+    const audioStats = [];
     const fpsDefault = +(SC[si] && SC[si].fps) || +$('fps').value || 12;
     const project = {
       v: 3, format: 'flipbook',
@@ -759,13 +763,14 @@ window.__exportInteractiveHTML = async function(options){
       }
       let audio = '';
       try{
-        const AM = window.AvaAudioMix;
         if(AM && AM.hasSceneAudio && AM.hasSceneAudio(s) && AM.renderOfflineMix && AM.audioBufferToWav && frs.length){
           $('info').textContent = `Rendering interactive audio for scene ${sci + 1}...`;
           try{ if(typeof ensureAudioReady === 'function') await ensureAudioReady(s); }catch(e){}
           const mix = await AM.renderOfflineMix([{ s: s, a: 0, b: frs.length - 1 }], { sampleRate: 48000 });
           if(mix && mix.length){
-            const wb = AM.audioBufferToWav(mix);
+            const rawBytes = 44 + mix.length * Math.min(2, Math.max(1, mix.numberOfChannels || 2)) * 2;
+            const wb = (compactAudio && AM.audioBufferToCompactWav) ? AM.audioBufferToCompactWav(mix) : AM.audioBufferToWav(mix);
+            audioStats.push({ scene: sci, duration: +(mix.duration || (mix.length / (mix.sampleRate || 48000))).toFixed(3), rawBytes: rawBytes, bytes: wb.size || 0, compact: !!compactAudio });
             audio = await new Promise((res, rej) => {
               const rd = new FileReader();
               rd.onload = () => res(String(rd.result || ''));
@@ -783,18 +788,23 @@ window.__exportInteractiveHTML = async function(options){
       sceneIdx: si, autoplay: !!options.autoplay
     });
     const filename = 'interactive-' + (si + 1) + '.html';
+    const totalRaw = audioStats.reduce(function (a, x) { return a + (x.rawBytes || 0); }, 0);
+    const totalBytes = audioStats.reduce(function (a, x) { return a + (x.bytes || 0); }, 0);
+    const audioWarning = (AM && AM.audioPayloadWarning) ? AM.audioPayloadWarning(totalRaw, compactAudio ? totalBytes : Math.round(totalRaw / 12), compactAudio) : '';
+    const audioInfo = { compact: compactAudio, rawBytes: totalRaw, bytes: totalBytes, scenes: audioStats, warning: audioWarning };
     const result = {
       html: html, filename: filename, project: project,
-      sceneCount: SC.length, frameCount: renderedFrames, bytes: html.length
+      sceneCount: SC.length, frameCount: renderedFrames, bytes: html.length,
+      audio: audioInfo, warning: audioWarning
     };
     window.__lastInteractiveExport = result;
     if(options.download !== false){
       const blob = new Blob([html], { type: 'text/html' });
       const im = document.createElement('div'); im.textContent = 'Interactive HTML bundle ready.';
-      show(im, `Interactive HTML5 bundle exported (${result.sceneCount} scenes, ${result.frameCount} frames; player JS + assets + scene/symbol JSON).`, { b: blob, n: filename });
+      show(im, `Interactive HTML5 bundle exported (${result.sceneCount} scenes, ${result.frameCount} frames; player JS + assets + scene/symbol JSON).${audioWarning ? ' Audio warning: ' + audioWarning : ''}`, { b: blob, n: filename });
     }
-    $('info').textContent = `Interactive HTML bundle exported (${result.sceneCount} scenes, ${result.frameCount} frames).`;
-    if(typeof flash === 'function') flash('Interactive HTML bundle exported');
+    $('info').textContent = `Interactive HTML bundle exported (${result.sceneCount} scenes, ${result.frameCount} frames).${audioWarning ? ' ' + audioWarning : ''}`;
+    if(typeof flash === 'function') flash(audioWarning ? ('HTML audio warning: ' + audioWarning) : 'Interactive HTML bundle exported');
     return result;
   }catch(e){
     console.error(e);
@@ -828,6 +838,8 @@ if(exhtmlBtn) exhtmlBtn.onclick=async()=>{
       if(i%5===0){ $('info').textContent=`Exporting HTML playback ${i+1}/${count}...`; await new Promise(r=>setTimeout(r,0)); }
     }
     let audioDataUri='';
+    let audioRawBytes=0, audioPayloadBytes=0, audioWarning='', audioDuration=0;
+    const compactAudio=!!($('expCompactAudio')&&$('expCompactAudio').checked);
     try{
       const AM=window.AvaAudioMix;
       if(AM&&AM.hasSceneAudio&&AM.hasSceneAudio(SC[si])&&AM.renderOfflineMix&&AM.audioBufferToWav){
@@ -835,8 +847,12 @@ if(exhtmlBtn) exhtmlBtn.onclick=async()=>{
         try{ if(typeof ensureAudioReady==='function') await ensureAudioReady(SC[si]); }catch(e){}
         const mix=await AM.renderOfflineMix([{s:SC[si],a:a,b:b}],{sampleRate:48000});
         if(mix&&mix.length){
-          const wb=AM.audioBufferToWav(mix);
+          audioRawBytes=44+mix.length*Math.min(2,Math.max(1,mix.numberOfChannels||2))*2;
+          audioDuration=+(mix.duration||(mix.length/(mix.sampleRate||48000))).toFixed(3);
+          const wb=(compactAudio&&AM.audioBufferToCompactWav)?AM.audioBufferToCompactWav(mix):AM.audioBufferToWav(mix);
+          audioPayloadBytes=wb.size||0;
           audioDataUri=await new Promise((res,rej)=>{const rd=new FileReader();rd.onload=()=>res(String(rd.result||''));rd.onerror=()=>rej(rd.error);rd.readAsDataURL(wb);});
+          if(AM.audioPayloadWarning) audioWarning=AM.audioPayloadWarning(audioRawBytes,compactAudio?audioPayloadBytes:Math.round(audioRawBytes/12),compactAudio);
         }
       }
     }catch(e){ console.warn('HTML audio export skipped',e); audioDataUri=''; }
@@ -862,8 +878,11 @@ Promise.all(im.map(m=>m.complete?Promise.resolve():new Promise(r=>{m.onload=m.on
 <\/script></body></html>`;
     const blob=new Blob([html],{type:'text/html'});
     const im=document.createElement('div'); im.textContent='HTML playback export ready.';
-    show(im,`Standalone HTML playback exported (${count} flattened frames${audioDataUri?', audio mix':''}).`,{b:blob,n:'playback-'+(si+1)+'.html'});
-    $('info').textContent=`HTML playback exported (${count} frames${audioDataUri?', with audio':''}).`;
+    const audioInfo={compact:compactAudio,rawBytes:audioRawBytes,bytes:audioPayloadBytes,duration:audioDuration,warning:audioWarning};
+    window.__lastHtmlPlaybackExport={filename:'playback-'+(si+1)+'.html',frames:count,fps:fps,bytes:html.length,audio:audioInfo};
+    show(im,`Standalone HTML playback exported (${count} flattened frames${audioDataUri?', audio mix':''}).${audioDataUri&&audioWarning?' Audio warning: '+audioWarning:''}`,{b:blob,n:'playback-'+(si+1)+'.html'});
+    $('info').textContent=`HTML playback exported (${count} frames${audioDataUri?', with audio':''}).${audioDataUri&&audioWarning?' '+audioWarning:''}`;
+    if(typeof flash==='function') flash(audioDataUri&&audioWarning?('HTML audio warning: '+audioWarning):'HTML playback exported');
   } finally { busy=false; exhtmlBtn.disabled=false; sync(); }
 };
 $('exp').onclick=()=>{const c=mk(),x=c.getContext('2d'); const alpha=$('expAlpha')&&$('expAlpha').checked; if(window.AvaRender&&window.AvaRender.renderFrame)window.AvaRender.renderFrame(x,SC[si],frames,cur.f,{alpha:alpha,bg:bg,cameras:CAM,caps:CAPS,flashes:SC[si].flashes||FLASHES,mode:'png-frame'});else camDraw(x,frames[cur.f],alpha?'transparent':bg,camAt(cur.f),CAPS,cur.f,SC[si].flashes||FLASHES); const i=new Image();i.src=c.toDataURL('image/png');c.toBlob(b=>show(i,(alpha?'Transparent ':'')+'Frame PNG exported. Use Save file, or right-click/long-press the image.',{b,n:'frame-'+(cur.f+1)+(alpha?'-alpha':'')+'.png'}))};

@@ -102,6 +102,79 @@ def build_fixture():
 
 DIALOG = sine_wav_data_uri(0.3, 0.5, 440)
 FXSRC = sine_wav_data_uri(0.3, 0.6, 220)
+C5SRC = sine_wav_data_uri(0.5, 0.8, 330)
+
+# C5 direct parity: build a hold-aware cue scene, derive the preview schedule from
+# AM.planCues/AM.slice/AM.gainAt, then render the same scene offline to WAV.
+PARITY_JS = """async ({src}) => {
+  const AM = window.AvaAudioMix;
+  const holds = [1, 2, 1, 1, 2, 1, 1, 1, 1, 2];
+  const s = {
+    fps: 10, frames: holds.map(h => ({ h })), auD: '', au: '', au2D: '', au2: '', au3D: '', au3: '',
+    d1: 0.1, d2: 0, d3: 0, dv: 100, mv: 40, fv: 70, dm: false, mm: false, fm: false,
+    dp: 0, mpan: 0, fp: 0, afIn: 0, afOut: 0, amix: null, fx: [],
+    audioCues: {
+      d: [
+        { id: 'a', name: 'A', src, start: 0.15, offset: 0.05, dur: 0.35, gain: 0.6, fadeIn: 0, fadeOut: 0, pan: 0, muted: false, loop: false, sync: 'stream', keys: [{ t: 0, v: 0.5 }, { t: 0.2, v: 1.0 }] },
+        { id: 'b', name: 'B', src, start: 0.70, offset: 0, dur: 0.50, gain: 0.5, fadeIn: 0, fadeOut: 0, pan: 0, muted: false, loop: false, sync: 'stream' },
+        { id: 'st', name: 'Stop B', src: '', start: 0.95, offset: 0, dur: 0, gain: 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false, loop: false, sync: 'stop', stopTarget: 'b' }
+      ], m: [], f: []
+    }
+  };
+  const bank = AM.normCueBank(s.audioCues);
+  const sceneRange = AM.frameRange(s, 0, holds.length - 1);
+  const plans = AM.planCues({
+    key: 'd', cues: bank.d, amix: AM.normAmix(s.amix), muted: false, vol: s.dv / 100, delay: s.d1,
+    sceneDur: sceneRange.dur, afIn: 0, afOut: 0, mode: 'stream', sourceDurFor: () => 0.5
+  });
+  const byId = {};
+  for (const it of plans) byId[it.id] = it.plan;
+  const full = plans.map(it => ({ id: it.id, start: it.plan.start, end: it.plan.end, cred: it.cue.start, coff: it.cue.offset, cdur: it.cue.dur, sl: AM.slice(it.plan, 0, sceneRange.dur, 'stream') }));
+  const rng = AM.frameRange(s, 3, 7);
+  const sub = plans.map(it => ({ id: it.id, start: it.plan.start, end: it.plan.end, sl: AM.slice(it.plan, rng.from, rng.from + rng.dur, 'stream') }));
+  const b64 = async (blob) => {
+    if (!blob) return null;
+    const u8 = new Uint8Array(await blob.arrayBuffer());
+    let out = ''; for (let i = 0; i < u8.length; i += 0x8000) out += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(out);
+  };
+  const fullWav = await b64(await window.__renderSceneRangeAudioWav(s, 0, holds.length - 1));
+  const subWav = await b64(await window.__renderSceneRangeAudioWav(s, 3, 7));
+  return {
+    full, sub, fullWav, subWav,
+    sceneDur: sceneRange.dur, rng,
+    gains: {
+      a1: AM.gainAt(byId.a, 0.34), a2: AM.gainAt(byId.a, 0.50), b: AM.gainAt(byId.b, 0.90)
+    }
+  };
+}"""
+
+
+def rms(wav, t0, t1):
+    rate = wav['rate']; ch = wav['channels']; s = wav['samples']
+    i0 = max(0, int(round(t0 * rate))); i1 = min(wav['frames'], int(round(t1 * rate)))
+    acc = 0.0; n = 0
+    for i in range(i0, i1):
+        base = i * ch
+        for c in range(ch):
+            v = s[base + c] / 32767.0
+            acc += v * v; n += 1
+    return math.sqrt(acc / max(1, n))
+
+
+def edge_offsets(wav, t_start, t_end, threshold=0.01, tol=0.02):
+    rate = wav['rate']; ch = wav['channels']; s = wav['samples']
+    a = max(0, int(round((t_start - tol) * rate)))
+    b = min(wav['frames'], int(round((t_end + tol) * rate)))
+    first = None; last = None
+    for i in range(a, b):
+        base = i * ch
+        peak = max(abs(s[base + c]) for c in range(ch)) / 32767.0
+        if peak > threshold:
+            if first is None:
+                first = i
+            last = i
+    return first, last
 
 RENDER_JS = """async ({ dialog, fx, a, b, fxVol, talkVol, fxMuted }) => {
   const sc = {
@@ -191,6 +264,74 @@ def main():
         ok('muted FX track silences FX clips and scene cues but not dialogue',
            abs(max_abs(muted, 0.02, 0.28) - 0.5 * PAN) < 0.02 and max_abs(muted, 0.5, 0.9) < 0.002,
            {'dialogue': max_abs(muted, 0.02, 0.28), 'fx': max_abs(muted, 0.5, 0.9)})
+
+    # ---- post-57 C5: preview plan vs offline sample placement parity ----
+    par = page.evaluate(PARITY_JS, {'src': C5SRC})
+    ok('C5 parity fixture renders both full and hold-aware sub-range WAV',
+       bool(par and par.get('fullWav') and par.get('subWav') and par['full'] and par['sub']), par and list(par.keys()))
+    if par and par.get('fullWav') and par.get('subWav'):
+        full = decode_wav(par['fullWav'])
+        sub = decode_wav(par['subWav'])
+        ok('C5 plan range uses hold-aware scene duration (1.3 s)',
+           abs(par['sceneDur'] - 1.3) < 1e-9 and full['frames'] == int(round(1.3 * SR)),
+           {'sceneDur': par.get('sceneDur'), 'frames': full['frames']})
+        ok('C5 sub-range uses hold-aware frame offset/duration',
+           abs(par['rng']['from'] - 0.4) < 1e-9 and abs(par['rng']['dur'] - 0.6) < 1e-9
+           and sub['frames'] == int(round(0.6 * SR)),
+           {'rng': par.get('rng'), 'frames': sub['frames']})
+
+        pf = {x['id']: x for x in par['full']}
+        ps = {x['id']: x for x in par['sub']}
+        ok('C5 preview plans place clip A at delay+start and clip B truncated by Stop target',
+           abs(pf['a']['start'] - 0.25) < 1e-6 and abs(pf['a']['end'] - 0.60) < 1e-6
+           and abs(pf['b']['start'] - 0.80) < 1e-6 and abs(pf['b']['end'] - 1.05) < 1e-6,
+           {k: (v.get('start'), v.get('end')) for k, v in pf.items()})
+
+        # Full-range sample placement: onset/end sample indices match the plan's slice window.
+        fa_first, fa_last = edge_offsets(full, pf['a']['sl']['at'], pf['a']['sl']['at'] + pf['a']['sl']['dur'])
+        fb_first, fb_last = edge_offsets(full, pf['b']['sl']['at'], pf['b']['sl']['at'] + pf['b']['sl']['dur'])
+        exp_a_on = int(round(pf['a']['sl']['at'] * SR)); exp_a_off = int(round((pf['a']['sl']['at'] + pf['a']['sl']['dur']) * SR)) - 1
+        exp_b_on = int(round(pf['b']['sl']['at'] * SR)); exp_b_off = int(round((pf['b']['sl']['at'] + pf['b']['sl']['dur']) * SR)) - 1
+        ok('C5 offline clip A onset/end match preview slice within 3 samples',
+           fa_first is not None and abs(fa_first - exp_a_on) <= 3 and abs(fa_last - exp_a_off) <= 3,
+           {'first': fa_first, 'want_on': exp_a_on, 'last': fa_last, 'want_off': exp_a_off})
+        ok('C5 offline clip B onset/Stop-truncated end match preview slice within 3 samples',
+           fb_first is not None and abs(fb_first - exp_b_on) <= 3 and abs(fb_last - exp_b_off) <= 3,
+           {'first': fb_first, 'want_on': exp_b_on, 'last': fb_last, 'want_off': exp_b_off})
+        ok('C5 offline mix is silent outside the preview clip windows',
+           max_abs(full, 0.02, 0.24) < 0.002 and max_abs(full, 0.62, 0.78) < 0.002
+           and max_abs(full, 1.07, 1.28) < 0.002,
+           {'pre': max_abs(full, 0.02, 0.24), 'gap': max_abs(full, 0.62, 0.78), 'tail': max_abs(full, 1.07, 1.28)})
+
+        # Gain parity at working points against preview AM.gainAt(plan, sceneTime).
+        a1 = rms(full, 0.30, 0.38); a2 = rms(full, 0.45, 0.55); b1 = rms(full, 0.85, 0.98)
+        src_rms = 0.8 / math.sqrt(2.0)
+        want_a1 = src_rms * par['gains']['a1'] * PAN
+        want_a2 = src_rms * par['gains']['a2'] * PAN
+        want_b1 = src_rms * par['gains']['b'] * PAN
+        ok('C5 keyed-gain clip level matches preview gainAt envelope in early and late windows',
+           abs(a1 - want_a1) < 0.02 and abs(a2 - want_a2) < 0.02 and a2 > a1 * 1.2,
+           {'a1': a1, 'want_a1': want_a1, 'a2': a2, 'want_a2': want_a2})
+        ok('C5 second clip level matches preview gainAt envelope (clip gain)',
+           abs(b1 - want_b1) < 0.02, {'b': b1, 'want_b': want_b1})
+
+        # Sub-range parity: hold-aware offset into the range, slice offsets, and truncated tail.
+        ok('C5 sub-range preview slices clip A from range start and clip B to range end',
+           ps['a']['sl']['at'] < 1e-6 and abs(ps['a']['sl']['dur'] - 0.2) < 1e-6
+           and abs(ps['b']['sl']['at'] - 0.4) < 1e-6 and abs(ps['b']['sl']['dur'] - 0.2) < 1e-6,
+           {k: (v['sl']['at'], v['sl']['dur']) for k, v in ps.items()})
+        sa_first, sa_last = edge_offsets(sub, ps['a']['sl']['at'], ps['a']['sl']['at'] + ps['a']['sl']['dur'])
+        sb_first, sb_last = edge_offsets(sub, ps['b']['sl']['at'], ps['b']['sl']['at'] + ps['b']['sl']['dur'])
+        ok('C5 sub-range offline placement matches preview slice windows (A from range start, B at 0.4 s)',
+           sa_first is not None and sa_first <= 3 and abs(sa_last - (int(round((ps['a']['sl']['at'] + ps['a']['sl']['dur']) * SR)) - 1)) <= 3
+           and sb_first is not None and abs(sb_first - int(round(ps['b']['sl']['at'] * SR))) <= 3
+           and abs(sb_last - (int(round((ps['b']['sl']['at'] + ps['b']['sl']['dur']) * SR)) - 1)) <= 3,
+           {'a': (sa_first, sa_last), 'b': (sb_first, sb_last), 'sub': {k: (v['sl']['at'], v['sl']['dur']) for k, v in ps.items()}})
+        sub_b = rms(sub, 0.46, 0.56)
+        ok('C5 sub-range clip B level matches preview gainAt in the range',
+           abs(sub_b - want_b1) < 0.025, {'b': sub_b, 'want': want_b1})
+        ok('C5 sub-range is silent before clip B (between A end and B start)',
+           max_abs(sub, 0.22, 0.38) < 0.002, max_abs(sub, 0.22, 0.38))
 
     print('ERRORS:', errors)
     ok('no page errors', not errors, errors)
