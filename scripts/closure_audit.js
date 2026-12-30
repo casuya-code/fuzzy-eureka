@@ -73,10 +73,10 @@ const FEATURES = [
   },
   {
     area: 'Rigging: stickman, bone layers, IK, mesh warp, weights, rig presets/export', queues: '22-27',
-    modules: ['js/app/05-rig-poses.js', 'js/app/06-pose-import-director.js', 'js/app/37-transform-ergonomics.js', 'js/app/49-rig-editor.js', 'js/app/50-rig-ik.js', 'js/app/51-warp-mesh.js', 'js/app/52-rig-templates.js'],
-    manual: ['Bone tool (rig layers, partial)', 'Bone Rig Editor + weight-map tools (queue 22/25 pass 2)', 'IK Constraints & Pole (queue 23 pass 2)', '+ Humanoid / + Quadruped rig templates (queue 26)', 'Pose key status', 'Warp mesh pass 2 (pins, resample, smooth)', 'Rig SVG export (vector, partial)', 'Stickman Rig note'],
+    modules: ['js/app/05-rig-poses.js', 'js/app/06-pose-import-director.js', 'js/app/37-transform-ergonomics.js', 'js/app/49-rig-editor.js', 'js/app/50-rig-ik.js', 'js/app/51-warp-mesh.js', 'js/app/52-rig-templates.js', 'js/app/53-rig-export-parity.js'],
+    manual: ['Bone tool (rig layers, partial)', 'Bone Rig Editor + weight-map tools (queue 22/25 pass 2)', 'IK Constraints & Pole (queue 23 pass 2)', '+ Humanoid / + Quadruped rig templates (queue 26)', 'Pose key status', 'Warp mesh pass 2 (pins, resample, smooth)', 'Rig SVG export (vector, partial)', 'Rig SVG effects and motion smear (queue 27 pass 2)', 'Stickman Rig note'],
     master: ['bone', 'rig', 'ik'], kb: ['bone', 'rig', 'ik'],
-    node: ['test_rig_editor.js', 'test_rig_ik.js', 'test_warp_mesh.js', 'test_rig_templates.js'], browser: ['smoke_bone_rig.py', 'smoke_rig_editor_pass2.py', 'smoke_rig_ik_pass2.py', 'smoke_warp_mesh.py', 'smoke_warp_mesh_pass2.py', 'smoke_rig_templates_pass2.py', 'smoke_rig_presets.py', 'smoke_rig_svg_export.py', 'test_rig_render.py', 'test_rig_delete.py', 'test_animate_upgrades.py']
+    node: ['test_rig_editor.js', 'test_rig_ik.js', 'test_warp_mesh.js', 'test_rig_templates.js', 'test_rig_export_parity.js'], browser: ['smoke_bone_rig.py', 'smoke_rig_editor_pass2.py', 'smoke_rig_ik_pass2.py', 'smoke_warp_mesh.py', 'smoke_warp_mesh_pass2.py', 'smoke_rig_templates_pass2.py', 'smoke_rig_presets.py', 'smoke_rig_svg_export.py', 'smoke_rig_export_parity_pass2.py', 'test_rig_render.py', 'test_rig_delete.py', 'test_animate_upgrades.py']
   },
   {
     area: 'Text objects, fonts, captions and animated captions', queues: '28',
@@ -259,7 +259,7 @@ const DEFINITION = [
 const RESIDUAL_GROUPS = [
   { area: 'Timeline and animation', queues: '11, 13, 14', gap: 'Motion-editor bulk completion, motion-tween objects/classic controls, on-stage editable motion path, and keyed multi-clip sound layers/Stop-target semantics beyond the single-clip sync-mode model.' },
   { area: 'Vector and SVG', queues: '15-20', gap: 'Full variable-width vector brush editor, ink-bottle/merge/object drawing completion, approximate SVG mask/pattern/filter parity, color/gradient-stop SMIL animation and full vectorized overlays.' },
-  { area: 'Rigging', queues: '22-27', gap: 'General production skeleton/skinning, IK constraint/pole polish, full mesh/envelope/weight workflow and complete rig export parity.' },
+  { area: 'Rigging', queues: '22-27', gap: 'General production skeleton/skinning, IK constraint/pole polish, full mesh/envelope/weight workflow, SVG export of chroma/bevel/gradient-glow/3D layer projection and general-layer velocity raster smear, and remaining complete rig export parity.' },
   { area: 'Text, filters, camera/VFX', queues: '28-33', gap: 'Full dynamic/input/path text and font embedding, advanced color/filter parity, true 3D camera/export parity and optional multi-pass bloom/window fracture/camera spring stretch items.' },
   { area: 'Audio', queues: '14, 35-36', gap: 'DAW-style continuous scrub/transport polish, keyed multi-clip sound layers with Stop-target behavior, and full offline-alignment parity (shared offline mixdown, alignment pass and single-clip sync-mode scheduling are in place).' },
   { area: 'Export extras and performance', queues: '50, 53', gap: 'Export-extras edge cases and a physical mid-range Android benchmark; the in-repo Android script is a throttled proxy.' },
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-29.223')) errors.push('Master guide does not reference manual version 2026-12-29.223');
+  if (!master.includes('2026-12-29.224')) errors.push('Master guide does not reference manual version 2026-12-29.224');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

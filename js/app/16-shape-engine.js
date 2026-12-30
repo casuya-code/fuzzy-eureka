@@ -3853,7 +3853,33 @@
       if ((m.type==='rig'||m.type==='bone')) {
         const pose = (fr.rig && fr.rig[i]) || m.rig;
         if (pose && typeof window.rigPoseToSVG === 'function') {
-          inner += window.rigPoseToSVG(pose, {});
+          let _rigMain = window.rigPoseToSVG(pose, {});
+          let _rigSmear = '', _rigFx = null;
+          if (window.AvaRigSVG) {
+            try {
+              const _prev = (typeof rigPoseFor === 'function' && fi > 0) ? rigPoseFor(fi - 1, i) : null;
+              const _trails = window.AvaRigSVG.smearTrails(pose, _prev, {
+                stretch: (typeof stretchedJoints === 'function') ? stretchedJoints : null,
+                autoSmear: (typeof GF !== 'undefined') ? GF.autoSmear : true,
+                enabled: !((typeof playing !== 'undefined' && playing) || (typeof busy !== 'undefined' && busy)),
+                limB: (m.velblur ? Math.max(0, +m.vblur || 0) : 0),
+                limbOnly: !!m.velblurLimbs,
+                width: pose.width || 6,
+                color: pose.stroke || '#16202b'
+              });
+              _rigSmear = window.AvaRigSVG.trailsToSVG(_trails);
+              _rigFx = window.AvaRigSVG.buildRigLayerFilter(m, 'rigfx' + (++gid));
+              if (_rigFx && _rigFx.xml) defs.push(_rigFx.xml);
+            } catch (e) {}
+          }
+          if (_rigSmear) inner += _rigSmear;
+          if (_rigFx && _rigFx.hasFilter) {
+            inner += '<g data-rig-fx="' + SH.escapeXml((_rigFx.supported || []).join(',')) + '"' +
+              ((_rigFx.unsupported && _rigFx.unsupported.length) ? ' data-rig-fx-unsupported="' + SH.escapeXml(_rigFx.unsupported.join(',')) + '"' : '') +
+              ' filter="url(#' + _rigFx.id + ')">' + _rigMain + '</g>';
+          } else {
+            inner += _rigMain;
+          }
           if (pose.prop && typeof drawRigProp === 'function' && typeof mk === 'function') {
             const pc = mk(), px = pc.getContext('2d');
             try { drawRigProp(px, pose); inner += '<image data-rig-prop="1" href="' + pc.toDataURL('image/png') + '" x="0" y="0" width="' + Wc + '" height="' + Hc + '"/>'; } catch (e) {}
