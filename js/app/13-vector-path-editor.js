@@ -1,5 +1,5 @@
 /* Full vector path editing: bezier handles, node tools, path selection and styling. */
-const PATH=window.__PATH={sel:-1,node:-1,drag:null,sels:[],pivot:null};
+const PATH=window.__PATH={sel:-1,node:-1,drag:null,sels:[],pivot:null,gradHandle:null,gradStop:-1,gradShape:-1};
 const pathList=make=>vlist(cur.f,cur.l,make);
 const pathSel=()=>pathList()[PATH.sel]||null;
 const mod=(v,a,b)=>((v%b)+b)%b;
@@ -34,6 +34,46 @@ function updateVecSelList(){
   if(typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();
 }
 window.__updateVecSelList=updateVecSelList;
+
+/* Post-57 C8: gradient handle snapping + on-canvas stop bar geometry helpers. */
+function _gradChecked(id, dflt){ const el=document.getElementById(id); return el ? !!el.checked : !!dflt; }
+function gradientStopBar(shape){
+  const SH=window.AvaShapes; if(!shape||!SH||!SH.gradientStopBarRect) return null;
+  const cw=(typeof W==='number'?W:((typeof cv!=='undefined'&&cv&&cv.width)||540));
+  const ch=(typeof H==='number'?H:((typeof cv!=='undefined'&&cv&&cv.height)||540));
+  return SH.gradientStopBarRect(shape, cw, ch);
+}
+function snapGradientHandlePoint(x, y){
+  const gridOn=_gradChecked('snapOn',false), centerOn=_gradChecked('snapCenter',true);
+  const pointOn=_gradChecked('snapPoint',false), objOn=_gradChecked('snapObj',true);
+  if(!gridOn&&!centerOn&&!pointOn&&!objOn) return {x:x,y:y};
+  const gEl=document.getElementById('gridSize');
+  const g=Math.max(2, +((gEl&&gEl.value)||32)||32);
+  const th=Math.max(8, g/3);
+  let best=null, bd=Infinity;
+  if(pointOn||objOn){
+    try{
+      const list=pathList();
+      for(const sh of list){
+        for(const n of (sh.p||[])){
+          if(!Array.isArray(n)) continue;
+          const nx=+n[0]||0, ny=+n[1]||0, d=Math.hypot(nx-x,ny-y);
+          if(d<=th&&d<bd){ bd=d; best=[nx,ny]; }
+        }
+      }
+    }catch(_){ }
+  }
+  if(best) return {x:best[0], y:best[1]};
+  let nx=x, ny=y;
+  if(gridOn){ nx=Math.round(nx/g)*g; ny=Math.round(ny/g)*g; }
+  if(centerOn){
+    const Wc=(typeof W==='number'?W:540), Hc=(typeof H==='number'?H:540);
+    const cth=Math.max(8, Math.min(Wc,Hc)*0.02);
+    [0,Wc/2,Wc].some(function(tx){ if(Math.abs(nx-tx)<=cth){ nx=tx; return true; } return false; });
+    [0,Hc/2,Hc].some(function(ty){ if(Math.abs(ny-ty)<=cth){ ny=ty; return true; } return false; });
+  }
+  return {x:nx, y:ny};
+}
 
 /* Post-57 C6: multi-selection transform box helpers. */
 function vecGeomSnap(s){
@@ -191,20 +231,47 @@ function pathDown(p){
       }
     }
   }
-  // Gradient handles for selected shape
+  // Gradient handles for selected shape (post-57 C8: snap + on-canvas stop bar before endpoint handles on the bar).
   const ss = list[PATH.sel];
   if(ss && ss.fill){
     const f=ss.fill;
-    if(f.type==='linear' && [f.x0,f.y0,f.x1,f.y1].every(Number.isFinite)){
-      if(Math.hypot(f.x0-p.x,f.y0-p.y)<10){ vecPush(); PATH.drag={kind:'g0',s:PATH.sel}; return true; }
-      if(Math.hypot(f.x1-p.x,f.y1-p.y)<10){ vecPush(); PATH.drag={kind:'g1',s:PATH.sel}; return true; }
-    } else if(f.type==='radial' && [f.cx,f.cy,f.r1].every(Number.isFinite)){
+    const gtype=String(f.type||'').toLowerCase();
+    if(gtype==='linear'||gtype==='radial'){
+      const SH=window.AvaShapes;
+      const bar=gradientStopBar(ss);
+      if(bar&&SH){
+        const stops=SH.normalizeStops(f.stops);
+        for(let i=stops.length-1;i>=0;i--){
+          const mx=bar.x+(+stops[i].o||0)*bar.w, my=bar.y+bar.h+7;
+          if(Math.hypot(mx-p.x,my-p.y)<10){
+            vecPush();
+            PATH.gradHandle='gs'; PATH.gradStop=i; PATH.gradShape=PATH.sel;
+            PATH.drag={kind:'gs',s:PATH.sel,idx:i,stops0:JSON.parse(JSON.stringify(stops)),bar:bar};
+            render(); return true;
+          }
+        }
+        if(p.x>=bar.x-4&&p.x<=bar.x+bar.w+4&&p.y>=bar.y-6&&p.y<=bar.y+bar.h+16){
+          const offset=Math.max(0,Math.min(1,(p.x-bar.x)/bar.w));
+          const res=SH.addGradientStopAt(stops,offset);
+          vecPush();
+          f.stops=res.stops;
+          PATH.gradHandle='gs'; PATH.gradStop=res.index; PATH.gradShape=PATH.sel;
+          if(typeof window.__syncVecStopsUI==='function') window.__syncVecStopsUI();
+          if(typeof markThumb==='function') markThumb(cur.f);
+          save(); sync(); render(); return true;
+        }
+      }
+    }
+    if(gtype==='linear' && [f.x0,f.y0,f.x1,f.y1].every(Number.isFinite)){
+      if(Math.hypot(f.x0-p.x,f.y0-p.y)<10){ vecPush(); PATH.gradHandle='g0'; PATH.gradStop=-1; PATH.gradShape=PATH.sel; PATH.drag={kind:'g0',s:PATH.sel}; return true; }
+      if(Math.hypot(f.x1-p.x,f.y1-p.y)<10){ vecPush(); PATH.gradHandle='g1'; PATH.gradStop=-1; PATH.gradShape=PATH.sel; PATH.drag={kind:'g1',s:PATH.sel}; return true; }
+    } else if(gtype==='radial' && [f.cx,f.cy,f.r1].every(Number.isFinite)){
       const rx=f.cx+(+f.r1||0), ry=f.cy;
       const fx = Number.isFinite(+f.fx) ? +f.fx : +f.cx;
       const fy = Number.isFinite(+f.fy) ? +f.fy : +f.cy;
-      if(Math.hypot(fx-p.x,fy-p.y)<10){ vecPush(); PATH.drag={kind:'gf',s:PATH.sel}; return true; }
-      if(Math.hypot(f.cx-p.x,f.cy-p.y)<10){ vecPush(); PATH.drag={kind:'gc',s:PATH.sel}; return true; }
-      if(Math.hypot(rx-p.x,ry-p.y)<10){ vecPush(); PATH.drag={kind:'gr',s:PATH.sel}; return true; }
+      if(Math.hypot(rx-p.x,ry-p.y)<10){ vecPush(); PATH.gradHandle='gr'; PATH.gradStop=-1; PATH.gradShape=PATH.sel; PATH.drag={kind:'gr',s:PATH.sel}; return true; }
+      if(Math.hypot(fx-p.x,fy-p.y)<10){ vecPush(); PATH.gradHandle='gf'; PATH.gradStop=-1; PATH.gradShape=PATH.sel; PATH.drag={kind:'gf',s:PATH.sel}; return true; }
+      if(Math.hypot(f.cx-p.x,f.cy-p.y)<10){ vecPush(); PATH.gradHandle='gc'; PATH.gradStop=-1; PATH.gradShape=PATH.sel; PATH.drag={kind:'gc',s:PATH.sel}; return true; }
     }
   }
   // BBox scale handles for selected shape
@@ -326,11 +393,33 @@ function pathMove(r){
     }
     render(); return true;
   }
-  if(PATH.drag.kind==='g0' && s.fill){ s.fill.x0=r.x; s.fill.y0=r.y; render(); return true; }
-  if(PATH.drag.kind==='g1' && s.fill){ s.fill.x1=r.x; s.fill.y1=r.y; render(); return true; }
-  if(PATH.drag.kind==='gc' && s.fill){ const dx=(+s.fill.cx||0)-(+ (Number.isFinite(+s.fill.fx)?s.fill.fx:s.fill.cx) ||0); const dy=(+s.fill.cy||0)-(+ (Number.isFinite(+s.fill.fy)?s.fill.fy:s.fill.cy) ||0); s.fill.cx=r.x; s.fill.cy=r.y; if(s.fill.fx!=null||s.fill.fy!=null){ s.fill.fx=r.x-dx; s.fill.fy=r.y-dy; } render(); return true; }
-  if(PATH.drag.kind==='gf' && s.fill){ s.fill.fx=r.x; s.fill.fy=r.y; render(); return true; }
-  if(PATH.drag.kind==='gr' && s.fill){ const dx=r.x-(+s.fill.cx||0), dy=r.y-(+s.fill.cy||0); s.fill.r1=Math.max(1, Math.hypot(dx,dy)); render(); return true; }
+  const SHG=window.AvaShapes;
+  if(PATH.drag.kind==='gs' && s.fill){
+    const o=PATH.drag; if(!SHG) return true;
+    const off=Math.max(0,Math.min(1,(r.x-o.bar.x)/o.bar.w));
+    const res=SHG.moveGradientStop(o.stops0,o.idx,off);
+    s.fill.stops=res.stops; o.idx=res.index; PATH.gradStop=res.index;
+    if(typeof window.__syncVecStopsUI==='function') window.__syncVecStopsUI();
+    render(); return true;
+  }
+  if(PATH.drag.kind==='g0' && s.fill){ const sp=snapGradientHandlePoint(r.x,r.y); s.fill.x0=sp.x; s.fill.y0=sp.y; render(); return true; }
+  if(PATH.drag.kind==='g1' && s.fill){ const sp=snapGradientHandlePoint(r.x,r.y); s.fill.x1=sp.x; s.fill.y1=sp.y; render(); return true; }
+  if(PATH.drag.kind==='gc' && s.fill){
+    const sp=snapGradientHandlePoint(r.x,r.y);
+    const dx=(+s.fill.cx||0)-(+ (Number.isFinite(+s.fill.fx)?s.fill.fx:s.fill.cx) ||0);
+    const dy=(+s.fill.cy||0)-(+ (Number.isFinite(+s.fill.fy)?s.fill.fy:s.fill.cy) ||0);
+    s.fill.cx=sp.x; s.fill.cy=sp.y;
+    if(s.fill.fx!=null||s.fill.fy!=null){ s.fill.fx=sp.x-dx; s.fill.fy=sp.y-dy; }
+    if(SHG&&SHG.clampGradientFill) SHG.clampGradientFill(s.fill);
+    render(); return true;
+  }
+  if(PATH.drag.kind==='gf' && s.fill){ const sp=snapGradientHandlePoint(r.x,r.y); s.fill.fx=sp.x; s.fill.fy=sp.y; if(SHG&&SHG.clampGradientFill) SHG.clampGradientFill(s.fill); render(); return true; }
+  if(PATH.drag.kind==='gr' && s.fill){
+    const dx=r.x-(+s.fill.cx||0), dy=r.y-(+s.fill.cy||0);
+    s.fill.r1=Math.max(1, Math.min(100000, Math.hypot(dx,dy)));
+    if(SHG&&SHG.clampGradientFill) SHG.clampGradientFill(s.fill);
+    render(); return true;
+  }
   if(PATH.drag.kind==='scale'){
     const o=PATH.drag; const bb=o.bbox; const bw=Math.max(1, bb.maxX-bb.minX); const bh=Math.max(1, bb.maxY-bb.minY);
     // scale based on movement of dragged corner relative to anchor
@@ -383,7 +472,7 @@ function pathMove(r){
   else {n[5]=r.x-n[0];n[6]=r.y-n[1]}
   render();return true;
 }
-function pathUp(){if(!PATH.drag)return false;if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}const k=PATH.drag.kind||'';PATH.drag=null;if(k==='mpivot'){render();return true}if(k==='mscale'||k==='mmove')PATH.pivot=null;if(k==='width'&&typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();save();sync();return true}
+function pathUp(){if(!PATH.drag)return false;if(window.__procBlock&&window.__procBlock()){PATH.drag=null;return true}const k=PATH.drag.kind||'';PATH.drag=null;if(k==='mpivot'){render();return true}if(k==='mscale'||k==='mmove')PATH.pivot=null;if(k==='width'&&typeof window.__syncVecWidthUI==='function')window.__syncVecWidthUI();if(k==='gs'&&typeof window.__syncVecStopsUI==='function')window.__syncVecStopsUI();save();sync();return true}
 function pathOverlay(c,fi){
   if((tool!=='vec'&&tool!=='width')||playing)return;const list=vlist(fi,cur.l);const s=list[PATH.sel];if(!s)return;
   const isWidthTool=(tool==='width');
@@ -464,6 +553,28 @@ function pathOverlay(c,fi){
     c.fillStyle='#ffd166'; c.beginPath(); c.arc(fx,fy,5,0,7); c.fill();
     c.fillStyle='#16301d'; c.fillText('C',f.cx+8,f.cy-8); c.fillText('R',rx+8,ry-8); c.fillText('F',fx+8,fy-8);
     c.restore();
+  }
+  // post-57 C8: on-canvas gradient stop bar (drag stop markers to reorder/offset, click bar to add, Delete removes).
+  if(f && (f.type==='linear'||f.type==='radial') && window.AvaShapes){
+    const SH=window.AvaShapes, bar=gradientStopBar(s);
+    if(bar){
+      const stops=SH.normalizeStops(f.stops);
+      c.save();
+      c.fillStyle='#10161d';
+      try{ SH.applyFillStyle(c,{type:'linear',x0:bar.x,y0:bar.y,x1:bar.x+bar.w,y1:bar.y,stops:stops}); }catch(_){}
+      c.fillRect(bar.x,bar.y,bar.w,bar.h);
+      c.strokeStyle='rgba(255,255,255,.8)'; c.lineWidth=1; c.strokeRect(bar.x+0.5,bar.y+0.5,bar.w-1,bar.h-1);
+      stops.forEach((st,i)=>{
+        const mx=bar.x+(+st.o||0)*bar.w, my=bar.y+bar.h+7;
+        const sel=(PATH.gradHandle==='gs'&&PATH.gradStop===i);
+        c.beginPath(); c.arc(mx,my,sel?5.5:4.5,0,Math.PI*2);
+        c.fillStyle=st.c||'#000'; c.fill();
+        c.strokeStyle=sel?'#ffd166':'#fff'; c.lineWidth=sel?2:1; c.stroke();
+      });
+      c.fillStyle='#ffd166'; c.font='9px sans-serif';
+      c.fillText('stops: drag / click bar to add / Del',bar.x,bar.y-4);
+      c.restore();
+    }
   }
   pts.forEach((n,i)=>{
     const wm=(Array.isArray(s.widths)&&s.widths[i]!=null)?(+s.widths[i]||1):1;
@@ -583,8 +694,62 @@ $('pathDup') && ($('pathDup').onclick=()=>{
 });
 $('pathStyle').onclick=()=>pathEdit(s=>{s.c=$('pathColor').value;s.w=Math.max(1,+$('pathW').value||6)},'Stroke style applied');
 
+/* Post-57 C8: keyboard nudge/delete for selected gradient handle or stop marker.
+   Called from the global keydown handler in 08-frames-manual-boot.js via window.__vecGradKey. */
+window.__vecGradKey=function(e){
+  if(typeof tool==='undefined'||tool!=='vec'||typeof playing!=='undefined'&&playing) return false;
+  const tg=e.target||{};
+  const tag=String(tg.tagName||'').toLowerCase();
+  if((tag==='input'&&tg.type!=='range'&&tg.type!=='checkbox')||tag==='select'||tag==='textarea'||tg.isContentEditable) return false;
+  const s=pathSel(); if(!s||!s.fill) return false;
+  const SH=window.AvaShapes; if(!SH) return false;
+  const k=e.key;
+  const arrow=(k==='ArrowLeft'||k==='ArrowRight'||k==='ArrowUp'||k==='ArrowDown');
+  const del=(k==='Delete'||k==='Backspace');
+  const h=PATH.gradHandle;
+  if(!h||PATH.gradShape!==PATH.sel) return false;
+  const syncUI=function(){ if(typeof window.__syncVecStopsUI==='function') window.__syncVecStopsUI(); if(typeof markThumb==='function') markThumb(cur.f); render(); save(); sync(); };
+  if(h==='gs'){
+    const stops=SH.normalizeStops(s.fill.stops);
+    let idx=PATH.gradStop; if(idx<0||idx>=stops.length){ idx=Math.max(0,Math.min(stops.length-1,idx||0)); PATH.gradStop=idx; }
+    if(del){
+      e.preventDefault(); e.stopPropagation();
+      if(stops.length<=2){ if(typeof flash==='function') flash('A gradient needs at least 2 stops'); return true; }
+      vecPush();
+      const out=SH.removeGradientStop(stops,idx);
+      s.fill.stops=out; PATH.gradStop=Math.max(0,Math.min(out.length-1,idx));
+      syncUI(); if(typeof flash==='function') flash('Gradient stop deleted');
+      return true;
+    }
+    if(k!=='ArrowLeft'&&k!=='ArrowRight') return false;
+    e.preventDefault(); e.stopPropagation();
+    const step=e.shiftKey?0.05:0.01;
+    const res=SH.moveGradientStop(stops,idx,stops[idx].o+(k==='ArrowRight'?step:-step));
+    vecPush(); s.fill.stops=res.stops; PATH.gradStop=res.index;
+    syncUI(); return true;
+  }
+  if(!arrow||!h) return false;
+  e.preventDefault(); e.stopPropagation();
+  const step=e.shiftKey?10:1;
+  const dx=(k==='ArrowRight'?step:(k==='ArrowLeft'?-step:0));
+  const dy=(k==='ArrowDown'?step:(k==='ArrowUp'?-step:0));
+  const f=s.fill;
+  vecPush();
+  if(h==='g0'){ f.x0=(+f.x0||0)+dx; f.y0=(+f.y0||0)+dy; }
+  else if(h==='g1'){ f.x1=(+f.x1||0)+dx; f.y1=(+f.y1||0)+dy; }
+  else if(h==='gc'){ f.cx=(+f.cx||0)+dx; f.cy=(+f.cy||0)+dy; if(f.fx!=null||f.fy!=null){ f.fx=(+f.fx||0)+dx; f.fy=(+f.fy||0)+dy; } }
+  else if(h==='gf'){ f.fx=(Number.isFinite(+f.fx)?+f.fx:+f.cx)+dx; f.fy=(Number.isFinite(+f.fy)?+f.fy:+f.cy)+dy; }
+  else if(h==='gr'){ const ds=(k==='ArrowRight'||k==='ArrowUp')?step:((k==='ArrowLeft'||k==='ArrowDown')?-step:0); f.r1=Math.max(1,Math.min(100000,(+f.r1||1)+ds)); }
+  else return false;
+  if(SH.clampGradientFill) SH.clampGradientFill(f);
+  syncUI();
+  return true;
+};
+
 window.__pathDown=function(p){const r=pathDown(p);updateVecSelList();return r;};
 window.__pathMove=pathMove;window.__pathUp=pathUp;
 window.__pathRender=pathRender;window.__pathOverlay=pathOverlay;
+window.__snapGradientHandlePoint=snapGradientHandlePoint;
+window.__gradientStopBar=gradientStopBar;
 window.__pathSelect=i=>{const list=pathList();if(i>=0&&i<list.length){PATH.sel=i;PATH.node=-1;PATH.sels=[];PATH.pivot=null;render();if(typeof window.__updateVecSelList==='function')window.__updateVecSelList()}};
 window.__pathData=()=>PATH;

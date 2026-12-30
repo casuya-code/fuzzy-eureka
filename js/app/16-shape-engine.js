@@ -298,6 +298,112 @@
     return normalizeStops(out);
   }
 
+  /* post-57 C8: gradient axis/stop helpers shared by on-canvas handles and tests. */
+  function gradientAxis(fill) {
+    if (!fill || typeof fill !== 'object') return null;
+    const type = String(fill.type || '').toLowerCase();
+    if (type === 'linear' && [fill.x0, fill.y0, fill.x1, fill.y1].every(function (v) { return Number.isFinite(+v); })) {
+      return { type: 'linear', ax: +fill.x0, ay: +fill.y0, bx: +fill.x1, by: +fill.y1,
+        dx: +fill.x1 - +fill.x0, dy: +fill.y1 - +fill.y0, len: Math.hypot(+fill.x1 - +fill.x0, +fill.y1 - +fill.y0) };
+    }
+    if (type === 'radial' && [fill.cx, fill.cy, fill.r1].every(function (v) { return Number.isFinite(+v); })) {
+      const r = Math.max(0.001, +fill.r1);
+      return { type: 'radial', ax: +fill.cx, ay: +fill.cy, bx: +fill.cx + r, by: +fill.cy, dx: r, dy: 0, len: r };
+    }
+    return null;
+  }
+  function gradientPointAt(fill, offset) {
+    const ax = gradientAxis(fill);
+    if (!ax) return null;
+    const t = clamp01(offset);
+    return { x: ax.ax + ax.dx * t, y: ax.ay + ax.dy * t };
+  }
+  function gradientOffsetAt(fill, x, y) {
+    const ax = gradientAxis(fill);
+    if (!ax) return 0;
+    const l2 = ax.dx * ax.dx + ax.dy * ax.dy || 1;
+    return clamp01((((+x || 0) - ax.ax) * ax.dx + ((+y || 0) - ax.ay) * ax.dy) / l2);
+  }
+  function gradientStopColorAt(fill, offset) {
+    const stops = normalizeStops(fill && fill.stops);
+    const t = clamp01(offset);
+    if (!stops.length) return { c: '#000000', a: 1 };
+    if (t <= stops[0].o) return { c: stops[0].c, a: stops[0].a };
+    const last = stops[stops.length - 1];
+    if (t >= last.o) return { c: last.c, a: last.a };
+    for (let i = 0; i < stops.length - 1; i++) {
+      const A = stops[i], B = stops[i + 1];
+      if (t >= A.o && t <= B.o) {
+        const span = B.o - A.o;
+        const k = span > 1e-9 ? (t - A.o) / span : 0;
+        return { c: mixHexColor(A.c, B.c, k), a: A.a + (B.a - A.a) * k };
+      }
+    }
+    return { c: last.c, a: last.a };
+  }
+  function addGradientStopAt(stops, offset) {
+    const list = normalizeStops(stops);
+    const o = clamp01(offset);
+    const col = gradientStopColorAt({ type: 'linear', x0: 0, y0: 0, x1: 1, y1: 0, stops: list }, o);
+    let at = list.length;
+    for (let i = 0; i < list.length; i++) { if (list[i].o > o + 1e-9) { at = i; break; } }
+    const out = list.slice();
+    out.splice(at, 0, { o: o, c: col.c, a: col.a });
+    return { stops: normalizeStops(out), index: at };
+  }
+  function moveGradientStop(stops, idx, offset) {
+    const list = normalizeStops(stops);
+    if (idx < 0 || idx >= list.length) return { stops: list, index: Math.max(0, Math.min(list.length - 1, idx || 0)) };
+    const moved = list[idx];
+    moved.o = clamp01(offset);
+    list.sort(function (a, b) { return a.o - b.o; });
+    return { stops: list.map(function (st) { return { o: st.o, c: st.c, a: st.a }; }), index: list.indexOf(moved) };
+  }
+  function clampRadialFocus(fill) {
+    if (!fill || String(fill.type || '').toLowerCase() !== 'radial') return fill;
+    const cx = num(fill.cx, 0), cy = num(fill.cy, 0);
+    const r1 = Math.max(1, Math.min(100000, num(fill.r1, 1)));
+    fill.cx = cx; fill.cy = cy; fill.r1 = r1;
+    let fx = (fill.fx == null || fill.fx === '') ? cx : +fill.fx;
+    let fy = (fill.fy == null || fill.fy === '') ? cy : +fill.fy;
+    if (!Number.isFinite(fx)) fx = cx;
+    if (!Number.isFinite(fy)) fy = cy;
+    const dx = fx - cx, dy = fy - cy, d = Math.hypot(dx, dy), lim = Math.max(0, r1 - 0.001);
+    if (d > lim) {
+      if (d > 1e-9) { fx = cx + dx / d * lim; fy = cy + dy / d * lim; }
+      else { fx = cx; fy = cy; }
+    }
+    fill.fx = Math.round(fx * 1000) / 1000;
+    fill.fy = Math.round(fy * 1000) / 1000;
+    return fill;
+  }
+  function clampGradientFill(fill) {
+    if (!fill || typeof fill !== 'object') return fill;
+    const type = String(fill.type || '').toLowerCase();
+    if (type === 'radial') { clampRadialFocus(fill); if (fill.r0 != null) fill.r0 = Math.max(0, Math.min(fill.r1 * 0.99, +fill.r0 || 0)); }
+    else if (type === 'linear') {
+      ['x0', 'y0', 'x1', 'y1'].forEach(function (k) { if (!Number.isFinite(+fill[k])) fill[k] = 0; });
+    }
+    return fill;
+  }
+  function gradientStopBarRect(shape, cw, ch) {
+    const pts = shapePoints(shape);
+    if (!pts.length) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const n = pts[i]; if (!Array.isArray(n)) continue;
+      const x = +n[0] || 0, y = +n[1] || 0;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    if (!isFinite(minX)) return null;
+    const Wc = Math.max(40, +cw || 540), Hc = Math.max(40, +ch || 540);
+    const w = Math.max(40, Math.min(240, Math.max(96, maxX - minX + 24), Wc - 8));
+    const x = Math.max(4, Math.min(Wc - 4 - w, (minX + maxX) / 2 - w / 2));
+    const y = Math.max(4, Math.min(Hc - 28, maxY + 22));
+    return { x: x, y: y, w: w, h: 6 };
+  }
+
   function normalizeFill(fill) {
     if (fill == null || fill === '' || fill === 'none') return null;
     if (typeof fill === 'string') return { type: 'solid', color: fill };
@@ -315,12 +421,16 @@
       };
     }
     if (type === 'radial') {
-      return {
+      const out = {
         type: 'radial',
         cx: num(fill.cx, 0), cy: num(fill.cy, 0),
-        r0: Math.max(0, num(fill.r0, 0)), r1: Math.max(0.001, num(fill.r1, 1)),
+        r0: Math.max(0, num(fill.r0, 0)), r1: Math.max(1, Math.min(100000, num(fill.r1, 1))),
         stops: normalizeStops(fill.stops, fill.colorA || fill.c1, fill.colorB || fill.c2)
       };
+      if (fill.fx != null && fill.fx !== '' && Number.isFinite(+fill.fx)) out.fx = +fill.fx;
+      if (fill.fy != null && fill.fy !== '' && Number.isFinite(+fill.fy)) out.fy = +fill.fy;
+      clampRadialFocus(out);
+      return out;
     }
     return null;
   }
@@ -360,7 +470,8 @@
       ctx.fillStyle = g; return true;
     }
     if (f.type === 'radial' && ctx.createRadialGradient) {
-      const g = ctx.createRadialGradient(f.cx, f.cy, f.r0, f.cx, f.cy, f.r1);
+      const fx = (f.fx == null ? f.cx : f.fx), fy = (f.fy == null ? f.cy : f.fy);
+      const g = ctx.createRadialGradient(fx, fy, f.r0, f.cx, f.cy, f.r1);
       for (let i = 0; i < f.stops.length; i++) { try { g.addColorStop(f.stops[i].o, svgParseColorAlpha(f.stops[i].c, f.stops[i].a == null ? 1 : f.stops[i].a)); } catch (e) {} }
       ctx.fillStyle = g; return true;
     }
@@ -519,7 +630,7 @@
     if (f.type === 'linear') {
       return '<linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="' + fmt(f.x0) + '" y1="' + fmt(f.y0) + '" x2="' + fmt(f.x1) + '" y2="' + fmt(f.y1) + '">' + stops + '</linearGradient>';
     }
-    return '<radialGradient id="' + gid + '" gradientUnits="userSpaceOnUse" cx="' + fmt(f.cx) + '" cy="' + fmt(f.cy) + '" r="' + fmt(f.r1) + '" fx="' + fmt(f.cx) + '" fy="' + fmt(f.cy) + '">' + stops + '</radialGradient>';
+    return '<radialGradient id="' + gid + '" gradientUnits="userSpaceOnUse" cx="' + fmt(f.cx) + '" cy="' + fmt(f.cy) + '" r="' + fmt(f.r1) + '" fx="' + fmt(f.fx == null ? f.cx : f.fx) + '" fy="' + fmt(f.fy == null ? f.cy : f.fy) + '">' + stops + '</radialGradient>';
   }
 
   function shapeToSVG(s, opts) {
@@ -1261,6 +1372,15 @@
     sortGradientStops: sortGradientStops,
     addGradientStop: addGradientStop,
     removeGradientStop: removeGradientStop,
+    gradientAxis: gradientAxis,
+    gradientPointAt: gradientPointAt,
+    gradientOffsetAt: gradientOffsetAt,
+    gradientStopColorAt: gradientStopColorAt,
+    addGradientStopAt: addGradientStopAt,
+    moveGradientStop: moveGradientStop,
+    clampRadialFocus: clampRadialFocus,
+    clampGradientFill: clampGradientFill,
+    gradientStopBarRect: gradientStopBarRect,
     makeFill: makeFill,
     applyFillStyle: applyFillStyle,
     drawShape: drawShape,

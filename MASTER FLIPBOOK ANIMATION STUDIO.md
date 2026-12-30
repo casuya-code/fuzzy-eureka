@@ -1642,6 +1642,12 @@ Shape hints (v2):
 - **Tests:** `node scripts/test_shape_engine.js` (width presets/taper/effective widths/brush sanitize/library/apply), `node scripts/test_project_schema.js` (`vectorBrushes` normalization/validation), `python scripts/smoke_vector_width_brush.py` (13 checks: Width tool overlay, handle drag + single undo, graph render/edit, preview redraw, built-in apply, custom save/reserved-name guard, project round-trip, delete/guard, no page errors), `python scripts/smoke_vector_multiselect.py` (18/18) and `python scripts/test_vector_shapes.py` (10/10) regressions.
 - **Limits:** Width editing is per-node multipliers and presets (not a full pressure-sensitive art-brush engine or textured brush simulation); the width graph edits node multipliers while taper start/end stay on the shape controls; the pressure/taper preview is a representative sample stroke, not a live copy of the selected shape.
 
+### 21.15d Gradient handles polish (queue 17 pass 2, post-57 C8)
+- **Where:** `js/app/16-shape-engine.js` (`gradientAxis`, `gradientPointAt`, `gradientOffsetAt`, `gradientStopColorAt`, `addGradientStopAt`, `moveGradientStop`, `clampRadialFocus`, `clampGradientFill`, `gradientStopBarRect`; radial canvas fill and SVG `fx`/`fy` now use the clamped focus); `js/app/13-vector-path-editor.js` (on-canvas gradient stop bar overlay, click-to-add marker, drag-marker offset/reorder, Delete stop, `snapGradientHandlePoint` grid/center/node snapping, radial radius/focus clamping, `window.__vecGradKey` keyboard nudge/delete hooked from the global keydown handler in `js/app/08-frames-manual-boot.js`); Manual `2026-12-29.216`.
+- **Behavior:** Linear/radial gradient shapes show a stop bar below their bounds with colored stop markers. Clicking the bar inserts a stop at that offset with interpolated color/alpha; dragging a marker updates its offset and sorts stops live; Delete/Backspace removes the selected stop (minimum 2 guard). Selected stops nudge offsets with Left/Right (Shift = 0.05 step); selected gradient handles nudge with arrows (Shift = 10 px). A/B, C/R and F handle drags and nudge respect grid/center/node snapping and clamp radial focus inside the radius circle with a minimum radius of 1; clamping is reflected in both canvas and SVG output.
+- **Tests:** `node scripts/test_shape_engine.js` (gradient axis/offset/color interpolation/add/move/reorder, focus/radius clamp, stop bar geometry, radial canvas/SVG focus), `python scripts/smoke_gradient_handles.py` (17 checks: overlay bar/markers, click-add + undo, marker drag/reorder + undo, keyboard offset nudge/delete/minimum guard, grid/node snapping, handle arrow nudge, radial radius/focus clamp + SVG/applyFillStyle, no page errors), regressions `python scripts/test_vector_shapes.py` (10/10), `python scripts/smoke_vector_multiselect.py` (18/18), `python scripts/smoke_vector_width_brush.py` (13/13), `node scripts/test_project_schema.js`, `python scripts/test_roundtrip.py`.
+- **Limits:** Stop color/alpha editing remains in the panel stop list; radial focus is a single point inside the circle (no separate focal radius); each keyboard nudge press is its own undo entry.
+
 ### 21.15 Vector path editing (basic)
 In Vector tool:
 - **Prev/Next stroke:** select a stroke.
@@ -1657,9 +1663,10 @@ In Vector tool:
 Limited path-editing parity (no full pen/bezier workflow).
 
 ### 21.16 Gradient handles (basic)
-- For selected shape with linear/radial gradient fill, Vector tool shows on-canvas handles (A/B for linear, C/R for radial).
-- Drag handles to adjust gradient position/radius.
-- When Snap is enabled, handle drags follow same grid/center-edge snapping as other pointer tools.
+- For selected shape with linear/radial gradient fill, Vector tool shows on-canvas handles (A/B for linear, C/R for radial, F focus for radial) plus the on-canvas gradient stop bar (queue 17 pass 2, see 21.15d).
+- Drag handles to adjust gradient position/radius/focus; click the stop bar to add a stop, drag markers to change offset/reorder, Delete removes the selected stop.
+- When Snap is enabled, handle drags snap to grid/center/node options; radial focus clamps inside the radius circle and radius clamps to at least 1.
+- Arrow keys nudge the selected gradient handle (Shift = 10 px) or stop offset (Left/Right; Shift = 0.05).
 
 ### 21.17 Vector limits (current)
 This is an Animate-class foundation slice, not full parity:
@@ -1667,7 +1674,7 @@ This is an Animate-class foundation slice, not full parity:
 - no paint-bucket gap closing
 - no full pressure-sensitive art-brush engine beyond per-node width profiles, taper and saved brush presets
 - no full SVG import fidelity (patterns, clip/mask paths, <use> instances, text, filters, nested viewBox scaling)
-- no on-canvas gradient stop/opacity handles (edit stops in panel list instead)
+- gradient stop colors/alpha are edited in the panel stop list (on-canvas stop markers handle add/offset/reorder/delete); radial focus is a single clamped point (no separate focal radius)
 - no full symbol/text engine parity yet
 - vector multi-select + transform box exist (Shift-click / shape list buttons; 8 scale handles, rotation, pivot, single undo; box transform scoped to multi-selection)
 - basic per-node stroke width profiles exist in Vector shapes panel

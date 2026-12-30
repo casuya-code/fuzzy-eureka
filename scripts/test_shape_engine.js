@@ -450,4 +450,100 @@ assert.strictEqual(SH.maskToContourShapes(new Uint8Array(mw * mh), mw, mh, {}).l
   assert.strictEqual(SH.sanitizeVectorBrush(null), null);
   assert.strictEqual(SH.sanitizeVectorBrush({ name: '' }), null);
 }
+// ---------------- post-57 C8: gradient axis/stop markers, focus clamp, stop bar ----------------
+{
+  const lin = { type: 'linear', x0: 10, y0: 20, x1: 110, y1: 20, stops: [{ o: 0, c: '#000000', a: 1 }, { o: 1, c: '#ffffff', a: 0 }] };
+  const ax = SH.gradientAxis(lin);
+  assert.strictEqual(ax.type, 'linear');
+  assert.strictEqual(ax.len, 100);
+  assert.deepStrictEqual(SH.gradientPointAt(lin, 0.5), { x: 60, y: 20 });
+  assert.deepStrictEqual(SH.gradientPointAt(lin, -1), { x: 10, y: 20 });
+  assert.deepStrictEqual(SH.gradientPointAt(lin, 2), { x: 110, y: 20 });
+  assert.ok(Math.abs(SH.gradientOffsetAt(lin, 60, 20) - 0.5) < 1e-9);
+  assert.ok(Math.abs(SH.gradientOffsetAt(lin, 35, 20) - 0.25) < 1e-9);
+  assert.strictEqual(SH.gradientOffsetAt(lin, -500, 20), 0);
+  assert.strictEqual(SH.gradientOffsetAt(lin, 500, 20), 1);
+  // projection ignores perpendicular distance
+  assert.ok(Math.abs(SH.gradientOffsetAt(lin, 60, 999) - 0.5) < 1e-9);
+  const rad = { type: 'radial', cx: 50, cy: 60, r0: 0, r1: 40, stops: [{ o: 0, c: '#ff0000', a: 1 }, { o: 1, c: '#0000ff', a: 1 }] };
+  const rax = SH.gradientAxis(rad);
+  assert.strictEqual(rax.type, 'radial');
+  assert.deepStrictEqual(SH.gradientPointAt(rad, 0.25), { x: 60, y: 60 });
+  assert.ok(Math.abs(SH.gradientOffsetAt(rad, 70, 60) - 0.5) < 1e-9);
+  assert.strictEqual(SH.gradientOffsetAt(rad, 90, 60), 1);
+  assert.strictEqual(SH.gradientAxis({ type: 'linear', x0: NaN, y0: 0, x1: 1, y1: 1 }), null);
+  assert.strictEqual(SH.gradientAxis(null), null);
+
+  // interpolated stop colors/alpha + add at arbitrary offset
+  const mid = SH.gradientStopColorAt(lin, 0.5);
+  assert.strictEqual(mid.c, '#808080');
+  assert.ok(Math.abs(mid.a - 0.5) < 1e-9);
+  assert.deepStrictEqual(SH.gradientStopColorAt(lin, 0), { c: '#000000', a: 1 });
+  assert.deepStrictEqual(SH.gradientStopColorAt(lin, 1), { c: '#ffffff', a: 0 });
+  const added = SH.addGradientStopAt(lin.stops, 0.25);
+  assert.strictEqual(added.stops.length, 3);
+  assert.strictEqual(added.index, 1);
+  assert.ok(Math.abs(added.stops[1].o - 0.25) < 1e-9);
+  assert.strictEqual(added.stops[1].c, '#404040');
+  assert.ok(Math.abs(added.stops[1].a - 0.75) < 1e-9);
+  assert.strictEqual(SH.addGradientStopAt(lin.stops, 0).index, 1);
+  assert.strictEqual(SH.addGradientStopAt(lin.stops, 1).index, 2);
+  const addedLow = SH.addGradientStopAt(lin.stops, -5);
+  assert.strictEqual(addedLow.index, 1); assert.strictEqual(addedLow.stops[1].o, 0);
+  assert.strictEqual(addedLow.stops[0].o, 0);
+
+  // moving a stop updates offset, clamps, and reorders index when crossing neighbours
+  const three = [{ o: 0, c: '#000000', a: 1 }, { o: 0.5, c: '#808080', a: 1 }, { o: 1, c: '#ffffff', a: 1 }];
+  const mv = SH.moveGradientStop(three, 1, 0.25);
+  assert.strictEqual(mv.index, 1); assert.ok(Math.abs(mv.stops[1].o - 0.25) < 1e-9);
+  const mv2 = SH.moveGradientStop([{ o: 0, c: '#000000', a: 1 }, { o: 0.25, c: '#404040', a: 1 }, { o: 0.5, c: '#808080', a: 1 }, { o: 1, c: '#ffffff', a: 1 }], 1, 0.75);
+  assert.strictEqual(mv2.index, 2);
+  assert.deepStrictEqual(mv2.stops.map(s => s.o), [0, 0.5, 0.75, 1]);
+  assert.strictEqual(mv2.stops[2].c, '#404040');
+  const mvBad = SH.moveGradientStop(three, 99, 0.4);
+  assert.strictEqual(mvBad.stops.length, 3);
+  assert.strictEqual(SH.moveGradientStop(three, 0, -2).stops[0].o, 0);
+  assert.strictEqual(SH.moveGradientStop(three, 2, 9).stops[2].o, 1);
+
+  // radial focus clamping + normalizeFill keeps focus + render/SVG honor it
+  const rf = { type: 'radial', cx: 50, cy: 60, r0: 0, r1: 40, fx: 500, fy: -300, stops: [] };
+  SH.clampRadialFocus(rf);
+  assert.strictEqual(rf.r1, 40);
+  assert.ok(Math.hypot(rf.fx - 50, rf.fy - 60) <= 39.999 + 1e-6);
+  assert.ok(Math.abs(Math.hypot(rf.fx - 50, rf.fy - 60) - 39.999) < 0.002);
+  const rf2 = { type: 'radial', cx: 10, cy: 10, r1: -5, fx: NaN, fy: undefined, r0: 99 };
+  SH.clampGradientFill(rf2);
+  assert.strictEqual(rf2.r1, 1); assert.strictEqual(rf2.cx, 10); assert.strictEqual(rf2.cy, 10);
+  assert.ok(Number.isFinite(rf2.fx) && Number.isFinite(rf2.fy));
+  assert.ok(rf2.r0 <= rf2.r1);
+  const nf = SH.normalizeFill({ type: 'radial', cx: 50, cy: 60, r1: 40, fx: 500, fy: 60, stops: [{ o: 0, c: '#000', a: 1 }, { o: 1, c: '#fff', a: 1 }] });
+  assert.ok(nf.fx <= nf.cx + nf.r1 && nf.fx > nf.cx);
+  assert.strictEqual(nf.fy, 60);
+  const nfDefault = SH.normalizeFill({ type: 'radial', cx: 10, cy: 20, r1: 30, stops: [{ o: 0, c: '#000', a: 1 }, { o: 1, c: '#fff', a: 1 }] });
+  assert.strictEqual(nfDefault.fx, 10); assert.strictEqual(nfDefault.fy, 20);
+  // applyFillStyle passes focus as inner circle for radial gradients
+  let rgArgs = null;
+  const fakeGrad = { addColorStop() {} };
+  const fakeCtx = { createRadialGradient() { rgArgs = Array.from(arguments); return fakeGrad; }, fillStyle: null };
+  assert.strictEqual(SH.applyFillStyle(fakeCtx, { type: 'radial', cx: 50, cy: 60, r0: 0, r1: 40, fx: 70, fy: 60, stops: [{ o: 0, c: '#000', a: 1 }, { o: 1, c: '#fff', a: 1 }] }), true);
+  assert.deepStrictEqual(rgArgs, [70, 60, 0, 50, 60, 40]);
+  const svgRad = SH.gradientToSVG({ type: 'radial', cx: 50, cy: 60, r0: 0, r1: 40, fx: 70, fy: 60, stops: [{ o: 0, c: '#000', a: 1 }, { o: 1, c: '#fff', a: 1 }] }, 'g1');
+  assert.ok(svgRad.includes('fx="70"') && svgRad.includes('fy="60"') && svgRad.includes('cx="50"') && svgRad.includes('cy="60"'), svgRad);
+  const svgClamped = SH.gradientToSVG({ type: 'radial', cx: 50, cy: 60, r0: 0, r1: 40, fx: 500, fy: 60, stops: [{ o: 0, c: '#000', a: 1 }, { o: 1, c: '#fff', a: 1 }] }, 'g2');
+  assert.ok(!svgClamped.includes('fx="500"') && /fx="89\.999"/.test(svgClamped), svgClamped);
+
+  // stop bar geometry sits below shape bounds and clamps into the canvas
+  const bar = SH.gradientStopBarRect({ p: [[100, 100], [200, 160]] }, 540, 540);
+  assert.strictEqual(bar.x, 150 - bar.w / 2);
+  assert.strictEqual(bar.w, 124);
+  assert.strictEqual(bar.h, 6);
+  assert.strictEqual(bar.y, 160 + 22);
+  const barMin = SH.gradientStopBarRect({ p: [[100, 100], [110, 110]] }, 540, 540);
+  assert.strictEqual(barMin.w, 96);
+  const barMax = SH.gradientStopBarRect({ p: [[0, 0], [500, 100]] }, 540, 540);
+  assert.ok(barMax.w <= 240 && barMax.x >= 4 && barMax.x + barMax.w <= 536);
+  const barEdge = SH.gradientStopBarRect({ p: [[500, 530], [530, 538]] }, 540, 540);
+  assert.ok(barEdge.y <= 540 - 28 && barEdge.x + barEdge.w <= 536 && barEdge.x >= 4);
+  assert.strictEqual(SH.gradientStopBarRect({ p: [] }, 540, 540), null);
+}
 console.log('shape-engine tests OK');
