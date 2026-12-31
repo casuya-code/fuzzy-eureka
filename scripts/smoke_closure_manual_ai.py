@@ -48,7 +48,7 @@ async def main():
           };
         }""")
         ok('manual opens with queue 56 and a full section/item list',
-           man['version'] == '2026-12-30.229' and man['sections'] >= 6 and man['items'] >= 330 and man['queue56'], man)
+           man['version'] == '2026-12-31.231' and man['sections'] >= 6 and man['items'] >= 331 and man['queue56'], man)
         await page.fill('.manual-search', 'queue 57')
         await page.wait_for_function("() => document.querySelector('.manual-count').textContent.includes('1 item')", timeout=5000)
         hit = await page.evaluate("""() => ({
@@ -80,6 +80,66 @@ async def main():
         ok('AI panel answers PWA/workspace/desktop-shell question from local KB fallback',
            'AvaShell' in ai['text'] and 'flipbook-shell' in ai['text'] and 'Electron' in ai['text']
            and 'local assistant' in ai['text'].lower() and ai['rows'] >= 2, ai)
+        # ---- AI providers panel + rich table/diagram rendering hooks ----
+        prov = await page.evaluate("""() => {
+          const hasRouter = !!(window.AvaAIRouter && window.AvaAIRouter.routeChat && window.AvaAIRouter.discoverAll);
+          const hasPrompts = !!(window.AvaAIPrompts && window.AvaAIPrompts.PROJECT_KNOWLEDGE && window.AvaAIPrompts.DIRECTOR_SYSTEM_PROMPT);
+          const btn = document.getElementById('aiProvidersBtn');
+          if (btn) btn.click();
+          const panel = document.getElementById('aiProvidersPanel');
+          const rows = panel ? [...panel.querySelectorAll('.ai-prov-row')] : [];
+          const ids = rows.map(r => r.dataset.provider);
+          const addBtn = document.getElementById('aiProvAddCustom');
+          if (addBtn) addBtn.click();
+          const draftRows = panel ? panel.querySelectorAll('.ai-prov-row.draft').length : 0;
+          const status = document.getElementById('aiProvStatus')?.textContent || '';
+          return {
+            hasRouter, hasPrompts, panelOpen: !!(panel && getComputedStyle(panel).display !== 'none'),
+            ids, draftRows, status,
+            hasPrefSelect: !!document.getElementById('aiProvModelSel'),
+            hasDiscoverAll: !!document.getElementById('aiProvDiscoverAll'),
+            hasClear: !!document.getElementById('aiProvClear')
+          };
+        }""")
+        ok('AI providers panel lists all five built-in providers plus custom endpoint draft',
+           prov['hasRouter'] and prov['hasPrompts'] and prov['panelOpen']
+           and prov['ids'][:5] == ['groq', 'google', 'openrouter', 'alibaba', 'opencode']
+           and prov['draftRows'] == 1 and prov['hasPrefSelect'] and prov['hasDiscoverAll'] and prov['hasClear']
+           and len(prov['status']) > 0, prov)
+        await page.evaluate("() => document.getElementById('aiProvClose').click()")
+
+        rich = await page.evaluate("""() => {
+          const md = 'Intro\\n\\n| Model | Free | Context |\\n|---|---|---|\\n| llama-3.3-70b | yes | 128k |\\n| gemini-2.5-flash | yes | 1M |\\n\\n```mermaid\\ngraph TD; A-->B;\\n```\\n\\n<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(1)</script><rect width="10" height="10"/></svg>';
+          const host = document.createElement('div');
+          host.innerHTML = window.__aiRenderRich(md);
+          document.body.appendChild(host);
+          const wrap = host.querySelector('.ai-table-wrap');
+          const diag = host.querySelector('.ai-diagram');
+          const svg = host.querySelector('svg');
+          const cs = wrap ? getComputedStyle(wrap) : null;
+          const out = {
+            tableRows: host.querySelectorAll('.ai-table tbody tr').length,
+            tableHead: host.querySelectorAll('.ai-table thead th').length,
+            wrapOverflowX: cs ? cs.overflowX : '',
+            tableWraps: wrap ? wrap.scrollWidth >= wrap.clientWidth : false,
+            diagramCount: host.querySelectorAll('.ai-diagram').length,
+            hasMermaidPre: !!host.querySelector('.ai-diagram-pre'),
+            svgPresent: !!svg,
+            svgWidthPct: svg ? getComputedStyle(svg).maxWidth : '',
+            svgFits: svg ? (svg.getBoundingClientRect().width > 0 && svg.getBoundingClientRect().width <= svg.parentElement.getBoundingClientRect().width + 1) : false,
+            svgHeightAuto: svg ? (svg.getAttribute('height') === null && getComputedStyle(svg).height !== '0px') : false,
+            svgHasOnload: svg ? svg.hasAttribute('onload') : true,
+            svgHasScript: !!(svg && svg.querySelector('script')),
+            html: host.innerHTML.slice(0, 160)
+          };
+          host.remove();
+          return out;
+        }""")
+        ok('renderRich outputs scrollable tables and responsive sanitized diagram containers',
+           rich['tableRows'] == 2 and rich['tableHead'] == 3 and rich['wrapOverflowX'] in ('auto', 'scroll')
+           and rich['diagramCount'] == 2 and rich['hasMermaidPre'] and rich['svgPresent']
+           and rich['svgWidthPct'] == '100%' and rich['svgFits'] and rich['svgHeightAuto']
+           and rich['svgHasOnload'] is False and rich['svgHasScript'] is False, rich)
         await page.evaluate("() => document.getElementById('aiClose').click()")
 
         # ---- Director Coach offline sample plan ----
@@ -135,6 +195,25 @@ async def main():
         after = await page.evaluate("() => { const d = document.getElementById('viralDock'); return { procedural: window._sceneIsProcedural(), frames: frames.length, dockVisible: !!(d && d.style.display !== 'none' && getComputedStyle(d).display !== 'none'), appDockClass: document.getElementById('app').classList.contains('viral-dock-on') }; }")
         ok('New clears procedural read-only mode and hides the scene-script dock',
            after['procedural'] is False and after['frames'] == 1 and after['dockVisible'] is False and after['appDockClass'] is False, after)
+
+        # ---- saved provider key drives the auto-routing mode pill after reload ----
+        await page.evaluate("""() => {
+          const R = window.AvaAIRouter;
+          let cfg = R.createDefaultConfig();
+          cfg = R.setProviderKey(cfg, 'groq', 'gsk_smoke_fake_key');
+          cfg.providers.groq.discoveredAt = Date.now();
+          cfg.providers.groq.models = [{ id: 'llama-3.3-70b-versatile', free: true, score: 60 }];
+          R.saveConfig(cfg);
+        }""")
+        await page.reload(wait_until='load')
+        await wait_boot(page)
+        await page.evaluate("() => document.getElementById('aiBtn').click()")
+        await page.wait_for_function("() => document.getElementById('aiPanel').classList.contains('show')", timeout=5000)
+        pill = await page.evaluate("() => ({ text: document.querySelector('#aiPanel .ai-mode-pill')?.textContent || '', hasProvidersBtn: !!document.getElementById('aiProvidersBtn') })")
+        ok('configured provider keys show auto-routing mode pill in the AI footer',
+           'Auto' in pill['text'] and '1 provider' in pill['text'] and pill['hasProvidersBtn'], pill)
+        await page.evaluate("() => { try { localStorage.removeItem('flipbook.ai.providers.v1'); localStorage.removeItem('flipbook.ai.health.v1'); } catch(e) {} }")
+        await page.evaluate("() => document.getElementById('aiClose').click()")
 
         ok('no page errors on manual/AI/Director/procedural closure flow', not errs, errs)
         await ctx.close()

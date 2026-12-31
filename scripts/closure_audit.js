@@ -182,7 +182,7 @@ const FEATURES = [
     modules: ['js/app/24-export-extras.js', 'js/app/17-audio-mix.js'],
     manual: ['Animated GIF', 'APNG', 'Alpha video', 'Lottie JSON', 'Spritesheet', 'PNG Seq (ZIP)'],
     master: ['Animated GIF', 'AvaExportExtras'], kb: ['gif', 'apng', 'lottie', 'alpha video'],
-    node: ['test_export_extras.js'], browser: ['smoke_export_extras.py']
+    node: ['test_export_extras.js'], browser: ['smoke_export_extras.py', 'smoke_export_extras_pass2.py']
   },
   {
     area: 'Import extras (PSD/AI, audio/video/fonts) and Flash/XFL guidance adapter', queues: '51-52',
@@ -228,10 +228,10 @@ const FEATURES = [
   },
   {
     area: 'AI assistant/local KB, Director Coach sample plan, procedural scene preview and manual/closure UI', queues: 'closure',
-    modules: ['js/ai-assistant.js', 'js/app/06-pose-import-director.js', 'js/app/08-frames-manual-boot.js'],
-    manual: ['Open AI', 'Director Coach button', 'Scene-script film preview', 'What is a procedural scene?', 'Manual is master reference (IMPORTANT)'],
-    master: ['AI Assistant', 'Director Coach', 'scene-script'], kb: ['ai assistant', 'director coach', 'procedural'],
-    node: [], browser: ['smoke_closure_manual_ai.py']
+    modules: ['js/ai-assistant.js', 'js/ai-router.js', 'js/ai-prompts.js', 'js/app/06-pose-import-director.js', 'js/app/08-frames-manual-boot.js', 'api/chat.js'],
+    manual: ['Open AI', 'AI providers, multi-provider routing & response formatting', 'Director Coach button', 'Scene-script film preview', 'What is a procedural scene?', 'Manual is master reference (IMPORTANT)'],
+    master: ['AI Assistant', 'AI providers', 'Director Coach', 'scene-script'], kb: ['ai assistant', 'ai provider', 'director coach', 'procedural'],
+    node: ['test_ai_router.js'], browser: ['smoke_closure_manual_ai.py']
   },
   {
     area: 'Baseline studio workflows: drawing, onion, motion, rig, audio, playback/export regression', queues: 'foundation',
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-30.229')) errors.push('Master guide does not reference manual version 2026-12-30.229');
+  if (!master.includes('2026-12-31.231')) errors.push('Master guide does not reference manual version 2026-12-31.231');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

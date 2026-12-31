@@ -1,10 +1,12 @@
-/* ===== Built-in AI Assistant (Groq + local fallback + actions) ===== */
+/* ===== Built-in AI Assistant (multi-provider router + local fallback + actions) ===== */
 (function(){
   const panel=$('aiPanel'), btn=$('aiBtn'), close=$('aiClose'), log=$('aiLog'), input=$('aiIn'), send=$('aiSend');
   const pasteBtn=$('aiPaste'), clearBtn=$('aiClear'), toastEl=$('aiToast');
   if(!panel||!btn) return;
+  const Router=(typeof window!=='undefined' && window.AvaAIRouter) ? window.AvaAIRouter : null;
+  const Prompts=(typeof window!=='undefined' && window.AvaAIPrompts) ? window.AvaAIPrompts : null;
   const history=[];
-  let groqApiKey='';
+  let lastRouteInfo=null;
   let asking=false;
   let toastTimer=0;
   let activeAbort=null;
@@ -171,11 +173,45 @@
     s=s.replace(/\u0001(\d+)\u0001/g,(m,i)=>codes[+i]);
     return s;
   }
+  // Sanitize inline/fenced SVG diagrams before embedding (no scripts, handlers,
+  // foreignObject, iframes or javascript: URLs).
+  function sanitizeSvg(raw){
+    let s=String(raw||'').trim();
+    const start=s.search(/<svg[\s>]/i);
+    if(start<0) return '';
+    s=s.slice(start);
+    const end=s.toLowerCase().lastIndexOf('</svg>');
+    if(end<0) return '';
+    s=s.slice(0,end+6);
+    s=s.replace(/<script[\s\S]*?<\/script>/gi,'');
+    s=s.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi,'');
+    s=s.replace(/<(iframe|object|embed|audio|video)[\s\S]*?<\/\1>/gi,'');
+    s=s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi,'');
+    s=s.replace(/(?:href|xlink:href|src)\s*=\s*("|')\s*javascript:[^"']*\1/gi,'');
+    s=s.replace(/<svg\b/i,'<svg class="ai-diagram-svg" focusable="false" aria-hidden="true"');
+    return s;
+  }
+  function renderCodeBlock(text, lang){
+    const l=String(lang||'').toLowerCase().trim();
+    const body=String(text||'');
+    const first=body.trim().split(/\r?\n/)[0]||'';
+    const looksMermaid=/^(mermaid|graph|flowchart|sequencediagram|classdiagram|statediagram|erdiagram|gantt|pie|journey|gitgraph|mindmap|timeline)/i.test(first.trim());
+    if(l==='mermaid' || l==='dot' || l==='graphviz' || looksMermaid){
+      const cap=l==='mermaid'||looksMermaid?'Mermaid diagram':'Diagram source';
+      return '<div class="ai-diagram" role="group" aria-label="'+escHtml(cap)+'"><div class="ai-diagram-cap">'+escHtml(cap)+'</div><pre class="ai-diagram-pre"><code>'+escHtml(body)+'</code></pre></div>';
+    }
+    if(l==='svg' || /^<svg[\s>]/i.test(body.trim())){
+      const svg=sanitizeSvg(body);
+      if(svg) return '<div class="ai-diagram ai-diagram-svg" role="img" aria-label="SVG diagram">'+svg+'</div>';
+    }
+    const cls=l?(' class="language-'+escHtml(l)+'"'):'';
+    return '<pre class="ai-code"><code'+cls+'>'+escHtml(body)+'</code></pre>';
+  }
   function renderRich(raw){
     const lines=String(raw||'').split(/\r?\n/);
-    let html='', list=null, code=null, table=null;
+    let html='', list=null, code=null, codeLang='', table=null;
     const closeList=()=>{ if(list){ html+='</'+list+'>'; list=null; } };
-    const flushCode=()=>{ if(code!==null){ html+='<pre><code>'+escHtml(code.join('\n'))+'</code></pre>'; code=null; } };
+    const flushCode=()=>{ if(code!==null){ html+=renderCodeBlock(code.join('\n'), codeLang); code=null; codeLang=''; } };
     const splitRow=row=>{
       let r=String(row).trim();
       if(r.startsWith('|')) r=r.slice(1);
@@ -189,7 +225,7 @@
       const rows=table.rows;
       if(table.hasHeader && rows.length){
         const head=rows[0], bodyRows=rows.slice(1);
-        let h='<div class="ai-table-wrap"><table><thead><tr>';
+        let h='<div class="ai-table-wrap" tabindex="0" role="region" aria-label="Scrollable table"><table class="ai-table"><thead><tr>';
         for(const c of head) h+='<th>'+fmtInline(escHtml(c))+'</th>';
         h+='</tr></thead><tbody>';
         for(const r of bodyRows){
@@ -212,7 +248,8 @@
         continue;
       }
       const trim=line.trim();
-      if(/^```[\w-]*\s*$/.test(trim)){ closeList(); closeTable(); code=[]; continue; }
+      const fenceOpen=trim.match(/^```([\w-]*)\s*$/);
+      if(fenceOpen){ closeList(); closeTable(); code=[]; codeLang=fenceOpen[1]||''; continue; }
       if(!trim){
         // Tolerate blank lines between consecutive table rows (models often add them).
         if(table){
@@ -240,6 +277,12 @@
           // consume separator (and any blanks) on next iterations
           i=j-1; table.hasHeader=true; continue;
         }
+      }
+      if(/^<svg[\s>]/i.test(trim)){
+        let j=i, buf='';
+        while(j<lines.length){ buf+=(buf?'\n':'')+lines[j]; if(/<\/svg>/i.test(lines[j])) break; j++; }
+        const svg=sanitizeSvg(buf);
+        if(svg){ closeList(); html+='<div class="ai-diagram ai-diagram-svg" role="img" aria-label="SVG diagram">'+svg+'</div>'; i=j; continue; }
       }
       if(/^#{1,5}\s+/.test(trim)){ closeList(); html+='<h4>'+fmtInline(escHtml(trim.replace(/^#{1,5}\s+/,'')))+'</h4>'; continue; }
       if(/^[-*•]\s+/.test(trim)){ if(list!=='ul'){ closeList(); html+='<ul>'; list='ul'; } html+='<li>'+fmtInline(escHtml(trim.replace(/^[-*•]\s+/,'')))+'</li>'; continue; }
@@ -379,11 +422,12 @@
     {t:"Saved FX preset animation, symbol parameters and captured thumbnails (queue 32 pass 3)", k:['saved fx preset','fx preset animation','preset animation','preset keys','preset spans','preset symbol','symbol parameters','captured thumbnail','preset thumbnail','anim apply mode','apply animation','lfxCaptureAnim','lfxCaptureSymbol','fxPresetCaptureLayerThumb','fxPresetSnapshot'], a:"Save FX preset can optionally capture the active layer timeline track (Anim checkbox: keyframes with props/eases and spans) and symbol-instance linked parameters (Symbol checkbox: symId, position, scale/proportion, rotation, rate, offset, opacity, loop, blend, button state). Saving stores a captured 128x76 PNG thumbnail of the active layer on the preset, shown in the saved-preset grid with generated-effect fallback. Apply modes add Animation (restores only captured track + symbol parameters) and All applies captured track/symbol alongside the look. Captured anim, symbol and thumb round-trip through project JSON, pack/unpack, export/import and shared library; schema validates fxPresets. Limits: one active layer track per preset, no camera timeline capture, still thumbnails, symbol parameters apply only to symbol-instance layers.", where:'Right panel: Filters & 2.5D / Saved FX'},
     {t:"VFX physics pass 3: camera spring zoom/rotation, limb blur masks, glow-mask bloom, shard collision and shatter textures (queue 33 pass 3)", k:['camera spring zoom','spring rotation','spring z','velblurMask','limb blur mask','per-bone blur','bloom glow mask','hdr bloom','shard collision','shard collide','shatter texture','shard texture','shTexPattern','shTexStrength','shTexTint','shCollide','bloomGlowMask','vbMaskLArm','__gapShatterCollide','drawShardTexture'], a:"Queue 33 pass 3 VFX upgrades: Camera Spring now integrates camera zoom (z) and rotation (a) toward sampled keyed camera values alongside x/y using Stiffness/Damping. Rig velocity blur adds per-bone limb-group mask checkboxes (L.Arm/R.Arm/L.Leg/R.Leg/Torso) stored as layer velblurMask; Limbs-only remains. Bloom adds a Glow mask checkbox (HDR/glow-channel mask thresholds boosted max RGB instead of luminance so saturated colors bloom), persisted in up.gap. Live Shatter adds Collide (default on) using a deterministic 64px spatial-grid circle-proxy shard collision integrator with bounce impulses and bounds rechecks, plus material texture editing: Tex None/Veins/Grain/Speckle, Str strength, Tint color with per-material defaults, drawn clipped to each shard. All settings round-trip in project JSON/scene up and sync UI on load. Limits: frame-sampled spring targets, limb-group masks (not individual joints), single-channel HDR proxy, circle-proxy collision without friction/torque coupling, procedural (not imported) textures.", where:'Right panel: Rig / Camera / VFX / Live Shatter'},  
     {t:'Camera / Transform keyframes', k:['camera','zoom','angle','keyframe','tween','transform'], a:"Camera: Centre X/Y, Zoom %, Angle °, Set key/Remove/Clear, Easing. Layer Transform Keyframes: set per-layer keys and tween with easing.", where:'Right panel: Camera / Layer Transform Keyframes'},
-    {t:'VFX / Audio / Export', k:['vfx','shake','flash','debris','audio','music','audition','scrub mode','transport mode','range audition','loop audition','sync mode','sync modes','sound sync','dSync','mSync','fSync','export','save','mp4','png','drag','drop','paste image','gif','animated gif','apng','animated png','alpha video','transparent video','lottie','metadata','spritesheet meta','game engine','background image','bg image','import image','import file','plugin','extension','command registry','macro','reusable component','preset','pwa','install app','offline cache','workspace','multi-document','crash recovery','backup','desktop shell','electron','tauri','closure audit','coverage','residual backlog'], a:"VFX: Impact shake, Impact flash, Debris burst (Angle/Spread), Glow. Impact shake also triggers AvA impact FX preview (shockwave/debris overlay). Audio: dialogue/music/effects + delays + lip sync. Waveform: drag-select From/To region, drag inside region to move it, Loop range mode + Range play, editable custom markers (+ Marker, bottom lane, Cue bar Name/Frame/Color/Delete). Dual-mode transport (queue 35 pass 2): Mode button toggles Play/Scrub; Scrub mode Play/Audition runs an audio-only all-track audition (dialogue, music, FX clips) looping the From/To range or current frame to scene end; Audition range button in More controls auditions only From/To without advancing the timeline; Loop audition toggles looping; active audition highlights the waveform range amber, shows AUDITION fN-fM in the time label, and draws an AUDITION RANGE or SCRUB AUDITION badge in the bottom lane. Waveform scrubbing auditions all tracks and stops active audition. Shared offline audio mixdown (queue 36 pass 2): fast MP4 export, WAV range sidecar (GIF/APNG/alpha bundles) and Export HTML playback all use AvaAudioMix.renderOfflineMix with the same Solo/Mute/volume/pan/delay/trim/fade/Scene Fade, FX clip trim/gain/fade, scene-script audio cues and hold-aware frame/FX timing as preview, sample-quantized to the 48kHz output; Export HTML embeds the rendered WAV in a hidden audio element synced to Play/Pause, frame scrub and loop wrap. Per-track audio sync modes (queue 14 pass 2): each Dialogue/Music/FX row Sync select (Event/Start/Stop/Stream) is saved per scene and packed/unpacked. Stream is timeline-locked (mid-clip playback/export picks up at matching source offset, clamped to scene/range end); Event/Start are trigger-only one-shots (no mid-clip pickup; Start restarts from trimmed clip head on replay/loop); Stop is a silent stop marker in the one-clip-per-track model. The same rules are applied by live playAud/playFx and shared offline renderOfflineMix (FX clips follow FX Sync) for WAV sidecar, fast MP4 and Export HTML; limits: Stop cannot stop an earlier separate cue on the same track, no keyed sound layers/DAW scrub/per-clip editor. Audio library + recording + viseme lip-sync (queue 37 pass 2): Audio tab library (import/use/replace/rename/remove, saved in project JSON audioAssets), microphone Record row with target selector (getUserMedia+MediaRecorder, normalised to WAV when possible, adds to library and places into target; clear error if unsupported/denied), and 8-slot mouth shapes (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile) now persist with scene mouth data + lipSync metadata through pack/packAsync/unpack. Apply to range uses viseme-v2: hold-aware frames, loudness + spectral balance + zero-crossing + energy-slope scoring mapped to saved slots with fallback and hysteresis. Still an acoustic heuristic, not speech recognition/phoneme alignment. Export/save: Export clip, Frame PNG, Save/Open project, Preview/Export film. Save project names the file after the current scene (for example My-Scene.flipbook.json). You can drag and drop a .json project/pose-library file onto the app to open/import it, or drop/paste an image to import it as a prop/stamp. Background image: Props & Stamps > BG Img imports an image scaled to cover the frame onto a bottom BG raster layer for the current frame (per-frame background; copy to other frames with Multi-frame Edit > Apply to selected); Canvas Paper color is only a flat color per scene. Top-bar Import file: images -> Props/Stamps canvases, audio -> FX clip at current frame, fonts -> loaded/embedded and selected, PSD/AI/EPS/PDF -> placeholder layers with a compatibility warning (artwork not fully decoded), video rejected (use Pose Capture). Top-bar Web Tools opens helper links (video-to-PNG: aiframegrabber.com/video-to-png, ezgif.com/video-to-png; audio cutters: vocalremover.org, ezgif.com, rendley.com). Render/export parity: preview playback, Frame PNG, PNG Seq, Spritesheet, HTML playback, SVG frame/sequence, and video/film use the same deterministic frame-at-tFloat sampling contract (same hold/camera/layer timing); the editor canvas stays an un-cammed workspace view while playback/export renders camera. SVG frame/sequence export emits rig/bone/quadruped rig layers as vector SVG geometry (rig props stay raster), while preview/PNG/video use the shared canvas drawRig path.\n\nExport extras (queue 50): Animated GIF button exports a looping GIF89a (dithered 256-color, accumulated centisecond delays for hold accuracy; Alpha = 1-bit transparency). APNG exports full 8-bit alpha with hold timing. GIF/APNG have no audio track; the export modal offers Save audio WAV (range) sidecar. Alpha video exports a ZIP with transparent PNG sequence + meta.json + optional audio.wav + encode-alpha.cmd/.sh (FFmpeg VP9 yuva420p / ProRes 4444) for a one-command alpha+audio handoff. Lottie JSON exports basic Lottie 5.x: pure vector layers become shape layers (including even-odd holes and variable-width stroke approximation) with basic timeline keyframes/camera mapping; complex raster/rig/mask/filter/blend layers are baked as embedded PNG slices with hold-accurate timing. Spritesheet export shows Save JSON metadata; PNG Seq ZIP includes meta.json automatically. Memory guard (queue 54): window.__memoryEstimate()/__memoryReport() estimate live project memory (canvases, image/audio/font data URLs, buffers, strings) against a profile budget (low 150 MB, mid 300/400 MB, high 600 MB); __memoryGuardApply() trims thumbnail and audio decode caches; decoded audio uses a bounded byte-budget LRU cache; large-project benchmark targets are exposed via AvaMemoryGuard.evaluateBenchmarkTargets(). Limits: estimates are heuristics and cache trimming is on-demand.\n\nExtensions/plugins/macros (queue 55): window.AvaPlugins (alias AvaCommandRegistry) is a safe command registry (registerCommand with params/aliases/handler or declarative macro, dispatch with validation, listCommands, events, stats) plus window.__dispatchCommand(id,args,{dryRun}) and window.__runMacro(nameOrSteps,{dryRun}). Built-in studio.* commands cover play/stop/frame/layer/tool/FPS/flash/save/render/undo/redo and components.add/addPreset. Macros use JSON-only steps {action:\"command\",command,args} / {action:\"wait\",ms} / {action:\"repeat\",count,steps} with {{param}} substitution and caps (no eval/new Function); legacy AvaMacroSuite record/play is bridged. Plugins are JSON manifests {format:\"flipbook-plugin\",id,commands,macros,componentPresets} with atomic register/rollback, unregister, export/import; function handlers are runtime-only and never exported. Reusable validated component presets (button.play/stop/next, slider.value, draggable.target + plugin presets) add real scene components that save with the project. Side panel > Extensions & Macros gives command picker/args/run, reusable preset picker/Add preset to scene, macro record/save/run/delete/export, JSON import/export and API help; plugins/macros/presets persist separately in localStorage fb.plugins.v1. Limits: JSON macros/plugins cannot run arbitrary JS, steps are sequential/capped, and extension registrations are browser-local rather than inside .flipbook.json.\\n\\nPWA/desktop shell (queue 56): window.AvaShell (js/app/48-pwa-shell.js + js/shell-cache-policy.js, manifest.webmanifest, sw.js, assets/icons) adds an installable offline shell. Side panel > App, Workspace & Recovery shows env/network/service-worker/cache/files and has Install app / Add to Home Screen (browser prompt or guidance), Prepare offline cache, Reload for update, workspace document controls, backups and workspace archive. Service worker precaches app-shell files discovered from index.html, serves navigations network-first with cached shell fallback and assets stale-while-revalidate, and is registered only on HTTPS/localhost (file:// runs local-only with clear guidance). Manifest supports standalone display, shortcuts (?shellAction=new|open|workspace) and .flipbook.json file handlers via launchQueue. Workspace documents live in separate IndexedDB flipbook-shell (Save current/Save copy/New doc/Open/Delete; dirty active doc auto-syncs ~15 s; New doc keeps previous project; docs and backups are separate from project JSON). Crash backups keep newest 3 (auto ~30 s while dirty/manual note) with Restore; localStorage fb.shell.session.v1 marks clean on normal pagehide and reports unexpected prior exits as crash recovery. Workspace export/import uses flipbook-workspace v1 archives (up to 40 docs, validates before writes). Hooks: __shellStatus, __shellInstall, __shellPrepareOffline, __shellCacheStatus, __shellApplyUpdate, __shellOpenText, __shellOpenFile, __shellWorkspace, __shellSaveDoc, __shellNewDoc, __shellSwitchDoc, __shellDeleteDoc, __shellBackupNow, __shellBackups, __shellRestoreBackup, __shellRecoveryInfo, __shellExportWorkspace, __shellImportWorkspace, __shellRefresh, __shellAutoTick. Optional Electron desktop shell in desktop/electron (staged by scripts/stage_desktop.js) adds native .flipbook.json file association, File > Open Project and File > New Window via preload bridge __desktopShell.onOpenProject; decision doc docs/DESKTOP_SHELL_DECISION.md chooses PWA first + Electron first native wrapper + Tauri as future option. Limits: install prompts are browser-controlled; SW needs HTTPS/localhost; workspace/backups are browser-origin storage, not inside .flipbook.json; session marker best-effort and not multi-tab coordinated; Electron installers/signing/auto-update were not built or OS-verified here.\n\nTest/manual closure (queue 57): scripts/closure_audit.js maps 29 feature areas to modules, exact manual markers, AI KB/master keywords, Node and Playwright/Python tests, checks all active js/app modules load, manifest icons exist, every test/smoke script is mapped, and closure docs exist; generated report docs/QUEUE57_CLOSURE_REPORT.md has the coverage matrix, Definition of top-level/Animate-class checklist (3 scoped verified, 7 partial; no full parity claim) and residual backlog. scripts/smoke_closure_manual_ai.py verifies manual search (version 2026-12-29.207), local AI fallback answer, Director sample plan, and procedural scene-script preview/New guard. Interactive HTML export and input events, background removal, preflight, XFL/PSD import extras and performance benchmarks are covered by dedicated tests. Limits: coverage is grouped, external AI/Pose Capture/Electron are offline/mocked, physical Android benchmark and signed installers are outside CI; remaining partial queues are tracked in the plan's Post-57 residual-limits backlog.", where:'Top header + Right panel'},
+    {t:'VFX / Audio / Export', k:['vfx','shake','flash','debris','audio','music','audition','scrub mode','transport mode','range audition','loop audition','sync mode','sync modes','sound sync','dSync','mSync','fSync','export','save','mp4','png','drag','drop','paste image','gif','animated gif','apng','animated png','alpha video','transparent video','lottie','metadata','spritesheet meta','game engine','background image','bg image','import image','import file','plugin','extension','command registry','macro','reusable component','preset','pwa','install app','offline cache','workspace','multi-document','crash recovery','backup','desktop shell','electron','tauri','closure audit','coverage','residual backlog'], a:"VFX: Impact shake, Impact flash, Debris burst (Angle/Spread), Glow. Impact shake also triggers AvA impact FX preview (shockwave/debris overlay). Audio: dialogue/music/effects + delays + lip sync. Waveform: drag-select From/To region, drag inside region to move it, Loop range mode + Range play, editable custom markers (+ Marker, bottom lane, Cue bar Name/Frame/Color/Delete). Dual-mode transport (queue 35 pass 2): Mode button toggles Play/Scrub; Scrub mode Play/Audition runs an audio-only all-track audition (dialogue, music, FX clips) looping the From/To range or current frame to scene end; Audition range button in More controls auditions only From/To without advancing the timeline; Loop audition toggles looping; active audition highlights the waveform range amber, shows AUDITION fN-fM in the time label, and draws an AUDITION RANGE or SCRUB AUDITION badge in the bottom lane. Waveform scrubbing auditions all tracks and stops active audition. Shared offline audio mixdown (queue 36 pass 2): fast MP4 export, WAV range sidecar (GIF/APNG/alpha bundles) and Export HTML playback all use AvaAudioMix.renderOfflineMix with the same Solo/Mute/volume/pan/delay/trim/fade/Scene Fade, FX clip trim/gain/fade, scene-script audio cues and hold-aware frame/FX timing as preview, sample-quantized to the 48kHz output; Export HTML embeds the rendered WAV in a hidden audio element synced to Play/Pause, frame scrub and loop wrap. Per-track audio sync modes (queue 14 pass 2): each Dialogue/Music/FX row Sync select (Event/Start/Stop/Stream) is saved per scene and packed/unpacked. Stream is timeline-locked (mid-clip playback/export picks up at matching source offset, clamped to scene/range end); Event/Start are trigger-only one-shots (no mid-clip pickup; Start restarts from trimmed clip head on replay/loop); Stop is a silent stop marker in the one-clip-per-track model. The same rules are applied by live playAud/playFx and shared offline renderOfflineMix (FX clips follow FX Sync) for WAV sidecar, fast MP4 and Export HTML; limits: Stop cannot stop an earlier separate cue on the same track, no keyed sound layers/DAW scrub/per-clip editor. Audio library + recording + viseme lip-sync (queue 37 pass 2): Audio tab library (import/use/replace/rename/remove, saved in project JSON audioAssets), microphone Record row with target selector (getUserMedia+MediaRecorder, normalised to WAV when possible, adds to library and places into target; clear error if unsupported/denied), and 8-slot mouth shapes (Shut/Small/Mid/Wide/Round/Teeth/Frown/Smile) now persist with scene mouth data + lipSync metadata through pack/packAsync/unpack. Apply to range uses viseme-v2: hold-aware frames, loudness + spectral balance + zero-crossing + energy-slope scoring mapped to saved slots with fallback and hysteresis. Still an acoustic heuristic, not speech recognition/phoneme alignment. Export/save: Export clip, Frame PNG, Save/Open project, Preview/Export film. Save project names the file after the current scene (for example My-Scene.flipbook.json). You can drag and drop a .json project/pose-library file onto the app to open/import it, or drop/paste an image to import it as a prop/stamp. Background image: Props & Stamps > BG Img imports an image scaled to cover the frame onto a bottom BG raster layer for the current frame (per-frame background; copy to other frames with Multi-frame Edit > Apply to selected); Canvas Paper color is only a flat color per scene. Top-bar Import file: images -> Props/Stamps canvases, audio -> FX clip at current frame, fonts -> loaded/embedded and selected, PSD/AI/EPS/PDF -> placeholder layers with a compatibility warning (artwork not fully decoded), video rejected (use Pose Capture). Top-bar Web Tools opens helper links (video-to-PNG: aiframegrabber.com/video-to-png, ezgif.com/video-to-png; audio cutters: vocalremover.org, ezgif.com, rendley.com; audio extractors: nah.tools/media/extract-audio, rendi.dev/ffmpeg-online/extract-audio-from-video). Render/export parity: preview playback, Frame PNG, PNG Seq, Spritesheet, HTML playback, SVG frame/sequence, and video/film use the same deterministic frame-at-tFloat sampling contract (same hold/camera/layer timing); the editor canvas stays an un-cammed workspace view while playback/export renders camera. SVG frame/sequence export emits rig/bone/quadruped rig layers as vector SVG geometry (rig props stay raster), while preview/PNG/video use the shared canvas drawRig path.\n\nExport extras (queue 50): Animated GIF button exports a looping GIF89a (dithered 256-color, accumulated centisecond delays for hold accuracy; Alpha = 1-bit transparency). APNG exports full 8-bit alpha with hold timing. GIF/APNG have no audio track; the export modal offers Save audio WAV (range) sidecar. Alpha video exports a ZIP with transparent PNG sequence + meta.json + optional audio.wav + encode-alpha.cmd/.sh (FFmpeg VP9 yuva420p / ProRes 4444) for a one-command alpha+audio handoff. Lottie JSON exports basic Lottie 5.x: pure vector layers become shape layers (including even-odd holes and variable-width stroke approximation) with basic timeline keyframes/camera mapping; complex raster/rig/mask/filter/blend layers are baked as embedded PNG slices with hold-accurate timing. Spritesheet export shows Save JSON metadata; PNG Seq ZIP includes meta.json automatically. Memory guard (queue 54): window.__memoryEstimate()/__memoryReport() estimate live project memory (canvases, image/audio/font data URLs, buffers, strings) against a profile budget (low 150 MB, mid 300/400 MB, high 600 MB); __memoryGuardApply() trims thumbnail and audio decode caches; decoded audio uses a bounded byte-budget LRU cache; large-project benchmark targets are exposed via AvaMemoryGuard.evaluateBenchmarkTargets(). Limits: estimates are heuristics and cache trimming is on-demand.\n\nExtensions/plugins/macros (queue 55): window.AvaPlugins (alias AvaCommandRegistry) is a safe command registry (registerCommand with params/aliases/handler or declarative macro, dispatch with validation, listCommands, events, stats) plus window.__dispatchCommand(id,args,{dryRun}) and window.__runMacro(nameOrSteps,{dryRun}). Built-in studio.* commands cover play/stop/frame/layer/tool/FPS/flash/save/render/undo/redo and components.add/addPreset. Macros use JSON-only steps {action:\"command\",command,args} / {action:\"wait\",ms} / {action:\"repeat\",count,steps} with {{param}} substitution and caps (no eval/new Function); legacy AvaMacroSuite record/play is bridged. Plugins are JSON manifests {format:\"flipbook-plugin\",id,commands,macros,componentPresets} with atomic register/rollback, unregister, export/import; function handlers are runtime-only and never exported. Reusable validated component presets (button.play/stop/next, slider.value, draggable.target + plugin presets) add real scene components that save with the project. Side panel > Extensions & Macros gives command picker/args/run, reusable preset picker/Add preset to scene, macro record/save/run/delete/export, JSON import/export and API help; plugins/macros/presets persist separately in localStorage fb.plugins.v1. Limits: JSON macros/plugins cannot run arbitrary JS, steps are sequential/capped, and extension registrations are browser-local rather than inside .flipbook.json.\\n\\nPWA/desktop shell (queue 56): window.AvaShell (js/app/48-pwa-shell.js + js/shell-cache-policy.js, manifest.webmanifest, sw.js, assets/icons) adds an installable offline shell. Side panel > App, Workspace & Recovery shows env/network/service-worker/cache/files and has Install app / Add to Home Screen (browser prompt or guidance), Prepare offline cache, Reload for update, workspace document controls, backups and workspace archive. Service worker precaches app-shell files discovered from index.html, serves navigations network-first with cached shell fallback and assets stale-while-revalidate, and is registered only on HTTPS/localhost (file:// runs local-only with clear guidance). Manifest supports standalone display, shortcuts (?shellAction=new|open|workspace) and .flipbook.json file handlers via launchQueue. Workspace documents live in separate IndexedDB flipbook-shell (Save current/Save copy/New doc/Open/Delete; dirty active doc auto-syncs ~15 s; New doc keeps previous project; docs and backups are separate from project JSON). Crash backups keep newest 3 (auto ~30 s while dirty/manual note) with Restore; localStorage fb.shell.session.v1 marks clean on normal pagehide and reports unexpected prior exits as crash recovery. Workspace export/import uses flipbook-workspace v1 archives (up to 40 docs, validates before writes). Hooks: __shellStatus, __shellInstall, __shellPrepareOffline, __shellCacheStatus, __shellApplyUpdate, __shellOpenText, __shellOpenFile, __shellWorkspace, __shellSaveDoc, __shellNewDoc, __shellSwitchDoc, __shellDeleteDoc, __shellBackupNow, __shellBackups, __shellRestoreBackup, __shellRecoveryInfo, __shellExportWorkspace, __shellImportWorkspace, __shellRefresh, __shellAutoTick. Optional Electron desktop shell in desktop/electron (staged by scripts/stage_desktop.js) adds native .flipbook.json file association, File > Open Project and File > New Window via preload bridge __desktopShell.onOpenProject; decision doc docs/DESKTOP_SHELL_DECISION.md chooses PWA first + Electron first native wrapper + Tauri as future option. Limits: install prompts are browser-controlled; SW needs HTTPS/localhost; workspace/backups are browser-origin storage, not inside .flipbook.json; session marker best-effort and not multi-tab coordinated; Electron installers/signing/auto-update were not built or OS-verified here.\n\nTest/manual closure (queue 57): scripts/closure_audit.js maps 29 feature areas to modules, exact manual markers, AI KB/master keywords, Node and Playwright/Python tests, checks all active js/app modules load, manifest icons exist, every test/smoke script is mapped, and closure docs exist; generated report docs/QUEUE57_CLOSURE_REPORT.md has the coverage matrix, Definition of top-level/Animate-class checklist (3 scoped verified, 7 partial; no full parity claim) and residual backlog. scripts/smoke_closure_manual_ai.py verifies manual search (version 2026-12-29.207), local AI fallback answer, Director sample plan, and procedural scene-script preview/New guard. Interactive HTML export and input events, background removal, preflight, XFL/PSD import extras and performance benchmarks are covered by dedicated tests. Limits: coverage is grouped, external AI/Pose Capture/Electron are offline/mocked, physical Android benchmark and signed installers are outside CI; remaining partial queues are tracked in the plan's Post-57 residual-limits backlog.", where:'Top header + Right panel'},
     {t:'Library / Symbols', k:['symbol','movie clip','movieclip','graphic symbol','button symbol','library symbol','instance','nested cycle','button state','symbol folder','symbol usage','capture symbol'], a:"Library symbols: Cycle from range / Capture as symbol capture a reusable symbol definition (source frames/layers/layerTimeline preserved; instances render from source with raster fallback). New captures use normal symbol definitions/timelines; legacy nested-overlay capture is retired for new captures but old nested-overlay projects still load/edit/render. Type: Graphic (syncs to main timeline time), Movie Clip (independent-loop foundation; deterministic timebase now, runtime independence later), Button (state frames). Button instance state: Up/Over/Down/Hit (mapped frames 0-3 by default). Library panel: grouped list (folder/type/frame/use count), click to select, Set folder, Move up/down, Usage, Rename/Duplicate/Delete (delete blocked when instances still use symbol). Place instance adds a symbol-instance layer; Convert layer to symbol captures active layer. Apply updates instance transform/timing/loop/blend/button state. Edit symbol opens source; Save symbol updates instances. Limits: no drag-drop tree, no full Movie Clip runtime actions/clock independence, no Button runtime hit-testing/events.", where:'Right panel: Library / nested cycles'},
     {t:'Assets / Library panel', k:['assets panel','library panel','asset library','import asset','replace asset','remove asset','fonts library','audio library','poses library','props library'], a:"Assets / Library is a unified hub (tabs: Symbols, Props, Audio, Fonts, Poses). Audio tab (queue 37 pass 2): lists reusable project audio assets with kind/duration/size/usage; Import adds files (wav/mp3/ogg/m4a/webm/flac/aac), Use places the selected asset into the chosen target from 'Use library audio for' (Dialogue, Music, Fx track, Effect clip at current frame), Replace swaps content and updates all scene/FX copies, Rename updates labels, Del removes the library item while scene copies stay. Library audio is saved in project JSON (audioAssets) and restored on open, and Dialogue/Music/FX imports join it automatically. Select a category and item, then Insert/Use (place symbol instance, select/stamp prop, font, pose), Import/Add, Replace, or Remove (symbol delete still blocked when used; built-in fonts not removable). Existing detailed panels still work for fine control.", where:'Right panel: Assets / Library'},
     {t:'Motion Paths (AvA Engine) + Span tween objects', k:['motion path','arc','parabolic','bounce path','anticipation snap','overshoot','settle','whip','ricochet','spiral','vortex','figure 8','figure eight','jitter','vibration','ava engine','classic tween','tween object','orient path','rotation cw','ccw'], a:"Real motion-path actions (AvA engine):\n- Rig presets: jump (parabolic arc), dash (anticipation+snap), bounce (damped), float (figure-8), orbit (spiral), vibrate/jitter, ricochet, whip, settle/overshoot.\n- Layer motion path: in Layer Transform Keyframes use Motion path + Apply Path to move the current raster layer across frames (arc/bounce/dash/settle/whip/ricochet/orbit/figure8/jitter).\n- Timeline span tween objects (Motion/Classic spans): set From/To, Type, Ease, Rot (Auto/CW/CCW/None), optional Orient path, then Add span. Create/Edit path opens an on-stage editable motion path for the selected span (drag middle points, drag handles, click path to add point, double-click middle point to delete; endpoints follow span key positions). Clear path removes it.\nAI commands: 'create a real jump animation 16 frames', 'apply arc motion path 16 frames'.", where:'Right panel: Layer Transform Keyframes > Motion path / Timeline row / AI assistant'},
     {t:'Scene scripts, rig specs, and procedural scenes', k:['scene script','scene-script','procedural','rig spec','rig-spec','external json','open project','viral person','timeline_keyframes','walk cycle','walk_cycle','read-only','print speed','audio cues','acts','captions','followers'], a:"Scene-script JSON and rig-spec JSON files are imported with Open project (top bar) and open as read-only procedural previews rendered on demand from the JSON.\n- Scene-script spec (project_id / total_steps / fps / acts / captions / follower_keyframes / comments / flash_times_sec / audio_cues / style): opens as one scene named after the project, one layer, one frame per step, with a dock below the timeline. FPS is fixed by the script.\n- Scene-script dock: Act buttons jump to each act start, Restart jumps to step 0, Speed buttons (0.5x / 1x / 2x / 4x by default, from playback_speeds) change speed live without a clock jump, and the PRINT SPEED strip shows one thumbnail per second with follower counts (tap or wheel-scroll to jump). Cues from audio_cues play through the FX bus and honor FX volume/mute/pan in playback and export.\n- Static rig spec (canvas + joints + render_order) opens as one static art frame in a Stickman layer. Animated rig spec (local_walk_cycle_keyframes_24f or timeline_keyframes) opens as a procedural scene rendered with environment, camera, props, birds, particles and bezier easing at the spec fps.\n- Procedural scenes are read-only previews: drawing, frame/layer/timeline/rig/camera edits, stamps, effects, paste, rotation, FPS presets and similar changes are blocked with a notice. Playback, Copy scene (keeps the script), Save project (stores the spec as sceneScript), and Export clip/film/PNG/Spritesheet work. Click New or New at size to start a drawable project. To change a procedural scene, edit its JSON and reopen it.", where:'Top bar: Open project; bottom dock under timeline: Acts / Restart / Speed / PRINT SPEED strip'},
+    {t:'AI providers, multi-provider routing & response formatting', k:['ai provider','ai providers','provider key','api key','groq key','gemini key','google ai studio','openrouter','dashscope','qwen','opencode','custom endpoint','openai compatible','model discovery','discover models','free model','free tier','rate limit','429','quota','fallback','failover','streaming','markdown table','mermaid','diagram','truncated','token limit'], a:"AI panel header key button opens AI providers settings. You can store API keys for several providers simultaneously: Groq, Google AI Studio (Gemini), OpenRouter, Alibaba DashScope (Qwen), OpenCode Zen, plus any custom OpenAI-compatible endpoint (base URL + key + optional manual model ids). Keys are stored only in this browser (localStorage) and are never written into project files.\n\nRouting: Auto mode queries each configured provider's models endpoint (Save & discover or Discover all models), detects free-tier models (OpenRouter zero pricing / :free ids, provider free tiers), scores capability (parameter size, model class, context length, recency) and prefers healthy rate limits. The candidate order is Preferred (if pinned) > healthy > free > capability; paid models are only used as fallback. On HTTP 429/rate limit or quota/billing errors the model is cooled down (Retry-After or exponential backoff) and the router automatically fails over to the next free model or provider; 401/403 skips that provider's key, 404/model errors skip the model. The footer pill shows the active provider/model and failover status. Responses stream token-by-token (SSE) with a high max_tokens budget and auto-continue when a provider stops for length, so answers, code blocks, tables and diagrams finish cleanly. If every provider fails (or no key is set) the app falls back to the built-in local assistant (and /api/chat server Groq fallback when deployed).\n\nFormatting: Markdown pipe tables render in horizontally scrollable wrappers with cell padding and wrapping; Mermaid/flowchart/graph/dot blocks, ASCII diagrams and sanitized inline SVG render inside responsive auto-scaling containers; code blocks scroll horizontally; Copy/Forward/Regenerate and suggestion buttons wrap inside responsive flex rows so labels are never clipped. Use Python/other code fences as normal.", where:'AI panel header: key button (AI providers) + footer mode pill' },
     {t:'AI Assistant & Director Coach', k:['ai assistant','ai chat','director coach','director','scene plan','director plan','generate plan','stop','regenerate','forward','copy message','clear chat','chat history','review project','qa review','audit','suggest'], a:"AI Assistant (top-bar AI / sparkle button):\n- Answers questions about drawing, layers, frames, rig, camera, tween, VFX, audio, procedural scenes and export.\n- Runs safe local actions (never arbitrary code): jump/punch/kick/walk/dash/float/whip/settle presets, Arc/Bounce/Dash/Settle/Whip/Ricochet/Orbit/Figure-8/Jitter motion paths, camera shake, impact flash, debris, popup/window, popup-smash/window-smash recipes, FPS, blur/chroma, blend, text tool, per-layer filter stack (ordered blur/chroma/color adjust/glow/drop shadow/bevel/gradient glow/tint/advanced color; stack order matters; legacy flat FX stay compatible), expanded blend modes, tint/advanced color effects, per-layer 2.5D transforms (RotX/RotY/RotZ3D/Z-pos/Persp, queue 31 pass 1), and saved named FX presets (queue 32 pass 2+3: apply modes all/fx/blend/3d/stack merge/anim, optional active-layer timeline keys/spans + symbol-parameter capture, captured per-layer thumbnails, JSON export/import, browser-local shared preset library). VFX physics polish (queue 33 pass 2+3: camera spring follow with stiffness/damping now springs zoom/rotation too, limb-only + per-bone mask rig velocity blur, bloom threshold/quality/glow mask, Live Shatter Glass/Wood/Stone material presets with gravity/bounce/spin/shards, deterministic grid shard collision and editable shatter textures). Palette/swatches + saved styles (queue 38 pass 1): base swatches with +Color/Clear and right-click removal; Recent colors updated from color picker, Text Fill/Stroke and swatch clicks (localStorage); named palettes (Classic/Skin tones/Nature defaults, Save/Load/Del, project JSON colorPalettes); saved named tool styles capturing color, brush size/smoothing/pressure/taper, draw/erase mode and Text tool settings (project JSON styles, schema-sanitised, pack/packAsync/unpack round-trip); palette bundle Export/Import (flipbook-palettes.json) merges palettes, recent, swatches and styles. Limits: styles cover listed tool/text options only, palettes/styles are project-level not per-character, Recent/Swatches stay browser-local. Transform/onion ergonomics (queue 39 pass 1+2): per-layer px/py pivot saved in project JSON, used by Rotate/Scale and drawn as a draggable crosshair for Move/Rotate/Scale with anchor snapping (Shift free) plus Pivot Center button; on-canvas selection transform box with 8 resize handles (corners uniform, edges single-axis) and rotation handle (Shift snaps 15 degrees); Layers panel align/distribute (Left/H Center/Right/Top/V Middle/Bottom to Canvas or Selection; Even H/Even V for 3+ Ctrl/Shift-clicked layers) across raster/vector/rig/text bounds; undo via ergo/ergoPivot history; onion polish adds separate prev/next tint colors persisted in fb.onion. Limits: align/distribute and transforms affect the current frame only, rotation handles do not rotate text glyphs, no numeric transform box. Starter templates + recovery snapshots (queue 40 pass 2): Walk Cycle builds 8 frames @12fps on a held sky/path backdrop with a rig Walker cycling Walk Contact/Pass/Contact B/Pass B twice; Stickman Fight builds 16 frames @12fps on a held rooftop-night backdrop with Fighter Blue and Fighter Red rigs exchanging guard/wind-up/punch/knockback/crouch/flying kick plus an Impact FX layer on contact frames 4/9/14; both use a two-click replace guard, reset stale captions/FX/audio, round-trip through packAsync/unpack, and expose window.__starterTemplates. Versions panel keeps last 10 local snapshots (fb.vN + fb.vmN) with Snapshot now, selectable notes (Save note/Enter), Recover with pre-recover safety snapshot, per-item delete, Clear all, Export selected (flipbook-snapshot-vN.json, format flipbook-snapshots) and Import archive (fresh version numbers, notes preserved, invalid/skipped reported); quota failures prune/retry non-destructively. Limits: no custom/user-saved template editor; starter frames are pre-posed keys not tween tracks; snapshots are browser-local unless exported (plain JSON archives, no cloud sync). Keyboard shortcuts (queue 41 pass 1+2): Shortcuts panel lists all 12 action shortcuts and 19 tool shortcuts, all rebindable by clicking and pressing a key/modifier combo (Esc cancels, tool-rail labels update, stored in fb.shortcuts); conflict banner/row markers from window.__shortcutConflicts(); Reset defaults; Export/Import flipbook-shortcuts.json profiles (actions+tools maps, validates/skips invalid entries, rejects bad JSON/non-profiles/unsupported versions); __exportShortcutProfile/__importShortcutProfile APIs. Limits: no sequential multi-key chords, no named profile slots, Escape reserved for cancel. Workspace layouts, tour, language & accessibility (queue 42 pass 1+2): Workspace panel with named layout presets (Default/Animation/Assets/FX-Publish/Canvas Focus built-ins + save/apply/delete user presets capturing panel hidden, active phase and card open state in fb.layout.presets; reload restore from fb.layout.state; __workspaceLayouts API); 6-step guided tour (Take tour/Tour, highlight ring, Back/Next/Skip, __tour API); English/Español language selector for core chrome and tour labels (fb.locale, __i18n API); skip-to-canvas link, focus-visible outlines, tool aria-labels, tablist/tab roles/aria-controls, status aria-live and Run accessibility check (__a11yAudit returns checked/issues/passes). Limits: presets store panel/phase/card state only (not zoom/panel widths); localization core chrome + tour only; a11y audit targeted labels/landmarks not full WCAG; tour is 6 highlight steps. Runtime player model (queue 43 pass 2): AvaRuntimePlayer v2 validates/sanitizes declarative JSON timeline actions against a whitelist (goto/gotoandplay/gotoandstop/play/stop/pause/label/gotolabel/nextframe/prevframe/setsymbolstate/setvariable; rejects unknown, eval/script/javascript types and code/script fields; no eval/new Function); frame actions persist through frame clone, pack/packAsync/unpack and schema sanitization (frames + symbol actions); createRuntimeState builds per-scene label maps and symbol states (idle/play/hover/down, aliases normalized, legacy direct custom states preserved) with advanceSymbols play clocks; createPlayer provides seek/seekLabel/goToScene, play/stop/step, triggerAction, once-per-entry runFrameActions with jump/stop reporting, deterministic tick(dtMs) with FPS/speed/loop/stop events, variables/history and snapshot. Limits: model/API only (action editor UI queue 44, Export HTML runtime wiring queue 46, no wait/async actions).\n- Reads live project state and runs a Project review (QA) that lists wins, issues and next steps.\n- Rich replies render headings, bullets, bold, inline code, code blocks and links; each answer has Copy, Forward (Copy text / Send to Director Coach / Share…), Regenerate and a timestamp.\n- Stop cancels a running request; Clear starts a new chat; the last chat is saved in this browser (localStorage).\nDirector Coach (floating button): paste a scene idea > Generate Director Plan for a 4-7 step checklist. It shows progress, scene score, suggestion cards to inject missing beats, step highlights on the required tools, a red target + ghost-pose overlay, and feedback when a click does not match. Prep Step jumps to the step time and selects tool/motion/pose; Previous, Skip Step and Restart control progress. Starters and Load Sample Plan work offline; if online generation fails a local quick plan is loaded.", where:'Top bar: AI; floating Director Coach button (bottom-right)'},
     {t:'AI Pose Capture (MVP)', k:['pose capture','ai pose','camera pose','webcam pose','video pose','mediapipe','motion capture','mocap','rotoscope pose'], a:"Capture Pose (AI) is an optional, lazy-loaded tool in the Rig panel. It opens a modal where you can Load AI (MediaPipe Pose Landmarker, on-device) only when clicked, then start webcam or upload a video/image, preview the mapped rig pose, Apply frame, or Record keyframes into the current scene. Camera/video frames are processed on-device and are not sent to the server/Groq. MVP notes: use a Rig layer, check confidence/smoothing, and validate on your target device (model download requires network on first load unless self-hosted later).", where:'Right panel: Rig > Capture Pose (AI)'},
     {t:'Project review / QA', k:['project review','review project','qa','audit','diagnose','diagnostic','what is wrong','whats wrong','check my project','health check'], a:"Ask \"Review my project\" (or click the QA review chip). The local Project review inspects the live scene and reports:\n- Snapshot: canvas size, FPS, frames, duration, scenes, layers, rigs.\n- Looks good: frame count, keyed rig poses, camera keys, flash/impact items, captions, holds.\n- Issues to fix: short timeline, very low/high FPS, no rig or unanimated rig, hidden/locked layers, hidden/locked active layer, missing camera keys/impact FX, playback running, read-only procedural scenes.\n- Suggested next steps tailored to what is missing.\nRun it again after edits to confirm fixes.", where:'AI panel: send "Review my project" or click the QA review chip'},
@@ -747,10 +791,54 @@
     return null;
   }
 
-  // One resilient request path for both chat and director mode: offline detection,
-  // timeout aligned with the server's 45s model-fallback deadline (one client attempt
-  // on timeout; network failures retry once), no client-side TDZ bugs.
-  async function postChat(body, timeoutMs=50000, signal=null){
+  /* ---------- Multi-provider routing + server fallback ---------- */
+  function aiSystemPrompt(directorMode, liveContext){
+    if(Prompts){
+      if(directorMode) return Prompts.DIRECTOR_SYSTEM_PROMPT;
+      return Prompts.PROJECT_KNOWLEDGE + (liveContext ? ('\n\nLIVE PROJECT SNAPSHOT (from the user\'s current browser session; use it when answering state/project questions, never repeat raw JSON):\n' + liveContext) : '');
+    }
+    if(directorMode) return 'You are an expert Animator vs. Animation style choreography director. Output ONLY valid JSON with title, sceneScore, missingSuggestions and steps (each step: instruction, shortHint, atTime, requiredTool, target, tolerance).';
+    return 'You are the built-in AI assistant for Flipbook Studio, a browser-based 2D animation app. Be practical, factual, and answer from the feature list you know; never invent features.';
+  }
+  function parseDirectorPayload(text){
+    let rawText=String(text||'');
+    const fence=rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if(fence) rawText=fence[1].trim();
+    if(rawText.charAt(0)!=='{'){ const a=rawText.indexOf('{'), b=rawText.lastIndexOf('}'); if(a>=0 && b>a) rawText=rawText.slice(a,b+1); }
+    const plan=JSON.parse(rawText);
+    if(!plan || typeof plan!=='object' || !Array.isArray(plan.steps)) throw new Error('AI returned an invalid director plan.');
+    return plan;
+  }
+  async function postDirectRouter(body, timeoutMs, signal, hooks){
+    const directorMode=body.mode==='director_plan';
+    let liveContext='';
+    if(!directorMode && body.projectContext && typeof body.projectContext==='object'){
+      try{ const ctx=JSON.stringify(body.projectContext); if(ctx && ctx!=='{}') liveContext=ctx.slice(0,3000); }catch(e){ liveContext=''; }
+    }
+    const messages=[{role:'system', content:aiSystemPrompt(directorMode, liveContext)}];
+    const hist=directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-20) : []);
+    hist.forEach(m=>{ if(m && (m.role==='user'||m.role==='assistant') && typeof m.content==='string') messages.push({role:m.role, content:m.content.slice(0,4000)}); });
+    messages.push({role:'user', content:String(body.message||'')});
+    const cfg=Router.loadConfig();
+    const result=await Router.routeChat({
+      config:cfg, messages,
+      temperature:directorMode ? 0.2 : 0.4,
+      maxTokens:directorMode ? 3072 : 4096,
+      signal, deadlineMs: Math.max(25000, Number(timeoutMs)||85000),
+      onDelta: (hooks && typeof hooks.onDelta==='function') ? (fullText)=>{ try{ hooks.onDelta(fullText); }catch(e){} } : undefined,
+      onStatus: (hooks && typeof hooks.onStatus==='function') ? hooks.onStatus : undefined
+    });
+    lastRouteInfo={providerId:result.providerId, providerLabel:result.providerLabel, model:result.model, free:result.free, attempts:result.attempts||[]};
+    updateModePill();
+    if(directorMode){
+      const plan=parseDirectorPayload(result.text);
+      return { r:{ok:true,status:200}, data:{ plan, model:result.model, provider:result.providerLabel, providerId:result.providerId } };
+    }
+    return { r:{ok:true,status:200}, data:{ reply:result.text, actions:undefined, model:result.model, provider:result.providerLabel, providerId:result.providerId, truncated:!!result.truncated } };
+  }
+  // Server-side Groq fallback (/api/chat) used when no browser provider key is set
+  // or every direct provider attempt failed. Kept for GROQ_API_KEY deployments.
+  async function postServerChat(body, timeoutMs=50000, signal=null){
     if(navigator.onLine===false) throw new Error('You are offline. Built-in local actions still work.');
     let last=null;
     for(let attempt=0;attempt<2;attempt++){
@@ -761,10 +849,6 @@
       const timer=setTimeout(()=>controller.abort(),timeoutMs);
       try{
         const headers={'Content-Type':'application/json'};
-        // Only send an Authorization header when a real key is present.
-        // Sending "Bearer undefined/null/empty" caused the API to reject
-        // requests even when a server-side GROQ_API_KEY was configured.
-        if(groqApiKey && groqApiKey!=='undefined' && groqApiKey!=='null') headers.Authorization='Bearer '+groqApiKey;
         const r=await fetch('/api/chat',{
           method:'POST',
           headers,
@@ -775,7 +859,6 @@
         if(!r.ok){
           const err=new Error(data?.error?.message||data?.error||('API error '+r.status));
           err.status=r.status; err.data=data;
-          // 401 means bad/missing key: let caller prompt instead of spinning.
           if(r.status===401 || r.status===404 || r.status===501 || (r.status>=400 && r.status<500 && r.status!==408 && r.status!==429)){ err.noRetry=true; throw err; }
           last=err;
         } else return {r,data};
@@ -788,6 +871,41 @@
       if(attempt===0 && !(last && (last.status===401 || last.noRetry))) await new Promise(r=>setTimeout(r,600));
     }
     throw last||new Error('Request failed');
+  }
+  async function postChat(body, timeoutMs=50000, signal=null, hooks=null){
+    let directErr=null;
+    let hasDirect=false;
+    if(Router){
+      try{ hasDirect=Router.hasAnyKey(Router.loadConfig()); }catch(e){ hasDirect=false; }
+    }
+    if(hasDirect){
+      try{
+        const res=await postDirectRouter(body, timeoutMs, signal, hooks);
+        if(hooks && typeof hooks.onStreamReset==='function'){ /* final answer replaces streamed text */ }
+        return res;
+      }catch(e){
+        if(e && e.userStopped) throw e;
+        if(signal && signal.aborted){ const u=new Error('Stopped.'); u.userStopped=true; throw u; }
+        directErr=e;
+      }
+    }
+    try{
+      const res=await postServerChat(body, timeoutMs, signal);
+      lastRouteInfo={providerId:'server', providerLabel:(res.data && res.data.provider)||'Server fallback', model:(res.data && res.data.model)||'', attempts:[]};
+      updateModePill();
+      return res;
+    }catch(e){
+      if(signal && signal.aborted){ const u=new Error('Stopped.'); u.userStopped=true; throw u; }
+      if(directErr){
+        const err=new Error(directErr.message||'All AI provider attempts failed.');
+        err.status=directErr.status||502;
+        err.kind=directErr.kind||'router';
+        err.attempts=directErr.attempts||[];
+        err.data=Object.assign({}, directErr.data||{}, { attempts:directErr.attempts||[] });
+        throw err;
+      }
+      throw e;
+    }
   }
 
   function autoGrow(){ if(!input) return; input.style.height='auto'; input.style.height=Math.min(120,Math.max(30,input.scrollHeight))+'px'; }
@@ -853,18 +971,29 @@
         supported:['create_rig_layer','select_layer','add_frame','duplicate_frame','set_frame','set_fps','preset_animation','motion_path','keyframe_pose','interpolate_rig','camera_key','camera_clear','shake','flash','debris','add_window','add_popup','caption','play','stop']
       }
     };
+    let lastPaint=0, streamedText='';
+    const onStream=(fullText)=>{
+      fullText=String(fullText||'');
+      if(!fullText) return;
+      const trimmed=fullText.replace(/^\s+/,'');
+      // Hold raw JSON action envelopes until the final answer (no partial JSON flashing).
+      if(trimmed.charAt(0)==='{') return;
+      const now=Date.now();
+      if(now-lastPaint<70 && fullText.length-streamedText.length<500) return;
+      lastPaint=now; streamedText=fullText;
+      pending._rawText=fullText;
+      pending.innerHTML=renderRich(fullText);
+      pending.classList.remove('ai-plain');
+      log.scrollTop=log.scrollHeight;
+    };
+    const onStatus=(st)=>{
+      try{
+        if(st && st.phase==='try' && st.providerLabel) setPillText(st.providerLabel+' · '+st.model+'…');
+        else if(st && st.phase==='fail') setPillText('Failover: '+st.providerLabel+' ('+(st.kind||'error')+')…');
+      }catch(e){}
+    };
     try{
-      let res;
-      try{ res=await postChat(body,50000,activeAbort.signal); }
-      catch(e){
-        if(e.status===401){
-          // Missing/invalid/stale key: clear and prompt once.
-          groqApiKey='';
-          groqApiKey=(window.prompt('Enter your Groq API key for online AI (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
-          if(!groqApiKey){ setMsgText(pending,'Online AI needs a Groq API key. Built-in local actions still work.'); markLastAnswer(pending, s); return; }
-          res=await postChat(body,50000,activeAbort.signal);
-        } else throw e;
-      }
+      const res=await postChat(body,65000,activeAbort.signal,{onDelta:onStream,onStatus});
       const {data}=res;
       let reply = (data && data.reply) ? String(data.reply) : '';
       let actions = Array.isArray(data?.actions) ? data.actions : null;
@@ -874,18 +1003,31 @@
         try{ const results=runActions(actions); actionReport = "\n\nActions executed:\n- " + results.join('\n- '); }
         catch(e){ actionReport = "\n\nAction execution error: " + (e.message||e); }
       }
-      const finalReply = (reply || localAnswer(s)) + actionReport;
+      let finalReply = (reply || localAnswer(s)) + actionReport;
+      if(data && data.truncated) finalReply += "\n\n_Note: the provider stopped at its token limit; the answer above may be incomplete. Ask \"continue\" for the rest._";
       setMsgText(pending, finalReply);
       markLastAnswer(pending, s);
       addSuggestions(suggestionsFor(s, finalReply));
       remember(s,finalReply);
+      updateModePill();
     }catch(err){
-      if(err && err.userStopped){ setMsgText(pending,'Stopped generating.'); markLastAnswer(pending, s); return; }
-      if(err && err.status===401) groqApiKey='';
+      if(err && err.userStopped){ setMsgText(pending,'Stopped generating.'); markLastAnswer(pending, s); updateModePill(); return; }
+      if(err && (err.status===401 || err.kind==='auth' || err.kind==='no_key')){
+        setMsgText(pending,'Online AI needs a valid provider API key. Open the **key button** in the AI panel header, add a key for Groq, Google AI Studio, OpenRouter, Alibaba, OpenCode or a custom OpenAI-compatible endpoint, then press **Regenerate**.' + (err.message ? '\n\n(' + err.message + ')' : ''));
+        openProvidersPanel('Add or fix an API key, then press Regenerate.');
+        markLastAnswer(pending, s);
+        updateModePill();
+        return;
+      }
       const fallback = localAnswer(s);
-      setMsgText(pending, fallback + "\n\n(Online AI unavailable: " + (err && err.message ? err.message : 'request failed') + ". Using built-in local assistant.)");
+      let note = (err && err.message) ? err.message : 'request failed';
+      if(err && Array.isArray(err.attempts) && err.attempts.length){
+        note += ' Tried: ' + err.attempts.slice(-4).map(a=>(a.provider||a.providerId)+'/'+a.model+' ('+(a.kind||'error')+')').join(', ');
+      }
+      setMsgText(pending, fallback + "\n\n(Online AI unavailable: " + note + ". Using built-in local assistant.)");
       markLastAnswer(pending, s);
       remember(s,fallback);
+      updateModePill();
     }finally{
       asking=false;
       activeAbort=null;
@@ -895,23 +1037,329 @@
 
   window.generateDirectorPlan = async function(promptText){
     const direction = "Creative direction (stick to this): short, wordless stickman story mixing action, comedy, and a clear everyday problem. Make the idea instantly clear (familiar situation + visual twist). Give characters distinct colors/behavior. Weighty movement (windup, sharp impact, reaction); screen shake/dust sparingly. Escalate: small problem -> harder complication -> clever payoff/reversal. Keep concise/readable (no long intro; movement/visual cues carry story). Format: 30-60s = familiar problem -> funny/surprising escalation -> clever resolution -> loopable ending or simple viewer question. Prefer repeatable themes (science/what-if, history, everyday comedy) with action as visual style.";
-    const call=async()=>{
-      const {data}=await postChat({message:direction + "\n\nUser scene idea: " + promptText,mode:'director_plan'},50000);
-      return data;
-    };
     let data;
-    try{ data=await call(); }
-    catch(e){
-      if(e && e.status===401){
-        groqApiKey='';
-        groqApiKey=(window.prompt('Enter your Groq API key for AI Director (or configure GROQ_API_KEY in Vercel). The key stays in this tab only.')||'').trim();
-        if(!groqApiKey) throw new Error('No Groq API key provided.');
-        data=await call();
-      } else throw e;
+    try{
+      const res=await postChat({message:direction + "\n\nUser scene idea: " + promptText, mode:'director_plan'},65000,null,{onStatus:(st)=>{ try{ if(st && st.phase==='try' && st.providerLabel) setPillText(st.providerLabel+' · '+st.model+'…'); }catch(e){} }});
+      data=res.data;
+    }catch(e){
+      if(e && (e.status===401 || e.kind==='auth' || e.kind==='no_key')){
+        openProvidersPanel('Add or fix an API key for online Director plans, or use Load Sample Plan.');
+        throw new Error('Online AI needs a valid provider API key. Open the AI providers panel and add a key, or use Load Sample Plan.');
+      }
+      throw e;
     }
     if(!data || !data.plan || !Array.isArray(data.plan.steps)) throw new Error('AI returned an invalid director plan.');
     return data.plan;
   };
+
+  /* ---------- AI providers panel (multi-provider keys, discovery, auto routing) ---------- */
+  let provOpen=false;
+  let draftCustomSeq=0;
+  const draftCustoms=[];
+  function getModePillEl(){ return panel.querySelector('.ai-mode-pill'); }
+  function setPillText(text){ const el=getModePillEl(); if(el){ el.textContent=text; el.title=text; } }
+  function updateModePill(){
+    if(!Router){ setPillText('Local only'); return; }
+    let cfg=null; try{ cfg=Router.loadConfig(); }catch(e){}
+    if(!cfg){ setPillText('Local only'); return; }
+    const active=Router.configuredProviders(cfg);
+    if(lastRouteInfo && lastRouteInfo.providerLabel && lastRouteInfo.model){
+      setPillText(lastRouteInfo.providerLabel+(lastRouteInfo.free?' · free':'')+' · '+lastRouteInfo.model);
+      const el=getModePillEl(); if(el) el.title='Active AI provider (auto-routed). Click the key button to manage providers.';
+      return;
+    }
+    if(active.length){ setPillText('Auto · '+active.length+' provider'+(active.length===1?'':'s')); }
+    else setPillText('Local only');
+  }
+  function setProvStatus(msg, kind){
+    const el=document.getElementById('aiProvStatus'); if(!el) return;
+    el.textContent=msg||'';
+    el.dataset.kind=kind||'info';
+  }
+  function ensureProvidersPanel(){
+    let p=document.getElementById('aiProvidersPanel');
+    if(p) return p;
+    p=document.createElement('div');
+    p.id='aiProvidersPanel';
+    p.setAttribute('role','dialog');
+    p.setAttribute('aria-label','AI providers and API keys');
+    p.style.display='none';
+    p.innerHTML='<div class="ai-prov-head"><strong>AI providers</strong><button type="button" class="ai-icon-btn" id="aiProvClose" aria-label="Close AI providers" title="Close">✕</button></div>'
+      +'<div class="ai-prov-note">Add API keys for one or more providers. Keys stay in this browser (localStorage) and are never saved in project files. <b>Auto</b> routing discovers free / high-capability models, prefers healthy rate limits and fails over on 429 / quota errors.</div>'
+      +'<div id="aiProvStatus" class="ai-prov-status" role="status" aria-live="polite"></div>'
+      +'<div id="aiProvList" class="ai-prov-list"></div>'
+      +'<div class="ai-prov-actions"><button type="button" id="aiProvAddCustom">+ Custom OpenAI-compatible endpoint</button><button type="button" id="aiProvDiscoverAll">Discover all models</button><button type="button" id="aiProvClear">Clear all keys</button></div>'
+      +'<div class="ai-prov-pref-row"><label for="aiProvModelSel">Preferred model</label><select id="aiProvModelSel"></select></div>'
+      +'<div class="ai-prov-foot" id="aiProvSummary"></div>';
+    panel.appendChild(p);
+    p.querySelector('#aiProvClose').onclick=()=>closeProvidersPanel();
+    p.querySelector('#aiProvDiscoverAll').onclick=()=>discoverAllProviders();
+    p.querySelector('#aiProvClear').onclick=()=>{
+      if(!Router) return;
+      const cfg=Router.createDefaultConfig();
+      Router.saveConfig(cfg); Router.resetHealth();
+      lastRouteInfo=null;
+      draftCustoms.length=0;
+      renderProvidersList();
+      updateModePill();
+      setProvStatus('All API keys and custom endpoints cleared from this browser.','ok');
+      toast('AI provider keys cleared');
+    };
+    p.querySelector('#aiProvAddCustom').onclick=()=>{
+      draftCustoms.push({ id:'__draft_'+(++draftCustomSeq), label:'', baseUrl:'', key:'', enabled:true });
+      renderProvidersList();
+      setProvStatus('Enter a label and base URL for the custom OpenAI-compatible endpoint, then click Save & discover.','info');
+    };
+    const sel=p.querySelector('#aiProvModelSel');
+    sel.onchange=()=>{
+      if(!Router) return;
+      let cfg=Router.loadConfig();
+      const v=sel.value||'';
+      if(!v){ cfg=Router.setPreferred(cfg,'',''); }
+      else { const parts=v.split('|||'); cfg=Router.setPreferred(cfg, parts[0]||'', parts.slice(1).join('|||')); }
+      Router.saveConfig(cfg);
+      lastRouteInfo=null;
+      updateModePill();
+      setProvStatus(v?('Preferred model pinned: '+sel.options[sel.selectedIndex].textContent):'Preferred model: Auto (best healthy free model).','info');
+    };
+    return p;
+  }
+  function providerRowModelsText(p){
+    const models=(p.models && p.models.length)?p.models:((Router.DEFAULT_MODELS[p.id]||[]).map(id=>({id,score:0,free:p.freeTier})));
+    const free=models.filter(m=>m.free!==false).length;
+    const best=models.slice().sort((a,b)=>(Number(b.score)||0)-(Number(a.score)||0))[0];
+    const src=p.discoveredAt?('discovered '+Math.max(0,Math.round((Date.now()-p.discoveredAt)/60000))+'m ago'):'built-in fallback list';
+    const healthy=models.filter(m=>Router.isHealthy(p.id,m.id)).length;
+    return models.length+' model'+(models.length===1?'':'s')+' · '+free+' free · '+healthy+' healthy · '+src+(best?(' · best: '+best.id):'');
+  }
+  function buildProviderRow(p, isDraft){
+    const row=document.createElement('div');
+    row.className='ai-prov-row'+(p.custom?' custom':'')+(isDraft?' draft':'');
+    row.dataset.provider=p.id;
+    const badge=p.custom?'CUSTOM':(p.freeTier?'FREE TIER':'PAID/FREE MIX');
+    const docs=p.docs?(' <a href="'+escHtml(p.docs)+'" target="_blank" rel="noopener noreferrer">Get key</a>'):'';
+    const head=document.createElement('div');
+    head.className='ai-prov-row-head';
+    head.innerHTML='<label class="ai-prov-toggle"><input type="checkbox" class="ai-prov-enabled"'+(p.enabled!==false?' checked':'')+'> <strong>'+escHtml(p.label)+'</strong></label>'
+      +'<span class="ai-prov-badge">'+badge+'</span>'+docs;
+    row.appendChild(head);
+    const fields=document.createElement('div');
+    fields.className='ai-prov-fields';
+    let html='';
+    if(p.custom){
+      html+='<input type="text" class="ai-prov-label" placeholder="Label (e.g. LM Studio / vLLM)" value="'+escHtml(p.label==='Custom endpoint'&&isDraft?'':p.label)+'" aria-label="Custom provider label">';
+      html+='<input type="text" class="ai-prov-base" placeholder="Base URL (https://host/v1)" value="'+escHtml(p.baseUrl||'')+'" aria-label="OpenAI-compatible base URL">';
+    }
+    html+='<input type="password" class="ai-prov-key" placeholder="Paste API key" autocomplete="off" spellcheck="false" value="'+escHtml(p.key||'')+'" aria-label="'+escHtml(p.label)+' API key">';
+    html+='<button type="button" class="ai-prov-save" title="Save key and fetch the live model list">'+(isDraft?'Save &amp; discover':'Save &amp; discover')+'</button>';
+    if(p.custom && !isDraft) html+='<button type="button" class="ai-prov-remove" title="Remove this custom endpoint">Remove</button>';
+    if(isDraft) html+='<button type="button" class="ai-prov-cancel" title="Discard this draft">Cancel</button>';
+    fields.innerHTML=html;
+    row.appendChild(fields);
+    if(!isDraft){
+      const info=document.createElement('div');
+      info.className='ai-prov-models';
+      info.textContent=providerRowModelsText(p);
+      row.appendChild(info);
+    }
+    return row;
+  }
+  function collectRowState(rowEl){
+    const get=sel=>{ const el=rowEl.querySelector(sel); return el?el.value:''; };
+    return {
+      key:get('.ai-prov-key').trim(), baseUrl:get('.ai-prov-base').trim(), label:get('.ai-prov-label').trim(),
+      enabled:!!(rowEl.querySelector('.ai-prov-enabled') && rowEl.querySelector('.ai-prov-enabled').checked)
+    };
+  }
+  function persistRow(rowEl){
+    if(!Router) return null;
+    const id=rowEl.dataset.provider;
+    if(id.indexOf('__draft')===0) return null;
+    let cfg=Router.loadConfig();
+    const st=collectRowState(rowEl);
+    const existing=Router.findProviderConfig(cfg,id);
+    if(!existing) return cfg;
+    if(existing.custom){
+      if(!st.baseUrl || !/^https?:\/\//i.test(st.baseUrl)) return cfg;
+      cfg.custom=cfg.custom.map(c=>{
+        if(c.id!==id) return c;
+        return Object.assign({}, c, { key:st.key, enabled:st.enabled, baseUrl:st.baseUrl, label:st.label||c.label||'Custom endpoint' });
+      });
+    } else {
+      cfg=Router.setProviderKey(cfg,id,st.key);
+      cfg=Router.setProviderEnabled(cfg,id,st.enabled);
+      cfg=Router.setProviderBaseUrl(cfg,id,st.baseUrl);
+    }
+    Router.saveConfig(cfg);
+    lastRouteInfo=null;
+    updateModePill();
+    const info=rowEl.querySelector('.ai-prov-models');
+    const updated=Router.findProviderConfig(cfg,id);
+    if(info && updated) info.textContent=providerRowModelsText(updated);
+    renderProvSummary(cfg);
+    return cfg;
+  }
+  function renderProvSummary(cfg){
+    const el=document.getElementById('aiProvSummary'); if(!el||!Router) return;
+    const cfg2=cfg||Router.loadConfig();
+    const all=Router.allProviderConfigs(cfg2);
+    const configured=all.filter(p=>p.enabled && p.key);
+    const modelCount=configured.reduce((n,p)=>n+((p.models&&p.models.length)?p.models.length:((Router.DEFAULT_MODELS[p.id]||[]).length)),0);
+    const healthy=configured.reduce((n,p)=>n+((p.models&&p.models.length)?p.models.filter(m=>Router.isHealthy(p.id,m.id)).length:((Router.DEFAULT_MODELS[p.id]||[]).filter(id=>Router.isHealthy(p.id,id)).length)),0);
+    el.textContent=configured.length?('Routing pool: '+configured.length+' provider'+(configured.length===1?'':'s')+' · '+modelCount+' models · '+healthy+' healthy · order: preferred > healthy > free > capability'):'No provider keys yet — AI uses the built-in local assistant (and the server fallback when deployed).';
+  }
+  function renderPreferredSelect(cfg){
+    const sel=document.getElementById('aiProvModelSel'); if(!sel||!Router) return;
+    const cfg2=cfg||Router.loadConfig();
+    const cur=cfg2.preferred?((cfg2.preferred.providerId||'')+'|||'+(cfg2.preferred.model||'')):'';
+    let html='<option value="">Auto — best healthy free model</option>';
+    Router.allProviderConfigs(cfg2).forEach(p=>{
+      if(!p.key) return;
+      const models=(p.models && p.models.length)?p.models:((Router.DEFAULT_MODELS[p.id]||[]).map(id=>({id,free:p.freeTier,score:0})));
+      if(!models.length) return;
+      html+='<optgroup label="'+escHtml(p.label)+'">';
+      models.forEach(m=>{
+        const id=m.id||m.model||String(m);
+        const free=(typeof m.free==='boolean')?m.free:!!p.freeTier;
+        html+='<option value="'+escHtml(p.id+'|||'+id)+'"'+(cur===p.id+'|||'+id?' selected':'')+'>'+escHtml(id+(free?' (free)':''))+'</option>';
+      });
+      html+='</optgroup>';
+    });
+    sel.innerHTML=html;
+  }
+  function bindProviderRow(rowEl){
+    const id=rowEl.dataset.provider;
+    const isDraft=id.indexOf('__draft')===0;
+    rowEl.querySelectorAll('.ai-prov-key, .ai-prov-base, .ai-prov-label, .ai-prov-enabled').forEach(el=>{
+      if(isDraft) return;
+      el.addEventListener('change',()=>persistRow(rowEl));
+    });
+    const saveBtn=rowEl.querySelector('.ai-prov-save');
+    if(saveBtn) saveBtn.onclick=async()=>{
+      if(!Router) return;
+      if(isDraft){
+        const st=collectRowState(rowEl);
+        if(!st.baseUrl || !/^https?:\/\//i.test(st.baseUrl)){ setProvStatus('Custom endpoint needs a base URL starting with http:// or https://','err'); return; }
+        let cfg=Router.loadConfig();
+        try{ cfg=Router.addCustomProvider(cfg, { label:st.label||'Custom endpoint', baseUrl:st.baseUrl, key:st.key, enabled:st.enabled }); }
+        catch(e){ setProvStatus((e&&e.message)||'Could not add endpoint.','err'); return; }
+        Router.saveConfig(cfg);
+        // remember the new id before the draft row is removed
+        const added=cfg.custom[cfg.custom.length-1];
+        const draftIndex=draftCustoms.findIndex(d=>d.id===id);
+        if(draftIndex>=0) draftCustoms.splice(draftIndex,1);
+        lastRouteInfo=null;
+        await discoverProvider(added.id);
+        return;
+      }
+      persistRow(rowEl);
+      await discoverProvider(id);
+    };
+    const removeBtn=rowEl.querySelector('.ai-prov-remove');
+    if(removeBtn) removeBtn.onclick=()=>{
+      if(!Router) return;
+      let cfg=Router.removeCustomProvider(Router.loadConfig(), id);
+      Router.saveConfig(cfg);
+      lastRouteInfo=null;
+      renderProvidersList();
+      updateModePill();
+      setProvStatus('Custom endpoint removed.','info');
+    };
+    const cancelBtn=rowEl.querySelector('.ai-prov-cancel');
+    if(cancelBtn) cancelBtn.onclick=()=>{
+      const idx=draftCustoms.findIndex(d=>d.id===id);
+      if(idx>=0) draftCustoms.splice(idx,1);
+      renderProvidersList();
+    };
+  }
+  function renderProvidersList(){
+    const list=document.getElementById('aiProvList'); if(!list||!Router) return;
+    const cfg=Router.loadConfig();
+    list.replaceChildren();
+    Router.allProviderConfigs(cfg).forEach(p=>{
+      const row=buildProviderRow(p,false);
+      bindProviderRow(row);
+      list.appendChild(row);
+    });
+    draftCustoms.forEach(d=>{
+      const row=buildProviderRow({ id:d.id, label:d.label||'Custom endpoint', baseUrl:d.baseUrl, key:d.key, enabled:true, custom:true, freeTier:false, docs:'', models:[] }, true);
+      bindProviderRow(row);
+      list.appendChild(row);
+    });
+    renderPreferredSelect(cfg);
+    renderProvSummary(cfg);
+  }
+  async function discoverProvider(id){
+    if(!Router) return;
+    const list=document.getElementById('aiProvList');
+    const row=list?list.querySelector('.ai-prov-row[data-provider="'+id+'"]'):null;
+    const btn=row?row.querySelector('.ai-prov-save'):null;
+    if(btn){ btn.disabled=true; btn.textContent='Discovering…'; }
+    setProvStatus('Discovering models for '+id+'…','info');
+    try{
+      const r=await Router.discoverModels(id, Router.loadConfig());
+      lastRouteInfo=null;
+      renderProvidersList();
+      setProvStatus(r.providerLabel+': discovered '+r.modelCount+' model'+(r.modelCount===1?'':'s')+' ('+r.freeCount+' free). Best pick: '+(r.best?r.best.id:'none'),'ok');
+      updateModePill();
+      toast('Models discovered for '+r.providerLabel);
+    }catch(e){
+      setProvStatus((e&&e.message)||'Model discovery failed.','err');
+      if(btn){ btn.disabled=false; btn.textContent='Save & discover'; }
+      updateModePill();
+    }
+  }
+  async function discoverAllProviders(){
+    if(!Router) return;
+    const btn=document.getElementById('aiProvDiscoverAll');
+    if(btn) btn.disabled=true;
+    setProvStatus('Discovering models for all configured providers…','info');
+    try{
+      const r=await Router.discoverAll(Router.loadConfig());
+      lastRouteInfo=null;
+      renderProvidersList();
+      updateModePill();
+      const okList=r.results.filter(x=>x.ok), bad=r.results.filter(x=>!x.ok);
+      let msg='Discovery finished: '+okList.length+' provider'+(okList.length===1?'':'s')+' updated';
+      if(okList.length) msg+=' ('+okList.map(x=>x.providerLabel+': '+x.modelCount+'/'+x.freeCount+' free').join('; ')+')';
+      if(bad.length) msg+=' · errors: '+bad.map(x=>x.providerLabel+' — '+x.error).join('; ');
+      setProvStatus(msg, bad.length?'err':'ok');
+    }catch(e){
+      setProvStatus((e&&e.message)||'Discovery failed.','err');
+    }finally{ if(btn) btn.disabled=false; }
+  }
+  function openProvidersPanel(msg){
+    panel.classList.add('show'); btn.setAttribute('aria-expanded','true');
+    const p=ensureProvidersPanel();
+    provOpen=true;
+    p.style.display='flex';
+    const provBtn=document.getElementById('aiProvidersBtn');
+    if(provBtn) provBtn.setAttribute('aria-expanded','true');
+    renderProvidersList();
+    if(msg) setProvStatus(msg,'info');
+    updateModePill();
+  }
+  function closeProvidersPanel(){
+    const p=document.getElementById('aiProvidersPanel');
+    if(p) p.style.display='none';
+    provOpen=false;
+    const provBtn=document.getElementById('aiProvidersBtn');
+    if(provBtn) provBtn.setAttribute('aria-expanded','false');
+    updateModePill();
+  }
+  function initProvidersUI(){
+    const headActions=panel.querySelector('.ai-head-actions');
+    if(headActions && !document.getElementById('aiProvidersBtn')){
+      const pb=document.createElement('button');
+      pb.type='button'; pb.id='aiProvidersBtn'; pb.className='ai-icon-btn';
+      pb.title='AI providers & API keys'; pb.setAttribute('aria-label','AI providers and API keys'); pb.setAttribute('aria-expanded','false');
+      pb.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>';
+      pb.onclick=(e)=>{ e.stopPropagation(); if(provOpen) closeProvidersPanel(); else openProvidersPanel(''); };
+      headActions.insertBefore(pb, headActions.firstChild);
+    }
+    ensureProvidersPanel();
+    updateModePill();
+  }
 
   function showWelcome(){
     addMsg("Hi, I'm **Flipbook AI** — your studio copilot.\n\n### What I can do\n- **Answer questions** about drawing, layers, rigs, camera, timeline and exports\n- **Run actions** like creating jump / punch / walk rig animations, camera shake, flash and motion paths\n- **Explain procedural scenes** imported from scene-script JSON or rig-spec JSON, including their dock and read-only guard\n- **Review this project** for bugs, gaps and quality issues\n- **Read your live project state** (canvas, FPS, frames, scenes, layers, current tool)\n\nTry a suggestion below or just type your question.",'bot');
@@ -959,6 +1407,10 @@
   };
   panel.querySelectorAll('#aiChips button[data-q]').forEach(b=>b.onclick=()=>ask(b.dataset.q));
 
+  initProvidersUI();
+  // Read-only render helpers for diagnostics/tests (no state changes).
+  window.__aiRenderRich=renderRich;
+  window.__aiSanitizeSvg=sanitizeSvg;
   // Restore the last chat from this browser (localStorage), if any.
   (function restoreChat(){
     let raw=null; try{ raw=localStorage.getItem(CHAT_KEY); }catch(e){}
