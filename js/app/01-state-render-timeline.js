@@ -658,9 +658,10 @@ const FX_STACK_DEFAULTS={
   blur:{r:6}, chroma:{shift:3}, adjust:{sat:100,hue:0,bri:100,con:100,inv:false},
   glow:{r:18,color:'#7df9ff',passes:1}, shadow:{dx:6,dy:6,blur:5,color:'#000000',alpha:0.6},
   bevel:{size:2,hi:'#ffffff',lo:'#000000'}, gglow:{r:18,c1:'#7df9ff',c2:'#ff5fc7'},
-  tint:{color:'#ff6600',amt:50}, advcolor:{rm:1,gm:1,bm:1,am:1,ro:0,go:0,bo:0,ao:0}
+  tint:{color:'#ff6600',amt:50}, advcolor:{rm:1,gm:1,bm:1,am:1,ro:0,go:0,bo:0,ao:0},
+  mblur:{amt:8,angle:0}
 };
-const FX_STACK_LABELS={blur:'Blur',chroma:'Chroma',adjust:'Color adjust',glow:'Glow',shadow:'Drop shadow',bevel:'Bevel',gglow:'Gradient glow',tint:'Tint',advcolor:'Advanced color'};
+const FX_STACK_LABELS={blur:'Blur',chroma:'Chroma',adjust:'Color adjust',glow:'Glow',shadow:'Drop shadow',bevel:'Bevel',gglow:'Gradient glow',tint:'Tint',advcolor:'Advanced color',mblur:'Motion blur'};
 function fxClampNum(v,min,max,def){const n=+v;return Number.isFinite(n)?Math.max(min,Math.min(max,n)):def;}
 function fxColor(v,def){v=String(v||'');if(/^#[0-9a-f]{6}$/i.test(v))return v.toLowerCase();if(/^#[0-9a-f]{3}$/i.test(v))return ('#'+v[1]+v[1]+v[2]+v[2]+v[3]+v[3]).toLowerCase();return def;}
 function fxNormalizeItem(it,idx){
@@ -676,6 +677,7 @@ function fxNormalizeItem(it,idx){
   else if(type==='gglow'){o.r=fxClampNum(it.r,0,80,d.r);o.c1=fxColor(it.c1,d.c1);o.c2=fxColor(it.c2,d.c2);}
   else if(type==='tint'){o.color=fxColor(it.color,d.color);o.amt=fxClampNum(it.amt,0,100,d.amt);}
   else if(type==='advcolor'){o.rm=fxClampNum(it.rm,0,2,d.rm);o.gm=fxClampNum(it.gm,0,2,d.gm);o.bm=fxClampNum(it.bm,0,2,d.bm);o.am=fxClampNum(it.am,0,2,d.am);o.ro=fxClampNum(it.ro,-255,255,d.ro);o.go=fxClampNum(it.go,-255,255,d.go);o.bo=fxClampNum(it.bo,-255,255,d.bo);o.ao=fxClampNum(it.ao,-255,255,d.ao);}
+  else if(type==='mblur'){o.amt=fxClampNum(it.amt,0,50,d.amt);o.angle=fxClampNum(it.angle,-360,360,d.angle);}
   return o;
 }
 function fxStackNormalizeList(list){return Array.isArray(list)?list.map(fxNormalizeItem).filter(Boolean):[];}
@@ -775,6 +777,14 @@ function fxStackApplyStack(m,src,list){
         d.putImageData(img,0,0);
       }catch(_){ }
       cur=dst;
+    }else if(it.type==='mblur'){
+      const amt=Math.max(0,+it.amt||0);
+      if(amt>0){
+        const a=(+it.angle||0)*Math.PI/180,dx=Math.cos(a)*amt,dy=Math.sin(a)*amt,n=Math.max(2,Math.ceil(amt/2));
+        for(let k=n;k>=1;k--){d.globalAlpha=0.5*(0.12+0.5*(1-k/n));d.drawImage(cur,dx*k,dy*k);}
+        d.globalAlpha=1;d.drawImage(cur,0,0);
+      }else d.drawImage(cur,0,0);
+      cur=dst;
     }
   }
   return cur;
@@ -850,12 +860,12 @@ window.__fxStackAfterEdit=function(m,rebuild){
   if(typeof save==='function')save();
 };
 function fxStackParamHtml(it,keyed){
-  const num=(key,label,min,max,step)=>{
-    const hasKey=!!(keyed&&Object.prototype.hasOwnProperty.call(keyed,key));
-    return `<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="number" data-fx-key="${key}" min="${min}" max="${max}" step="${step||1}" value="${it[key]}" style="width:48px"><button type="button" class="fxKeyBtn${hasKey?' on':''}" data-fx-act="key" data-fx-param="${key}" title="${hasKey?'Remove filter keyframe at this frame':'Keyframe '+label+' at current frame'}" style="padding:0 3px;line-height:1;color:${hasKey?'#ffd166':'var(--mu)'}">&#9670;</button></label>`;
-  };
-  const col=(key,label)=>`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="color" data-fx-key="${key}" value="${it[key]}"></label>`;
+  const hasKey=(key)=>!!(keyed&&Object.prototype.hasOwnProperty.call(keyed,key));
+  const keyBtn=(key,label)=>{const on=hasKey(key);return `<button type="button" class="fxKeyBtn${on?' on':''}" data-fx-act="key" data-fx-param="${key}" title="${on?'Remove filter keyframe at this frame':'Keyframe '+label+' at current frame'}" style="padding:0 3px;line-height:1;color:${on?'#ffd166':'var(--mu)'}">&#9670;</button>`;};
+  const num=(key,label,min,max,step)=>`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="number" data-fx-key="${key}" min="${min}" max="${max}" step="${step||1}" value="${it[key]}" style="width:48px">${keyBtn(key,label)}</label>`;
+  const col=(key,label)=>{const val=(hasKey(key)&&keyed[key])?keyed[key]:it[key];return `<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)">${label}<input type="color" data-fx-key="${key}" value="${val}">${keyBtn(key,label)}</label>`;};
   if(it.type==='blur')return num('r','Radius',0,40,1);
+  if(it.type==='mblur')return num('amt','Amt',0,50,1)+num('angle','Angle°',-360,360,1);
   if(it.type==='chroma')return num('shift','Shift',0,30,1);
   if(it.type==='adjust')return num('sat','Sat',0,200,1)+num('hue','Hue',-180,180,1)+num('bri','Bri',0,200,1)+num('con','Con',0,200,1)+`<label style="display:flex;align-items:center;gap:2px;font-size:11px;color:var(--mu)"><input type="checkbox" data-fx-key="inv" ${it.inv?'checked':''}>Inv</label>`;
   if(it.type==='glow')return num('r','Radius',0,80,1)+col('color','Color')+num('passes','Passes',1,3,1);
@@ -885,13 +895,15 @@ window.__renderFilterStackUI=function(){
           if(!k||+k.f!==+cur.f||!k.props)continue;
           for(const pk in k.props){
             const mfx=/^fx\.(.+)\.([A-Za-z0-9_]+)$/.exec(pk);
-            if(!mfx||k.props[pk]==null||!Number.isFinite(+k.props[pk]))continue;
-            (keyedFx[mfx[1]]=keyedFx[mfx[1]]||{})[mfx[2]]=+k.props[pk];
+            if(!mfx||k.props[pk]==null)continue;
+            const kv=k.props[pk];
+            if(Number.isFinite(+kv)){ (keyedFx[mfx[1]]=keyedFx[mfx[1]]||{})[mfx[2]]=+kv; }
+            else if(typeof kv==='string'&&window.AvaFxParity&&AvaFxParity.isColorValue(kv)){ (keyedFx[mfx[1]]=keyedFx[mfx[1]]||{})[mfx[2]]=kv; }
           }
         }
       }
     }catch(_){}
-    host.innerHTML=st.map((it,idx)=>`<div class="fxStackRow" data-idx="${idx}" data-fx-id="${esc(it.id)}" data-fx-type="${it.type}" style="border:1px solid rgba(128,128,128,.28);border-radius:4px;padding:3px 4px;display:flex;flex-direction:column;gap:3px">
+    host.innerHTML=st.map((it,idx)=>`<div class="fxStackRow" draggable="true" data-idx="${idx}" data-fx-id="${esc(it.id)}" data-fx-type="${it.type}" style="border:1px solid rgba(128,128,128,.28);border-radius:4px;padding:3px 4px;display:flex;flex-direction:column;gap:3px">
       <div style="display:flex;align-items:center;gap:4px">
         <input type="checkbox" data-fx-act="toggle" ${it.on?'checked':''} title="Enable or disable filter">
         <span style="flex:1;font-size:12px;text-align:left">${idx+1}. ${FX_STACK_LABELS[it.type]||it.type}${it.on?'':' <span style="color:var(--mu)">(off)</span>'}</span>
@@ -913,12 +925,14 @@ window.__filterStackBindUI=function(){
     if(act==='key'){
       if(typeof cur==='undefined'||!cur)return;
       const item=list[idx],key=t.dataset.fxParam;
-      if(!item||!key||item[key]==null||!Number.isFinite(+item[key]))return;
+      const val=item&&key?item[key]:null;
+      const isCol=typeof val==='string'&&window.AvaFxParity&&AvaFxParity.isColorValue(val);
+      if(!item||!key||val==null||(!Number.isFinite(+val)&&!isCol))return;
       if(window.__procBlock&&window.__procBlock())return;
       const label=(FX_STACK_LABELS[item.type]||item.type)+' '+key;
       const has=!!(window.__tlFxParamKeyAt&&window.__tlFxParamKeyAt(cur.f,cur.l,item.id,key)!=null);
       if(has){ if(window.__tlRemoveFxParamKey)window.__tlRemoveFxParamKey(cur.f,cur.l,item.id,key,label); if(typeof flash==='function')flash('Filter key removed at frame '+(cur.f+1)); }
-      else { if(window.__tlSetFxParamKey)window.__tlSetFxParamKey(cur.f,cur.l,item.id,key,+item[key],label); if(typeof flash==='function')flash('Filter key set at frame '+(cur.f+1)); }
+      else { if(window.__tlSetFxParamKey)window.__tlSetFxParamKey(cur.f,cur.l,item.id,key,isCol?String(val):+val,label); if(typeof flash==='function')flash('Filter key set at frame '+(cur.f+1)); }
       if(window.__renderFilterStackUI)window.__renderFilterStackUI();
       if(typeof render==='function')render();
       return;
@@ -936,12 +950,20 @@ window.__filterStackBindUI=function(){
     const key=t.dataset.fxKey;const item=list[idx];item[key]=(t.type==='checkbox')?!!t.checked:(t.type==='color'?t.value:+t.value);
     list[idx]=fxNormalizeItem(item,idx);window.__fxStackAfterEdit(m,false);
     const rowNow=host.querySelector('.fxStackRow[data-fx-id="'+String(row.dataset.fxId).replace(/"/g,'')+'"]');if(rowNow){const ck=rowNow.querySelector('[data-fx-act="toggle"]');if(ck)ck.checked=!!list[idx].on;}
-    if(typeof cur!=='undefined'&&cur&&list[idx]&&t.type!=='checkbox'&&t.type!=='color'&&Number.isFinite(+list[idx][key])&&window.__tlSetFxParamKey){
-      const auto=!!(window.__autoKeyOn&&window.__autoKeyOn());
-      const keyed=!!(window.__tlFxParamKeyAt&&window.__tlFxParamKeyAt(cur.f,cur.l,list[idx].id,key)!=null);
-      if(auto||keyed)window.__tlSetFxParamKey(cur.f,cur.l,list[idx].id,key,+list[idx][key],(FX_STACK_LABELS[list[idx].type]||list[idx].type)+' '+key);
+    if(typeof cur!=='undefined'&&cur&&list[idx]&&t.type!=='checkbox'&&window.__tlSetFxParamKey){
+      const v=list[idx][key];
+      const isCol=t.type==='color'||(typeof v==='string'&&window.AvaFxParity&&AvaFxParity.isColorValue(v));
+      if(isCol||Number.isFinite(+v)){
+        const auto=!!(window.__autoKeyOn&&window.__autoKeyOn());
+        const keyed=!!(window.__tlFxParamKeyAt&&window.__tlFxParamKeyAt(cur.f,cur.l,list[idx].id,key)!=null);
+        if(auto||keyed)window.__tlSetFxParamKey(cur.f,cur.l,list[idx].id,key,isCol?String(v):+v,(FX_STACK_LABELS[list[idx].type]||list[idx].type)+' '+key);
+      }
     }
   });
+  host.addEventListener('dragstart',e=>{const row=e.target&&e.target.closest?e.target.closest('.fxStackRow'):null;if(!row)return;if(e.target.closest('input,button,select')){e.preventDefault();return;}host.__fxDragId=row.dataset.fxId;try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',row.dataset.fxId);}catch(_){}row.style.opacity='0.5';});
+  host.addEventListener('dragend',e=>{const row=e.target&&e.target.closest?e.target.closest('.fxStackRow'):null;if(row)row.style.opacity='';host.__fxDragId=null;Array.from(host.querySelectorAll('.fxStackRow')).forEach(r=>{r.style.borderColor='rgba(128,128,128,.28)';});});
+  host.addEventListener('dragover',e=>{const row=e.target&&e.target.closest?e.target.closest('.fxStackRow'):null;if(!row||!host.__fxDragId)return;e.preventDefault();try{if(e.dataTransfer)e.dataTransfer.dropEffect='move';}catch(_){}Array.from(host.querySelectorAll('.fxStackRow')).forEach(r=>{r.style.borderColor=(r===row?'#3e9fe8':'rgba(128,128,128,.28)');});});
+  host.addEventListener('drop',e=>{const row=e.target&&e.target.closest?e.target.closest('.fxStackRow'):null;const dragId=host.__fxDragId;if(!row||!dragId)return;e.preventDefault();const m=getM();if(!m)return;const list=fxStackEnsure(m);const from=list.findIndex(it=>it.id===dragId),to=list.findIndex(it=>it.id===row.dataset.fxId);host.__fxDragId=null;if(from<0||to<0||from===to){if(window.__renderFilterStackUI)window.__renderFilterStackUI();return;}if(window.__procBlock&&window.__procBlock())return;const moved=list.splice(from,1)[0];list.splice(to,0,moved);window.__fxStackAfterEdit(m,true);if(typeof flash==='function')flash('Filter reordered: '+(FX_STACK_LABELS[moved&&moved.type]||''));});
   const add=document.getElementById('fxStackAdd');if(add&&!add.dataset.fxBound){add.dataset.fxBound='1';add.onchange=()=>{
     const type=add.value;add.value='';if(!type)return;if(window.__procBlock&&window.__procBlock())return;const m=getM();if(!m)return;const list=fxStackEnsure(m);
     list.push(fxNormalizeItem({id:'fx_'+type+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,5),type,on:true},list.length));

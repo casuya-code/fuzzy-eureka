@@ -87,10 +87,10 @@ const FEATURES = [
   },
   {
     area: 'Filter stack, color/blend effects, saved FX presets, camera/VFX physics polish', queues: '29-33',
-    modules: ['js/app/07-stamps-fx-backdrops.js', 'js/app/12-deep-parity.js', 'js/app/29-ava-action-fx.js'],
-    manual: ['Filter stack (per layer, queue 29 pass 1 + filter animation pass 2 + queue 30 color pass 1)', 'Saved FX presets (queue 32 pass 2)', 'Layer FX (Blur / Chroma / Sat / Hue / Bright / Contrast / Tint / Invert)', 'VFX physics polish (queue 33 pass 2)', 'Blend'],
-    master: ['filter stack', 'bloom', 'VFX'], kb: ['filter', 'blend', 'vfx'],
-    node: [], browser: ['smoke_filter_stack.py', 'smoke_filter_anim.py', 'smoke_color_blend.py', 'smoke_fx_presets.py', 'smoke_fx_presets_pass2.py', 'test_vfx_physics_pass2.py']
+    modules: ['js/app/07-stamps-fx-backdrops.js', 'js/app/12-deep-parity.js', 'js/app/29-ava-action-fx.js', 'js/app/55-fx-stack-parity.js'],
+    manual: ['Filter stack (per layer, queue 29 pass 1 + filter animation pass 2 + queue 30 color pass 1 + pass 3)', 'Saved FX presets (queue 32 pass 2)', 'Layer FX (Blur / Chroma / Sat / Hue / Bright / Contrast / Tint / Invert)', 'VFX physics polish (queue 33 pass 2)', 'Blend'],
+    master: ['filter stack', 'color preset', 'motion blur', 'VFX'], kb: ['filter', 'blend', 'vfx', 'AvaFxParity'],
+    node: ['test_fx_svg_export.js'], browser: ['smoke_filter_stack.py', 'smoke_filter_anim.py', 'smoke_color_blend.py', 'smoke_fx_presets.py', 'smoke_fx_presets_pass2.py', 'smoke_fx_pass3.py', 'test_vfx_physics_pass2.py']
   },
   {
     area: 'Camera keys + 2.5D/3D layer transforms and depth parallax', queues: '31',
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-30.225')) errors.push('Master guide does not reference manual version 2026-12-30.225');
+  if (!master.includes('2026-12-30.226')) errors.push('Master guide does not reference manual version 2026-12-30.226');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

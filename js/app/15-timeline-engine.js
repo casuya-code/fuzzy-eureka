@@ -131,28 +131,38 @@
   }
   function fxPropKey(id, param) { return 'fx.' + String(id) + '.' + String(param); }
 
-  /* True when props carry at least one finite numeric fx.<id>.<param> value. */
+  function fxValIsColor(v) { return typeof v === 'string' && !!parseColor(v); }
+  function fxValIsNumeric(v) {
+    if (v == null || typeof v === 'boolean') return false;
+    if (typeof v === 'string') {
+      var sv = v.trim();
+      if (!sv || fxValIsColor(sv)) return false;
+    }
+    return Number.isFinite(+v);
+  }
+
+  /* True when props carry at least one finite numeric or color fx.<id>.<param> value. */
   function hasFxProps(p) {
     if (!p || typeof p !== 'object') return false;
     for (var k in p) {
       if (!Object.prototype.hasOwnProperty.call(p, k) || !isFxProp(k)) continue;
-      if (p[k] != null && Number.isFinite(+p[k])) return true;
+      if (fxValIsNumeric(p[k]) || fxValIsColor(p[k])) return true;
     }
     return false;
   }
 
-  /* List of fx prop keys present on a props object (finite numeric only). */
+  /* List of fx prop keys present on a props object (numeric or color values). */
   function fxPropKeys(p) {
     var out = [];
     if (!p || typeof p !== 'object') return out;
     for (var k in p) {
       if (!Object.prototype.hasOwnProperty.call(p, k) || !isFxProp(k)) continue;
-      if (p[k] != null && Number.isFinite(+p[k])) out.push(k);
+      if (fxValIsNumeric(p[k]) || fxValIsColor(p[k])) out.push(k);
     }
     return out;
   }
 
-  /* True when at least one sampled fx prop targets a stack item numeric param. */
+  /* True when at least one sampled fx prop targets a stack item param. */
   function fxPropsMatchStack(stack, props) {
     if (!Array.isArray(stack) || !props) return false;
     for (var i = 0; i < stack.length; i++) {
@@ -161,16 +171,19 @@
       for (var k in props) {
         if (!Object.prototype.hasOwnProperty.call(props, k) || !isFxProp(k)) continue;
         var v = props[k];
-        if (v == null || !Number.isFinite(+v)) continue;
+        var vNum = fxValIsNumeric(v), vCol = fxValIsColor(v);
+        if (!vNum && !vCol) continue;
         var parsed = parseFxProp(k);
-        if (parsed && String(it.id) === parsed.id && typeof it[parsed.param] === 'number') return true;
+        if (!parsed || String(it.id) !== parsed.id) continue;
+        if (vNum && typeof it[parsed.param] === 'number') return true;
+        if (vCol && typeof it[parsed.param] === 'string' && !!parseColor(it[parsed.param])) return true;
       }
     }
     return false;
   }
 
-  /* Copy a filter stack list and overlay sampled fx.<id>.<param> numeric overrides.
-     Colors, booleans and unknown item ids are left untouched; the input is not mutated. */
+  /* Copy a filter stack list and overlay sampled fx.<id>.<param> numeric or color overrides.
+     Booleans and unknown item ids are left untouched; the input is not mutated. */
   function applyFxPropsToStack(stack, props) {
     var list = Array.isArray(stack) ? stack.map(function (it) {
       return it && typeof it === 'object' ? Object.assign({}, it) : it;
@@ -185,8 +198,8 @@
         var parsed = parseFxProp(k);
         if (!parsed || parsed.id !== sid) continue;
         var v = props[k];
-        if (v == null || !Number.isFinite(+v)) continue;
-        if (typeof it[parsed.param] === 'number') it[parsed.param] = +v;
+        if (fxValIsNumeric(v) && typeof it[parsed.param] === 'number') it[parsed.param] = +v;
+        else if (fxValIsColor(v) && typeof it[parsed.param] === 'string' && parseColor(it[parsed.param])) it[parsed.param] = colorCss(parseColor(v));
       }
     }
     return list;
@@ -207,8 +220,9 @@
     }
     for (k in p) {
       if (!Object.prototype.hasOwnProperty.call(p, k) || !isFxProp(k)) continue;
-      if (typeof p[k] === 'boolean') continue; // fx params are numeric only (colors/booleans stay static)
-      if (p[k] != null && Number.isFinite(+p[k])) o[k] = +p[k];
+      if (typeof p[k] === 'boolean') continue;
+      if (fxValIsNumeric(p[k])) o[k] = +p[k];
+      else if (fxValIsColor(p[k])) o[k] = colorCss(parseColor(p[k]));
     }
     return o;
   }
@@ -220,8 +234,17 @@
     if (A) for (k in A) keys[k] = 1;
     if (B) for (k in B) keys[k] = 1;
     for (k in keys) {
-      var av = A && A[k] != null && Number.isFinite(+A[k]) ? +A[k] : undefined;
-      var bv = B && B[k] != null && Number.isFinite(+B[k]) ? +B[k] : undefined;
+      var ar = A ? A[k] : undefined, br = B ? B[k] : undefined;
+      var aCol = fxValIsColor(ar), bCol = fxValIsColor(br);
+      if (aCol && bCol) { o[k] = lerpColor(ar, br, t); continue; }
+      if (aCol || bCol) {
+        if (t <= 0) { if (ar !== undefined) o[k] = aCol ? colorCss(parseColor(ar)) : (fxValIsNumeric(ar) ? +ar : undefined); }
+        else { if (br !== undefined) o[k] = bCol ? colorCss(parseColor(br)) : (fxValIsNumeric(br) ? +br : undefined); }
+        if (o[k] === undefined) o[k] = t < 1 ? ar : br;
+        continue;
+      }
+      var av = (ar != null && Number.isFinite(+ar)) ? +ar : undefined;
+      var bv = (br != null && Number.isFinite(+br)) ? +br : undefined;
       if (av !== undefined && bv !== undefined) o[k] = av + (bv - av) * t;
       else if (bv !== undefined) o[k] = bv;
       else if (av !== undefined) o[k] = av;
@@ -229,27 +252,55 @@
     return o;
   }
 
+  function parseColor(c) {
+    if (typeof c !== 'string') return null;
+    var s = c.trim().toLowerCase();
+    if (!s) return null;
+    var m;
+    if (s.charAt(0) === '#') {
+      s = s.slice(1);
+      if (s.length === 3 || s.length === 4) {
+        var r3 = parseInt(s[0] + s[0], 16), g3 = parseInt(s[1] + s[1], 16), b3 = parseInt(s[2] + s[2], 16);
+        var a3 = s.length === 4 ? parseInt(s[3] + s[3], 16) / 255 : 1;
+        if ([r3, g3, b3, a3].every(Number.isFinite)) return [r3, g3, b3, Math.max(0, Math.min(1, a3))];
+        return null;
+      }
+      if (s.length === 6 || s.length === 8) {
+        var r6 = parseInt(s.slice(0, 2), 16), g6 = parseInt(s.slice(2, 4), 16), b6 = parseInt(s.slice(4, 6), 16);
+        var a6 = s.length === 8 ? parseInt(s.slice(6, 8), 16) / 255 : 1;
+        if ([r6, g6, b6, a6].every(Number.isFinite)) return [r6, g6, b6, Math.max(0, Math.min(1, a6))];
+        return null;
+      }
+      return null;
+    }
+    m = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/.exec(s);
+    if (m) {
+      var r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+      var a = m[4] == null ? 1 : Number(m[4]);
+      if ([r, g, b, a].every(Number.isFinite)) return [Math.round(Math.max(0, Math.min(255, r))), Math.round(Math.max(0, Math.min(255, g))), Math.round(Math.max(0, Math.min(255, b))), Math.max(0, Math.min(1, a))];
+    }
+    return null;
+  }
+  function colorCss(col) {
+    var r = Math.round(col[0]), g = Math.round(col[1]), b = Math.round(col[2]), a = (col[3] == null ? 1 : col[3]);
+    if (a >= 0.999) return '#' + [r, g, b].map(function (v) { return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2); }).join('');
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + (Math.round(a * 10000) / 10000) + ')';
+  }
+  function isColorValue(v) { return typeof v === 'string' && !!parseColor(v); }
+
   function lerpColor(a, b, t) {
     if (a == null) return b;
     if (b == null) return a;
-    var pa = parseHex(a), pb = parseHex(b);
+    var pa = parseColor(a), pb = parseColor(b);
     if (!pa || !pb) return t < 1 ? a : b;
-    var r = Math.round(pa[0] + (pb[0] - pa[0]) * t);
-    var g = Math.round(pa[1] + (pb[1] - pa[1]) * t);
-    var bl = Math.round(pa[2] + (pb[2] - pa[2]) * t);
-    return '#' + [r, g, bl].map(function (v) { return ('0' + Math.max(0, Math.min(255, v)).toString(16)).slice(-2); }).join('');
-  }
-
-  function parseHex(c) {
-    if (typeof c !== 'string') return null;
-    var s = c.trim();
-    if (s.charAt(0) !== '#') return null;
-    s = s.slice(1);
-    if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
-    if (s.length !== 6) return null;
-    var n = parseInt(s, 16);
-    if (!Number.isFinite(n)) return null;
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    if (t <= 0) return colorCss(pa);
+    if (t >= 1) return colorCss(pb);
+    return colorCss([
+      pa[0] + (pb[0] - pa[0]) * t,
+      pa[1] + (pb[1] - pa[1]) * t,
+      pa[2] + (pb[2] - pa[2]) * t,
+      pa[3] + (pb[3] - pa[3]) * t
+    ]);
   }
 
   function sortedKeys(track) {
@@ -295,13 +346,23 @@
   }
   function lerpPropsWithPropEase(a, b, u, ease, propEase){
     var out = Object.assign({}, a || {});
-    var keys = Object.keys(b || {});
+    var keys = {};
+    if (a) for (var ak in a) if (Object.prototype.hasOwnProperty.call(a, ak)) keys[ak] = 1;
+    if (b) for (var bk in b) if (Object.prototype.hasOwnProperty.call(b, bk)) keys[bk] = 1;
     var pe = (propEase && typeof propEase==='object') ? propEase : null;
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i];
+    for (var k in keys) {
+      if (!Object.prototype.hasOwnProperty.call(keys, k)) continue;
+      var ar = a ? a[k] : undefined, br = b ? b[k] : undefined;
+      var aCol = fxValIsColor(ar), bCol = fxValIsColor(br);
+      var e = pe && pe[k] != null ? evalEase(u, pe[k]) : evalEase(u, ease);
+      if (aCol || bCol) {
+        if (aCol && bCol) out[k] = lerpColor(ar, br, e);
+        else if (aCol) out[k] = colorCss(parseColor(ar));
+        else out[k] = colorCss(parseColor(br));
+        continue;
+      }
       var av = (a && Number.isFinite(+a[k])) ? +a[k] : (DEFAULT_PROPS[k] != null ? DEFAULT_PROPS[k] : 0);
       var bv = (b && Number.isFinite(+b[k])) ? +b[k] : av;
-      var e = pe && pe[k] != null ? evalEase(u, pe[k]) : evalEase(u, ease);
       out[k] = av + (bv - av) * e;
     }
     return out;
@@ -905,7 +966,8 @@
         if (!Object.prototype.hasOwnProperty.call(existing.props, k)) continue;
         if (props[k] != null) continue;
         if (k !== 'opacity' && !isFxProp(k) && LAYER3D_KEYS.indexOf(k) < 0) continue;
-        if (existing.props[k] != null && Number.isFinite(+existing.props[k])) props[k] = +existing.props[k];
+        if (existing.props[k] != null && fxValIsNumeric(existing.props[k])) props[k] = +existing.props[k];
+        else if (existing.props[k] != null && fxValIsColor(existing.props[k])) props[k] = colorCss(parseColor(existing.props[k]));
       }
     }
     return setLayerKey(scene, layerId, f, props, ease);
@@ -1277,6 +1339,10 @@
     propsFromMatrix: propsFromMatrix,
     cleanProps: cleanProps,
     lerpProps: lerpProps,
+    lerpColor: lerpColor,
+    parseColor: parseColor,
+    colorCss: colorCss,
+    isColorValue: isColorValue,
     isFxProp: isFxProp,
     parseFxProp: parseFxProp,
     fxPropKey: fxPropKey,
@@ -1449,8 +1515,16 @@
   function setLayerFxParamKey(fi, layerId, itemId, param, value, label) {
     const s = timelineScene();
     if (!s || !window.AvaTimeline) return null;
-    const val = +value;
-    if (!Number.isFinite(val) || itemId == null || param == null) return null;
+    if (itemId == null || param == null) return null;
+    let val;
+    if (typeof value === 'string' && /^(#|rgba?\()/i.test(value.trim())) {
+      const pc = window.AvaTimeline.parseColor ? window.AvaTimeline.parseColor(value) : null;
+      val = pc && window.AvaTimeline.colorCss ? window.AvaTimeline.colorCss(pc) : (pc ? value : null);
+      if (!val) return null;
+    } else {
+      val = +value;
+      if (!Number.isFinite(val)) return null;
+    }
     const propKey = window.AvaTimeline.fxPropKey(itemId, param);
     let out = null;
     runTimelineEdit(label || ('Key filter ' + param), function () {
@@ -1492,8 +1566,11 @@
     if (!s || !window.AvaTimeline) return null;
     const key = window.AvaTimeline.layerKeyAt(s, layerId, fi);
     const propKey = window.AvaTimeline.fxPropKey(itemId, param);
-    if (!key || !key.props || key.props[propKey] == null || !Number.isFinite(+key.props[propKey])) return null;
-    return +key.props[propKey];
+    if (!key || !key.props || key.props[propKey] == null) return null;
+    const v = key.props[propKey];
+    if (typeof v === 'string' && window.AvaTimeline.isColorValue && window.AvaTimeline.isColorValue(v)) return v;
+    if (!Number.isFinite(+v)) return null;
+    return +v;
   }
   window.__tlSetFxParamKey = setLayerFxParamKey;
   window.__tlRemoveFxParamKey = removeLayerFxParamKey;

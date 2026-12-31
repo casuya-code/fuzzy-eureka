@@ -494,10 +494,12 @@ approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'impl
   assert.strictEqual(A.fxPropKey('item1', 'amt'), 'fx.item1.amt');
 
   const cleaned = A.cleanProps({ x: 5, opacity: 0.5, 'fx.blur1.r': '7', 'fx.blur1.color': '#ff0000', 'fx.blur1.on': true, junk: 3 });
-  assert.deepStrictEqual(cleaned, { x: 5, opacity: 0.5, 'fx.blur1.r': 7 }, 'cleanProps keeps finite numeric fx props only');
+  assert.deepStrictEqual(cleaned, { x: 5, opacity: 0.5, 'fx.blur1.r': 7, 'fx.blur1.color': '#ff0000' }, 'cleanProps keeps finite numeric and valid color fx props');
   assert.strictEqual(A.hasFxProps(cleaned), true);
   assert.strictEqual(A.hasFxProps({ x: 1 }), false);
-  assert.deepStrictEqual(A.fxPropKeys(cleaned), ['fx.blur1.r']);
+  assert.deepStrictEqual(A.fxPropKeys(cleaned), ['fx.blur1.r', 'fx.blur1.color']);
+  assert.strictEqual(A.isColorValue('#ff0000'), true);
+  assert.strictEqual(A.lerpColor('#ff0000', '#0000ff', 0.5), '#800080');
 
   // Interpolation across keys (implicit span).
   const fxScene = {
@@ -511,6 +513,7 @@ approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'impl
   const mid = A.sampleLayerTrack(fxScene.layerTimeline[2], 5);
   approx(mid.props.x, 25, 1e-6, 'transform still interpolates');
   approx(mid.props['fx.blur1.r'], 7, 1e-6, 'fx numeric prop interpolates');
+  assert.strictEqual(mid.props['fx.blur1.color'], '#808080', 'fx color prop interpolates in RGB');
   assert.strictEqual(A.sampleLayerProp(fxScene.layerTimeline[2], 5, 'fx.blur1.r'), 7);
 
   // Explicit spans: fx props interpolate inside the span and hold outside.
@@ -545,7 +548,7 @@ approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'impl
   assert.strictEqual(tk.props.x, 30);
   assert.strictEqual(tk.props.opacity, 0.4);
   assert.strictEqual(tk.props['fx.blur1.r'], 9, 'fx prop kept on transform key rewrite');
-  assert.strictEqual(tk.props['fx.blur1.color'], undefined, 'non-numeric fx props are not stored');
+  assert.strictEqual(tk.props['fx.blur1.color'], '#ffffff', 'color fx prop kept on transform key rewrite');
 
   // Stack override: numeric params only, by matching id, input not mutated.
   const stack = [
@@ -555,12 +558,13 @@ approx(T.sampleLayerProp(implicitEase.layerTimeline[0], 2, 'x'), 10, 1e-6, 'impl
   const props = { x: 5, 'fx.blur1.r': 14.5, 'fx.blur1.color': '#123456', 'fx.adj1.sat': 50, 'fx.adj1.inv': 1, 'fx.missing.r': 3 };
   assert.strictEqual(A.fxPropsMatchStack(stack, props), true);
   assert.strictEqual(A.fxPropsMatchStack(stack, { 'fx.missing.r': 3, x: 1 }), false);
-  assert.strictEqual(A.fxPropsMatchStack(stack, { 'fx.blur1.color': '#000000' }), false, 'non-numeric param does not match');
+  assert.strictEqual(A.fxPropsMatchStack(stack, { 'fx.blur1.color': '#000000' }), true, 'color param matches');
+  assert.strictEqual(A.fxPropsMatchStack(stack, { 'fx.blur1.on': true }), false, 'boolean param does not match');
   const out = A.applyFxPropsToStack(stack, props);
   assert.notStrictEqual(out, stack);
   assert.strictEqual(stack[0].r, 6, 'input stack not mutated');
   assert.strictEqual(out[0].r, 14.5);
-  assert.strictEqual(out[0].color, '#ffffff', 'color param never overridden by numeric prop');
+  assert.strictEqual(out[0].color, '#123456', 'color param overridden by color prop');
   assert.strictEqual(out[1].sat, 50);
   assert.strictEqual(out[1].inv, false, 'boolean param never overridden');
   assert.strictEqual(out.length, 2, 'unknown ids do not add items');

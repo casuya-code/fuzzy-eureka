@@ -3979,11 +3979,44 @@
         }
       }
       if (!inner) continue;
+      let _fxAttr = '';
+      let _fxInfo = null, _fxStack = [];
+      try {
+        _fxStack = (typeof window.__layerFxStackGet === 'function') ? (window.__layerFxStackGet(m) || []) : (Array.isArray(m.fxStack) ? m.fxStack : []);
+        if (_fxStack.length && sample && sample.props && window.AvaTimeline && window.AvaTimeline.fxPropsMatchStack && window.AvaTimeline.applyFxPropsToStack && window.AvaTimeline.fxPropsMatchStack(_fxStack, sample.props)) {
+          _fxStack = window.AvaTimeline.applyFxPropsToStack(_fxStack, sample.props);
+        }
+        _fxStack = Array.isArray(_fxStack) ? _fxStack.filter(function (it) { return it && it.on !== false; }) : [];
+        if (_fxStack.length && window.AvaFxParity && window.AvaFxParity.buildLayerFilter) {
+          _fxInfo = window.AvaFxParity.buildLayerFilter(_fxStack, 'lxfx' + (++gid));
+        }
+      } catch (e) { _fxInfo = null; _fxStack = []; }
+      if (_fxInfo && (_fxInfo.hasFilter || (_fxInfo.unsupported && _fxInfo.unsupported.length) || (_fxInfo.supported && _fxInfo.supported.length))) {
+        const _uns = _fxInfo.unsupported || [];
+        let _didRaster = false;
+        if (_uns.length && q && typeof q.toDataURL === 'function' && typeof window.__fxStackApplyToCanvas === 'function') {
+          try {
+            const _rc = document.createElement('canvas'); _rc.width = Wc; _rc.height = Hc;
+            const _rx = _rc.getContext('2d'); _rx.drawImage(q, 0, 0, Wc, Hc);
+            const _applied = window.__fxStackApplyToCanvas(m, _rc, _fxStack);
+            const _href = (_applied && typeof _applied.toDataURL === 'function') ? _applied.toDataURL('image/png') : _rc.toDataURL('image/png');
+            inner = '<image data-fx-raster="1" href="' + _href + '" x="0" y="0" width="' + Wc + '" height="' + Hc + '" preserveAspectRatio="none"/>';
+            _fxAttr = ' data-fx-raster-stack="' + SH.escapeXml((_fxInfo.stack || []).map(function (x) { return x.type; }).join(',')) + '" data-fx-svg-unsupported="' + SH.escapeXml(_uns.join(',')) + '"';
+            _didRaster = true;
+          } catch (e) { _didRaster = false; }
+        }
+        if (!_didRaster) {
+          if (_fxInfo.hasFilter && _fxInfo.xml) { defs.push(_fxInfo.xml); _fxAttr += ' filter="url(#' + _fxInfo.id + ')"'; }
+          _fxAttr += ' data-fx-svg="' + SH.escapeXml((_fxInfo.supported || []).join(',')) + '"';
+          if (_uns.length) _fxAttr += ' data-fx-raster="1" data-fx-raster-fallback="partial" data-fx-svg-unsupported="' + SH.escapeXml(_uns.join(',')) + '"';
+        }
+      }
       const t = mat ? 'matrix(' + SH.fmt(mat[0]) + ' ' + SH.fmt(mat[1]) + ' ' + SH.fmt(mat[2]) + ' ' + SH.fmt(mat[3]) + ' ' + SH.fmt(mat[4] + (off[0] || 0)) + ' ' + SH.fmt(mat[5] + (off[1] || 0)) + ')' : ((off[0] || off[1]) ? 'translate(' + SH.fmt(off[0]) + ' ' + SH.fmt(off[1]) + ')' : '');
       const ex = [];
       if (t) ex.push('transform="' + t + '"');
       if (layerA < 1) ex.push('opacity="' + SH.fmt(layerA) + '"');
       if (m.blend && m.blend !== 'source-over') ex.push('style="mix-blend-mode:' + SH.escapeXml(m.blend === 'lighter' ? 'plus-lighter' : m.blend) + '"');
+      if (_fxAttr) ex.push(_fxAttr.trim());
       layers.push('<g data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '"' + (ex.length ? ' ' + ex.join(' ') : '') + '>' + inner + '</g>');
     }
     // Text objects (editable text objects rendered as SVG text; dynamic/spacing/path aware + embedded font CSS)
