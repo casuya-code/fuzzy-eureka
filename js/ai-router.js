@@ -551,7 +551,7 @@
           free: !!scored.free, paid: !!scored.paid, score: scored.score,
           contextLength: scored.contextLength || 0, reasons: scored.reasons || [],
           priority: p.priority || 100, baseUrl: p.baseUrl, kind: p.kind,
-          extraHeaders: p.extraHeaders || null, key: p.key,
+          custom: !!p.custom, extraHeaders: p.extraHeaders || null, key: p.key,
           healthy, cooldownMs: cooldownRemainingMs(p.id, id, now),
           preferred: !!(cfg.preferred && cfg.preferred.providerId === p.id && cfg.preferred.model === id)
         });
@@ -755,20 +755,36 @@
     }
     if(controller) timer = setTimeout(()=>{ timedOut = true; controller.abort(); }, timeoutMs);
 
-    const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + candidate.key };
-    if(candidate.extraHeaders) Object.keys(candidate.extraHeaders).forEach(h=>{ headers[h] = candidate.extraHeaders[h]; });
-    const payload = {
-      model: candidate.model,
-      messages: options.messages,
-      temperature: (typeof options.temperature === 'number') ? options.temperature : 0.4,
-      max_tokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 4096,
-      stream: options.stream !== false
-    };
+    const proxyTarget = options.proxyUrl || (options.proxy ? '/api/chat' : null);
+    const useProxy = !!proxyTarget;
+    const headers = { 'Content-Type': 'application/json' };
+    if(!useProxy){
+      headers['Authorization'] = 'Bearer ' + candidate.key;
+      if(candidate.extraHeaders) Object.keys(candidate.extraHeaders).forEach(h=>{ headers[h] = candidate.extraHeaders[h]; });
+    }
+    let payload;
+    if(useProxy){
+      payload = {
+        proxy: { providerId: candidate.providerId, provider: candidate.providerLabel, model: candidate.model, apiKey: candidate.key, custom: !!candidate.custom },
+        messages: options.messages,
+        temperature: (typeof options.temperature === 'number') ? options.temperature : 0.4,
+        max_tokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 4096,
+        stream: false
+      };
+    } else {
+      payload = {
+        model: candidate.model,
+        messages: options.messages,
+        temperature: (typeof options.temperature === 'number') ? options.temperature : 0.4,
+        max_tokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 4096,
+        stream: options.stream !== false
+      };
+    }
     if(options.stop) payload.stop = options.stop;
 
     let res;
     try{
-      res = await fetchImpl(buildChatUrl(candidate), {
+      res = await fetchImpl(useProxy ? String(proxyTarget) : buildChatUrl(candidate), {
         method: 'POST', headers, body: JSON.stringify(payload),
         signal: controller ? controller.signal : (outer || undefined)
       });
@@ -793,7 +809,7 @@
       }
 
       const contentType = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '').toLowerCase();
-      const wantsStream = options.stream !== false;
+      const wantsStream = options.stream !== false && !useProxy;
       let text = '';
       let finishReason = null;
       let usage = null;
@@ -890,6 +906,7 @@
     const maxContinuations = Number.isFinite(options.maxContinuations) ? Math.max(0, Math.min(3, options.maxContinuations)) : 2;
     const deadline = Date.now() + (Number(options.deadlineMs) > 0 ? Number(options.deadlineMs) : 90000);
     const onStatus = typeof options.onStatus === 'function' ? options.onStatus : null;
+    const proxyUrl = options.proxyUrl || (options.proxy ? (typeof options.proxy === 'string' ? options.proxy : '/api/chat') : null);
     const attempts = [];
     let tried = 0;
     let lastErr = null;
@@ -929,6 +946,7 @@
             stream: options.stream !== false,
             signal: options.signal,
             fetchImpl: options.fetchImpl,
+            proxyUrl: proxyUrl || undefined,
             timeoutMs: Math.max(5000, Math.min(Number(options.timeoutMs) || DEFAULT_TIMEOUT_MS, remaining)),
             onDelta: (partial)=>{
               if(typeof options.onDelta === 'function'){ try{ options.onDelta(text + partial); }catch(_){} }

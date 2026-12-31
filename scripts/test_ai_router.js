@@ -320,5 +320,59 @@ function sseText(text, finish='stop', model='m'){
   assert.strictEqual(summary.find(s => s.id === 'openrouter').freeCount, 1);
   ok('discoverAll queries per-provider model endpoints, normalizes, scores and persists merged results');
 
+  /* ---- server proxy transport (for providers that block browser CORS) ---- */
+  clearStorage();
+  let c9 = R.createDefaultConfig();
+  c9 = R.setProviderKey(c9, 'opencode', 'oc-zen-proxy-key');
+  c9.providers.opencode.models = [{ id: 'kimi-k2', free: true, score: 80 }];
+  let proxyCall = null;
+  const proxyFetch = async (url, init) => {
+    proxyCall = { url, body: JSON.parse(init.body), headers: init.headers };
+    return jsonResponse({ model: 'kimi-k2', choices: [{ message: { content: 'Proxied reply' }, finish_reason: 'stop' }] });
+  };
+  const proxied = await R.routeChat({ config: c9, fetchImpl: proxyFetch, proxyUrl: '/api/chat', messages: [{ role: 'user', content: 'hi' }] });
+  assert.strictEqual(proxyCall.url, '/api/chat');
+  assert.strictEqual(proxyCall.body.proxy.providerId, 'opencode');
+  assert.strictEqual(proxyCall.body.proxy.model, 'kimi-k2');
+  assert.strictEqual(proxyCall.body.proxy.apiKey, 'oc-zen-proxy-key');
+  assert.strictEqual(proxyCall.headers.Authorization, undefined, 'proxy payload carries key, not direct auth header');
+  assert.strictEqual(proxyCall.body.stream, false);
+  assert.strictEqual(proxied.text, 'Proxied reply');
+  assert.strictEqual(proxied.providerId, 'opencode');
+  ok('proxyUrl routes chat through /api/chat with provider/key payload and parses the JSON reply');
+
+  // The serverless handler forwards proxy requests to built-in providers and rejects unknown/custom ones.
+  const apiMod = await import('../api/chat.js');
+  const origFetch = globalThis.fetch;
+  let upstreamCall = null;
+  globalThis.fetch = async (url, init) => {
+    upstreamCall = { url: String(url), headers: init.headers, body: JSON.parse(init.body) };
+    return jsonResponse({ model: 'kimi-k2', choices: [{ message: { content: 'Server proxied' }, finish_reason: 'stop' }] });
+  };
+  const mkRes = () => ({
+    statusCode: 0, body: null, headers: {},
+    setHeader(k, v){ this.headers[k] = v; },
+    status(c){ this.statusCode = c; return this; },
+    json(o){ this.body = o; return this; }
+  });
+  try {
+    const resOk = mkRes();
+    await apiMod.default({ method: 'POST', headers: {}, body: { proxy: { providerId: 'opencode', model: 'kimi-k2', apiKey: 'oc-secret' }, messages: [{ role: 'user', content: 'hello' }] } }, resOk);
+    assert.strictEqual(resOk.statusCode, 200);
+    assert.strictEqual(resOk.body.choices[0].message.content, 'Server proxied');
+    assert.strictEqual(resOk.body.provider, 'OpenCode Zen');
+    assert.strictEqual(upstreamCall.url, 'https://opencode.ai/zen/v1/chat/completions');
+    assert.strictEqual(upstreamCall.headers.Authorization, 'Bearer oc-secret');
+    assert.strictEqual(upstreamCall.body.model, 'kimi-k2');
+    const resBad = mkRes();
+    upstreamCall = null;
+    await apiMod.default({ method: 'POST', headers: {}, body: { proxy: { providerId: 'custom_evil', model: 'x', apiKey: 'k' }, message: 'hi' } }, resBad);
+    assert.strictEqual(resBad.statusCode, 400);
+    assert.strictEqual(upstreamCall, null, 'unknown/custom proxy provider never triggers an upstream fetch');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  ok('api/chat server proxy forwards built-in provider requests and rejects unknown/custom endpoints');
+
   console.log('\nPASS: ' + passed + ' AI router checks passed.');
 })().catch(err => { console.error('FAIL:', err && err.stack || err); process.exit(1); });

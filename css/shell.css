@@ -841,10 +841,7 @@ dialog.dev-modal textarea {
   font: 12px/1.4 "IBM Plex Mono", monospace;
 }
 
-/* keep AI / director / manual surfaces consistent with the new palette */
-#aiPanel { background: var(--panel); border-color: var(--line); }
-#aiLog, #aiChips { background: var(--bg); }
-#aiChips { border-top: 1px solid var(--line); }
+/* AI / Director panel surfaces are styled in app.css (panel UI refresh). */
 @media (min-width: 901px) {
   #aiPanel {
     bottom: calc(var(--tl-h) + 12px);

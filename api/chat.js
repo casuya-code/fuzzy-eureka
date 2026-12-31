@@ -1,6 +1,29 @@
 import aiPrompts from '../js/ai-prompts.js';
+import aiRouter from '../js/ai-router.js';
 const { PROJECT_KNOWLEDGE, DIRECTOR_SYSTEM_PROMPT } = aiPrompts;
-// Vercel Serverless Function - Groq proxy for Flipbook Studio AI Assistant.
+const { PROVIDERS } = aiRouter;
+// Vercel Serverless Function - Flipbook Studio AI Assistant server proxy.
+// Default path: Groq (GROQ_API_KEY env or Bearer key).
+// Proxy path: body.proxy = { providerId, model, apiKey } forwards to a built-in
+// provider (Groq, Google AI Studio, OpenRouter, Alibaba DashScope, OpenCode Zen)
+// so browser clients can use providers that do not allow direct CORS calls.
+// A per-request apiKey is used only for that request and is never stored/logged;
+// provider env keys can be used instead when the client does not send a key.
+const PROXY_ENV_KEYS = {
+  groq: ['GROQ_API_KEY'],
+  google: ['GOOGLE_API_KEY', 'GEMINI_API_KEY'],
+  openrouter: ['OPENROUTER_API_KEY'],
+  alibaba: ['ALIBABA_API_KEY', 'DASHSCOPE_API_KEY'],
+  opencode: ['OPENCODE_API_KEY']
+};
+function envKeyForProvider(providerId){
+  const names = PROXY_ENV_KEYS[providerId] || [];
+  for (const name of names) {
+    const v = (process.env[name] || '').trim();
+    if (v) return v;
+  }
+  return '';
+}
 
 
 
@@ -105,6 +128,110 @@ export default async function handler(req, res) {
   const headerKey = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
   // Ignore the literal "undefined"/"null" strings that can come from JS clients.
   const cleanHeaderKey = (headerKey && headerKey !== 'undefined' && headerKey !== 'null' && headerKey.length <= 512) ? headerKey : '';
+
+  let body;
+  if (typeof req.body === 'string') {
+    try { body = JSON.parse(req.body || '{}'); } catch { res.status(400).json({ error: 'Invalid JSON body' }); return; }
+  } else {
+    body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+  }
+
+  /* Multi-provider server proxy (browser keys sent per request, or env keys). */
+  const proxyReq = (body.proxy && typeof body.proxy === 'object' && !Array.isArray(body.proxy)) ? body.proxy : null;
+  if (proxyReq) {
+    const providerId = String(proxyReq.providerId || proxyReq.provider || '').trim().toLowerCase();
+    const meta = PROVIDERS[providerId];
+    if (!meta || providerId === 'custom' || proxyReq.custom) {
+      res.status(400).json({ error: 'Unknown or unsupported provider for the server proxy.' });
+      return;
+    }
+    const sentKey = String(proxyReq.apiKey || body.apiKey || cleanHeaderKey || '').trim();
+    const apiKey = (sentKey && sentKey !== 'undefined' && sentKey !== 'null' && sentKey.length <= 512) ? sentKey : envKeyForProvider(providerId);
+    if (!apiKey) {
+      const envNames = PROXY_ENV_KEYS[providerId] || [];
+      res.status(401).json({ error: 'Missing API key for ' + meta.label + '. Add it in AI providers or set ' + (envNames[0] || 'the provider key') + ' in the server environment.' });
+      return;
+    }
+    const model = String(proxyReq.model || body.model || '').trim().slice(0, 200);
+    if (!model) { res.status(400).json({ error: 'Missing model for the server proxy request.' }); return; }
+    const directorMode = body.mode === 'director_plan';
+    let messages = [];
+    if (Array.isArray(body.messages) && body.messages.length) {
+      messages = body.messages.slice(-30)
+        .filter(m => m && (m.role === 'system' || m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        .map(m => ({ role: m.role, content: m.content.slice(0, 12000) }));
+    }
+    if (!messages.length) {
+      const rawMessage = (body.message == null ? '' : String(body.message));
+      const message = rawMessage.slice(0, 8000).trim();
+      if (!message) { res.status(400).json({ error: 'Missing message' }); return; }
+      const history = directorMode ? [] : (Array.isArray(body.history) ? body.history.slice(-20) : []);
+      let liveContext = '';
+      if (!directorMode && body.projectContext && typeof body.projectContext === 'object') {
+        try {
+          const ctx = JSON.stringify(body.projectContext);
+          if (ctx && ctx !== '{}') liveContext = ctx.slice(0, 3000);
+        } catch (_) { liveContext = ''; }
+      }
+      const systemPrompt = directorMode
+        ? DIRECTOR_SYSTEM_PROMPT
+        : (PROJECT_KNOWLEDGE + (liveContext ? `\n\nLIVE PROJECT SNAPSHOT (from the user's current browser session; use it when answering state/project questions, never repeat raw JSON):\n${liveContext}` : ''));
+      messages = [
+        { role: 'system', content: systemPrompt },
+        ...history
+          .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .map(m => ({ role: m.role, content: m.content.slice(0, 4000) })),
+        { role: 'user', content: message }
+      ];
+    }
+    const targetUrl = meta.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+    const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
+    if (meta.extraHeaders && typeof meta.extraHeaders === 'object') {
+      Object.keys(meta.extraHeaders).forEach(h => { headers[h] = meta.extraHeaders[h]; });
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    try {
+      const upstream = await fetch(targetUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: (typeof body.temperature === 'number') ? body.temperature : (directorMode ? 0.2 : 0.4),
+          max_tokens: Number(body.max_tokens || body.maxTokens) > 0 ? Math.min(8192, Number(body.max_tokens || body.maxTokens)) : (directorMode ? 3072 : 4096),
+          stream: false
+        }),
+        signal: controller.signal
+      });
+      const rawText = await upstream.text();
+      let data = null;
+      try { data = rawText ? JSON.parse(rawText) : null; } catch (_) { data = null; }
+      if (!upstream.ok) {
+        const msg = data?.error?.message || data?.error || rawText.slice(0, 300) || ('Provider HTTP ' + upstream.status);
+        res.status(upstream.status).json({ error: String(msg), provider: meta.label, providerId, model });
+        return;
+      }
+      if (!data || typeof data !== 'object') {
+        res.status(502).json({ error: 'Provider returned a non-JSON response.', provider: meta.label, providerId, model });
+        return;
+      }
+      if (data.error) {
+        const msg = data.error?.message || data.error || 'Provider error';
+        res.status(502).json({ error: String(msg), provider: meta.label, providerId, model });
+        return;
+      }
+      res.status(200).json(Object.assign({}, data, { provider: meta.label, providerId, model: data.model || model }));
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') { res.status(504).json({ error: 'Provider request timed out.', provider: meta.label, providerId, model }); return; }
+      res.status(502).json({ error: (err?.message || 'Provider request failed.'), provider: meta.label, providerId, model });
+      return;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   const apiKey = cleanHeaderKey || (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
     res.status(401).json({ error: 'Missing Groq API key. Set GROQ_API_KEY in Vercel env or enter your key in the AI panel.' });
@@ -112,12 +239,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    let body;
-    if (typeof req.body === 'string') {
-      try { body = JSON.parse(req.body || '{}'); } catch { res.status(400).json({ error: 'Invalid JSON body' }); return; }
-    } else {
-      body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
-    }
     const rawMessage = (body.message == null ? '' : String(body.message));
     if (rawMessage.length > 8000) {
       res.status(413).json({ error: 'Message is too long.' });

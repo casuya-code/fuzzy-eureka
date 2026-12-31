@@ -1,7 +1,7 @@
 ﻿# MASTER FLIPBOOK ANIMATION STUDIO
 ## Complete Reading Guideline (Master Reference)
 
-Version basis: in-app manual `2026-12-31.231` (Flipbook Studio) + multi-provider AI routing, table/diagram formatting and AI Assistant/Director UI refresh
+Version basis: in-app manual `2026-12-31.233` (Flipbook Studio) + multi-provider AI routing, table/diagram formatting and AI Assistant/Director UI refresh
 Purpose of this document: give you EVERYTHING the web app has, what each part does, and exactly how to use it to get different features/results.
 Format note: this is written as a phone-friendly reading guide with chapters. Read in order the first time, then jump by chapter when you need a specific feature.
 
@@ -316,7 +316,7 @@ This chapter explains every top bar control and what it does.
 - **Video to PNG frames:** AI Frame Grabber (https://aiframegrabber.com/video-to-png), Ezgif Video to PNG (https://ezgif.com/video-to-png).
 - **Audio cutters / trimmers:** VocalRemover Audio Cutter (https://vocalremover.org), Ezgif Audio Cutter (https://ezgif.com), Rendley Audio Trimmer (https://rendley.com).
 - **Audio extractors:** NAH.Tools Extract Audio (https://nah.tools/media/extract-audio), Rendi Extract Audio from Video (https://www.rendi.dev/ffmpeg-online/extract-audio-from-video).
-- **Tip:** after converting, use **Import seq** / **Import file** / audio import / BG Img as appropriate. Manual `2026-12-31.231`.
+- **Tip:** after converting, use **Import seq** / **Import file** / audio import / BG Img as appropriate. Manual `2026-12-31.233`.
 
 ### 4.27 AI
 - **What it does:** opens/closes AI Assistant panel.
@@ -1855,6 +1855,7 @@ Foundation step only:
 ### 23.1 Open AI
 - Click **AI** button (top bar).
 - The panel has a header (AI providers key button, Clear chat `+`, Close), a scrollable chat log, quick prompt chips (including Project status), a footer mode pill, and a multiline composer with Paste and Send.
+- **Panel UI refresh:** AI Assistant and Director Coach share a polished theme — rounded gradient-accent glass panels, glowing brand orbs, grouped header actions, elevated chat bubbles/avatars, pill quick chips, focus-ring composer with gradient Send, gradient progress bar, card-style Director steps/suggestions and a sticky Director action bar. Layout adapts on mobile (edge-to-edge panels, scrollable body) and honors reduced-motion preferences.
 - Enter sends; Shift+Enter inserts a new line. The composer grows up to 120px.
 - Paste appends clipboard text (Clipboard API where permitted; otherwise use Ctrl/Cmd+V).
 - While an answer is generating, the Send button becomes **Stop**; click it to cancel.
@@ -1878,13 +1879,13 @@ Foundation step only:
 
 ### 23.2d Multi-provider AI routers, keys and response formatting
 - **AI providers panel:** click the key button in the AI panel header. It lists Groq, Google AI Studio (Gemini), OpenRouter, Alibaba DashScope (Qwen), OpenCode Zen plus any custom OpenAI-compatible endpoint (label, base URL, optional key, manual model ids). Each provider has an enable checkbox, key field, **Save & discover** button, model summary (models / free / healthy / discovered age / best model) and a **Get key** link.
-- **Key storage:** all provider keys are kept in this browser only (`localStorage` key `flipbook.ai.providers.v1`) and are never written into project files or sent anywhere except that provider's own API. **Clear all keys** removes every key, custom endpoint and health ledger.
+- **Key storage:** all provider keys are kept in this browser only (`localStorage` key `flipbook.ai.providers.v1`) and are never written into project files. Keys are sent to the provider's own API, or (only when direct browser access fails with a CORS/network error on an http(s) page) to the same-origin `/api/chat` server proxy for that one request; the server does not store or log them and can use provider env keys instead. **Clear all keys** removes every key, custom endpoint and health ledger.
 - **Model discovery:** **Save & discover** (per provider) or **Discover all models** queries the provider's models endpoint (`/models`, or Google's native `v1beta/models`), drops non-chat models (embeddings, audio, image/video, moderation), detects free models (OpenRouter zero pricing / `:free` ids, provider free tiers) and scores capability (parameter size, model class, context length, recency). Discovered models persist per provider. A static fallback list is used before the first discovery.
 - **Auto routing and failover:** candidates are ordered Preferred (pinned in the **Preferred model** select) > healthy > free > capability; paid models are only fallback. On HTTP 429/rate-limit or quota/billing errors the model is cooled down (Retry-After header or exponential backoff, stored in `flipbook.ai.health.v1`) and the router moves to the next free model or provider. 401/403 skips the rest of that provider's models; 404/model errors skip that model. The footer pill shows the active provider/model and failover attempts.
 - **Streaming and no truncation:** direct provider requests stream SSE deltas into the bubble (DOM repaints throttled), use 4096 `max_tokens` for chat (3072 for Director plans), and auto-continue when a provider stops with `finish_reason: length` (up to 2 continuations). The server fallback `/api/chat` uses the same prompt constants from `js/ai-prompts.js` and 4096/3072 token limits.
-- **Fallback order:** browser provider router (when a key exists) → `/api/chat` server Groq fallback → built-in local assistant. A 401/auth/no-key error opens the AI providers panel instead of a browser `prompt()`.
+- **Fallback order:** browser provider router (when a key exists); if direct calls fail with a CORS/network error on http(s), retry built-in providers through the same-origin `/api/chat` server proxy (browser-sent per-request key or provider env key; custom endpoints remain browser-direct); then `/api/chat` server Groq fallback; then built-in local assistant. A 401/auth/no-key error opens the AI providers panel instead of a browser `prompt()`. On `file://` or a plain static localhost server the proxy is unavailable and the error reports direct network failures plus server-proxy guidance.
 - **Response formatting:** Markdown pipe tables render in horizontally scrollable `.ai-table-wrap` containers with padded, wrapping cells; Mermaid/flowchart/graph/dot fences, ASCII/flow diagrams and sanitized inline/fenced SVG render in responsive `.ai-diagram` containers that scale to the viewport width without clipping; code blocks scroll horizontally; action and suggestion buttons wrap in responsive flex rows with ellipsis where needed.
-- **Limits:** live provider calls and free-tier quotas depend on each provider's CORS/network behavior and the visitor's keys; discovery and routing are verified with mocked provider responses in `scripts/test_ai_router.js`. Mermaid diagrams are shown as labeled diagram source blocks (not rendered to SVG); raw SVG is sanitized (scripts/handlers/foreignObject/iframes removed).
+- **Limits:** live provider calls and free-tier quotas depend on each provider's CORS/network behavior and the visitor's keys; the `/api/chat` proxy only forwards built-in providers (custom endpoints stay browser-direct) and does not stream token-by-token through the proxy (it returns the completed reply); proxy env keys are read from OPENCODE_API_KEY, GROQ_API_KEY, GOOGLE_API_KEY/GEMINI_API_KEY, OPENROUTER_API_KEY and ALIBABA_API_KEY/DASHSCOPE_API_KEY. Discovery, routing and the proxy handler are verified with mocked provider responses in `scripts/test_ai_router.js`. Mermaid diagrams are shown as labeled diagram source blocks (not rendered to SVG); raw SVG is sanitized (scripts/handlers/foreignObject/iframes removed).
 
 ### 23.2b Project-aware answers and Project review
 - Each request sends a live project snapshot (canvas size, FPS, frame count and current frame, current scene, tool, layers, procedural-scene flag) so online AI can answer state questions; the server injects it into the system context.

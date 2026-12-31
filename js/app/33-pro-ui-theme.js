@@ -22,7 +22,7 @@
       color: var(--pro-text) !important;
       font-family: 'Chakra Petch', 'IBM Plex Mono', sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
     }
-    button, select, input {
+    button:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *):not(.manual-wrap *), select:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *):not(.manual-wrap *), input:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *):not(.manual-wrap *) {
       background-color: var(--pro-panel) !important;
       color: var(--pro-text) !important;
       border: 1px solid var(--pro-border) !important;
@@ -34,20 +34,20 @@
       cursor: pointer !important;
       transition: all 0.15s ease !important;
     }
-    button:hover {
+    button:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *):not(.manual-wrap *):hover {
       border-color: var(--pro-accent) !important;
       filter: brightness(1.05);
     }
-    button:active {
+    button:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *):not(.manual-wrap *):active {
       background-color: var(--pro-accent) !important;
       color: #ffffff !important;
     }
-    input[type="color"] {
+    input[type="color"]:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *) {
       padding: 2px !important;
       height: 26px !important;
       cursor: pointer !important;
     }
-    input[type="range"] {
+    input[type="range"]:not(#aiPanel *):not(#directorPanel *):not(#aiProvidersPanel *) {
       accent-color: var(--pro-accent) !important;
     }
   `;

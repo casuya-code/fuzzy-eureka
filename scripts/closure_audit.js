@@ -1,4 +1,4 @@
-/* Queue 57 closure audit: feature -> manual -> test coverage + honest status.
+﻿/* Queue 57 closure audit: feature -> manual -> test coverage + honest status.
    Usage:
      node scripts/closure_audit.js
      node scripts/closure_audit.js --write-report
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-31.231')) errors.push('Master guide does not reference manual version 2026-12-31.231');
+  if (!master.includes('2026-12-31.233')) errors.push('Master guide does not reference manual version 2026-12-31.233');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

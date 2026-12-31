@@ -1,4 +1,4 @@
-"""Playwright smoke: Queue 57 closure surfaces not covered elsewhere.
+﻿"""Playwright smoke: Queue 57 closure surfaces not covered elsewhere.
 
 Verifies the manual opens at the closure version and searches the queue 57 entry,
 the AI panel answers a local knowledge-base question and explains PWA/workspace/shell,
@@ -48,7 +48,7 @@ async def main():
           };
         }""")
         ok('manual opens with queue 56 and a full section/item list',
-           man['version'] == '2026-12-31.231' and man['sections'] >= 6 and man['items'] >= 331 and man['queue56'], man)
+           man['version'] == '2026-12-31.233' and man['sections'] >= 6 and man['items'] >= 332 and man['queue56'], man)
         await page.fill('.manual-search', 'queue 57')
         await page.wait_for_function("() => document.querySelector('.manual-count').textContent.includes('1 item')", timeout=5000)
         hit = await page.evaluate("""() => ({
@@ -107,6 +107,26 @@ async def main():
            and prov['draftRows'] == 1 and prov['hasPrefSelect'] and prov['hasDiscoverAll'] and prov['hasClear']
            and len(prov['status']) > 0, prov)
         await page.evaluate("() => document.getElementById('aiProvClose').click()")
+
+        ui = await page.evaluate("""() => {
+          const cs = id => getComputedStyle(document.getElementById(id));
+          const ai = cs('aiPanel'), dir = cs('directorPanel');
+          return {
+            aiRadius: ai.borderRadius, dirRadius: dir.borderRadius,
+            aiShadow: ai.boxShadow, dirShadow: dir.boxShadow,
+            aiBg: ai.backgroundImage, dirBg: dir.backgroundImage,
+            aiW: document.getElementById('aiPanel').getBoundingClientRect().width,
+            actionsSticky: getComputedStyle(document.querySelector('.director-actions')).position,
+            chipsRadius: getComputedStyle(document.querySelector('#aiChips button')).borderRadius,
+            composerRadius: getComputedStyle(document.querySelector('.ai-composer')).borderRadius
+          };
+        }""")
+        ok('AI Assistant and Director Coach panels use the refreshed shared UI styling',
+           ui['aiRadius'] == '20px' and ui['dirRadius'] == '20px'
+           and 'gradient' in ui['aiBg'] and 'gradient' in ui['dirBg']
+           and len(ui['aiShadow']) > 10 and len(ui['dirShadow']) > 10
+           and ui['actionsSticky'] == 'sticky' and ui['chipsRadius'] == '999px'
+           and ui['composerRadius'] == '14px' and ui['aiW'] > 400, ui)
 
         rich = await page.evaluate("""() => {
           const md = 'Intro\\n\\n| Model | Free | Context |\\n|---|---|---|\\n| llama-3.3-70b | yes | 128k |\\n| gemini-2.5-flash | yes | 1M |\\n\\n```mermaid\\ngraph TD; A-->B;\\n```\\n\\n<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(1)</script><rect width="10" height="10"/></svg>';
