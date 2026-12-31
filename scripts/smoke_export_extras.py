@@ -3,7 +3,8 @@
 Verifies module load, UI buttons, animated GIF bytes (GIF89a signature, frame count,
 delays match holds), APNG bytes (acTL/fcTL chunks), alpha-video ZIP contents
 (transparent PNGs + meta.json with ffmpeg commands), and Lottie JSON structure
-(shape layer for a pure vector layer, image asset for a raster layer).
+(shape layer for a pure vector layer, image asset for a raster layer). Also checks
+C22 export option controls and GIF global palette / color cap / fps / dither options.
 """
 import asyncio, io, json, os, struct, zipfile
 from playwright.async_api import async_playwright
@@ -49,6 +50,8 @@ async def main():
             "() => !!(window.AvaExportExtras && window.AvaExportExtras.META_FORMAT === 'flipbook-media-meta/1' && window.AvaExportExtras.encodeGIF)"))
         ok('UI buttons exist', await page.evaluate(
             "() => !!(document.getElementById('exgif') && document.getElementById('exapng') && document.getElementById('exalpha') && document.getElementById('exlottie'))"))
+        ok('C22 export options UI exist', await page.evaluate(
+            "() => ['gifPalette','gifColors','gifFps','gifDither','expAlphaWebm'].every(function(id){return !!document.getElementById(id);})"))
 
         # Build fixture: 3 frames; frame 1 has a moving raster square on layer 1 (raster),
         # frame 2 adds a vector shape on layer 0 (vector layer 'Color'); frame 3 blank holds 2.
@@ -92,6 +95,27 @@ async def main():
             if gif_bytes[i] == 0x21 and gif_bytes[i+1] == 0xF9 and gif_bytes[i+2] == 0x04:
                 delays.append(struct.unpack('<H', gif_bytes[i+4:i+6])[0])
         ok('GIF delays follow holds (>=2,17cs,>=2)', len(delays) == 3 and delays[0] >= 2 and 12 <= delays[1] <= 22 and delays[2] >= 2, delays)
+
+        # --- C22 GIF options: global palette, color cap, fps, dither off ---
+        gif_opts = await page.evaluate("""async () => {
+          const G = id => document.getElementById(id);
+          const old = {p:G('gifPalette').value,c:G('gifColors').value,f:G('gifFps').value,d:G('gifDither').checked};
+          G('gifPalette').value='global';G('gifColors').value='64';G('gifFps').value='24';G('gifDither').checked=false;
+          const b = await window.__exportAnimatedGIF();
+          G('gifPalette').value=old.p;G('gifColors').value=old.c;G('gifFps').value=old.f;G('gifDither').checked=old.d;
+          return b ? Array.from(b) : null;
+        }""")
+        ok('C22 GIF global/64/fps24 export produced bytes', gif_opts is not None and len(gif_opts) > 100)
+        ob = bytes(gif_opts)
+        delays2 = []
+        for i in range(len(ob) - 8):
+            if ob[i] == 0x21 and ob[i+1] == 0xF9 and ob[i+2] == 0x04:
+                delays2.append(struct.unpack('<H', ob[i+4:i+6])[0])
+        ok('C22 GIF fps/holds at 24fps give ~4,8,4cs delays',
+           len(delays2) == 3 and all(2 <= d <= 10 for d in delays2)
+           and 3 <= delays2[0] <= 5 and 7 <= delays2[1] <= 10 and 3 <= delays2[2] <= 5
+           and abs(sum(delays2) - 17) <= 1, delays2)
+        ok('C22 GIF option bytes differ from default', ob != gif_bytes)
 
         # --- APNG ---
         apng = await page.evaluate("async () => { const b = await window.__exportAPNG(); return b ? Array.from(b) : null; }")
