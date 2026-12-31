@@ -1,5 +1,6 @@
 /* Deep parity: editable nested timelines, target/collision camera, props, lighting and live shatter. */
-const DEEP=window.__DEEP={live:[],light:{on:false,x:480,y:270},shatter:{material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6}};
+function shatterBase(){return {material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6,collide:true,texPattern:'veins',texStrength:0.35,texTint:'#cfefff'};}
+const DEEP=window.__DEEP={live:[],light:{on:false,x:480,y:270},shatter:shatterBase()};
 const SOCKETS=['head','neck','hip','lSh','rSh','lEl','rEl','lHa','rHa','lKn','rKn','lFo','rFo','center'];
 
 function deepFi(fr){return window._renderFrame!=null&&frames[window._renderFrame]===fr?window._renderFrame:Math.max(0,frames.indexOf(fr))}
@@ -191,11 +192,11 @@ function deepSceneData(){
 async function deepLoad(d){
   DEEP.live=(d.live||[]).map(b=>({...b,_canvas:null}));
   DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};
-  DEEP.shatter={material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6,...(d.shatter||{})};
+  DEEP.shatter={...shatterBase(),...(d.shatter||{})};
   DEEP.nestEdit=null;NEST_BACK=null;
   await Promise.all(DEEP.live.map(async b=>{if(b.src)b._canvas=await img(b.src)}));
 }
-function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2};DEEP.shatter={material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6};DEEP.nestEdit=null;NEST_BACK=null}
+function deepReset(){DEEP.live=[];DEEP.light={on:false,x:W/2,y:H/2};DEEP.shatter=shatterBase();DEEP.nestEdit=null;NEST_BACK=null}
 function deepSync(){
   const setC=(id,v)=>{const el=$(id);if(el&&el.checked!==v)el.checked=v};
   const setV=(id,v)=>{const el=$(id);if(el&&String(el.value)!==String(v))el.value=v};
@@ -203,6 +204,10 @@ function deepSync(){
   setC('velBlurOn',!!(LM[cur.l]&&LM[cur.l].velblur));setC('velBlurLimbs',!!(LM[cur.l]&&LM[cur.l].velblurLimbs));
   const sh=DEEP.shatter||{};
   setV('shatterMat',sh.material||'glass');setV('shGrav',sh.gravity==null?.18:sh.gravity);setV('shBounce',sh.bounce==null?.55:sh.bounce);setV('shSpin',sh.spin==null?1:sh.spin);setV('shPieces',sh.pieces==null?6:sh.pieces);
+  const td=(typeof window.__gapShardTexDefaults==='function')?window.__gapShardTexDefaults(sh.material||'glass'):{texPattern:'veins',texStrength:.35,texTint:'#cfefff'};
+  setC('shCollide',sh.collide!==false);setV('shTexPattern',sh.texPattern||td.texPattern);setV('shTexStrength',Math.round((sh.texStrength==null?td.texStrength:+sh.texStrength)*100));setV('shTexTint',sh.texTint||td.texTint);
+  const lm=LM[cur.l]||{},vm=(lm.velblurMask&&typeof lm.velblurMask==='object')?lm.velblurMask:{};
+  setC('vbMaskLArm',vm.lArm!==false);setC('vbMaskRArm',vm.rArm!==false);setC('vbMaskLLeg',vm.lLeg!==false);setC('vbMaskRLeg',vm.rLeg!==false);setC('vbMaskTorso',vm.torso!==false);
   const ct=$('camTarget');if(ct){
     const sig='cam:'+LM.map(m=>m.n).join('|');
     if(ct.dataset.sig!==sig){ct.dataset.sig=sig;ct.innerHTML='<option value="">Active rig</option>'+LM.map((m,i)=>`<option value="${i}">${i+1}. ${m.n}</option>`).join('')}
@@ -301,23 +306,43 @@ $('lightX').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.va
 $('lightY').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(Math.round(DEEP.light.y));return}DEEP.light.y=+e.target.value||0;save();render()};
 $('velBlurOn').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!(LM[cur.l]&&LM[cur.l].velblur);return}if(!LM[cur.l])return;LM[cur.l].velblur=e.target.checked;save();render()};
 $('velBlurLimbs') && ($('velBlurLimbs').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=!!(LM[cur.l]&&LM[cur.l].velblurLimbs);return}if(!LM[cur.l])return;LM[cur.l].velblurLimbs=e.target.checked;save();render();flash(LM[cur.l].velblurLimbs?'Velocity blur: limbs only':'Velocity blur: all rig segments')});
-const SHATTER_PRESETS={glass:{gravity:0.18,bounce:0.55,spin:1,pieces:6},wood:{gravity:0.28,bounce:0.25,spin:0.45,pieces:5},stone:{gravity:0.42,bounce:0.30,spin:0.25,pieces:9}};
+const VB_MASK_IDS={vbMaskLArm:'lArm',vbMaskRArm:'rArm',vbMaskLLeg:'lLeg',vbMaskRLeg:'rLeg',vbMaskTorso:'torso'};
+for(const id of Object.keys(VB_MASK_IDS)){
+  const el=$(id);if(!el)continue;
+  el.onchange=e=>{
+    if(!LM[cur.l])return;
+    const key=VB_MASK_IDS[id],m=LM[cur.l];
+    const curMask=(m.velblurMask&&typeof m.velblurMask==='object')?Object.assign({},m.velblurMask):{lArm:true,rArm:true,lLeg:true,rLeg:true,torso:true};
+    curMask[key]=!!e.target.checked;m.velblurMask=curMask;
+    if(window.__procBlock&&window.__procBlock()){e.target.checked=curMask[key]!==false;return}
+    save();render();flash('Velocity blur mask: '+key+' '+(curMask[key]?'on':'off'));
+  };
+}
+const SHATTER_PRESETS={
+  glass:{gravity:0.18,bounce:0.55,spin:1,pieces:6,collide:true,texPattern:'veins',texStrength:0.35,texTint:'#cfefff'},
+  wood:{gravity:0.28,bounce:0.25,spin:0.45,pieces:5,collide:true,texPattern:'grain',texStrength:0.42,texTint:'#8a5a2b'},
+  stone:{gravity:0.42,bounce:0.30,spin:0.25,pieces:9,collide:true,texPattern:'speckle',texStrength:0.36,texTint:'#b8b8b8'}
+};
 window.__shatterPresets=SHATTER_PRESETS;
 $('shatterMat') && ($('shatterMat').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=(DEEP.shatter&&DEEP.shatter.material)||'glass';return}const m=SHATTER_PRESETS[e.target.value]?e.target.value:'glass';DEEP.shatter=Object.assign({material:m},SHATTER_PRESETS[m]);save();sync();render();flash('Shatter material: '+m)});
 $('shGrav') && ($('shGrav').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.gravity);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.gravity=Math.max(0,Math.min(1.5,v));save();render()});
 $('shBounce') && ($('shBounce').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.bounce);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.bounce=Math.max(0,Math.min(.92,v));save();render()});
 $('shSpin') && ($('shSpin').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.spin);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.spin=Math.max(0,Math.min(4,v));save();render()});
 $('shPieces') && ($('shPieces').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(DEEP.shatter&&DEEP.shatter.pieces);return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.pieces=Math.max(3,Math.min(16,Math.round(v)));save();render()});
+$('shCollide') && ($('shCollide').onchange=e=>{if(window.__procBlock&&window.__procBlock()){e.target.checked=DEEP.shatter.collide!==false;return}DEEP.shatter.collide=!!e.target.checked;save();render();flash(DEEP.shatter.collide?'Shard-shard collisions on':'Shard-shard collisions off')});
+$('shTexPattern') && ($('shTexPattern').onchange=e=>{const v=['none','veins','grain','speckle'].indexOf(e.target.value)>=0?e.target.value:'veins';if(window.__procBlock&&window.__procBlock()){e.target.value=DEEP.shatter.texPattern||'veins';return}DEEP.shatter.texPattern=v;save();render();flash('Shatter texture: '+v)});
+$('shTexStrength') && ($('shTexStrength').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=String(Math.round((DEEP.shatter.texStrength==null?.35:+DEEP.shatter.texStrength)*100));return}const v=+e.target.value;if(Number.isFinite(v))DEEP.shatter.texStrength=Math.max(0,Math.min(1,v/100));save();render()});
+$('shTexTint') && ($('shTexTint').oninput=e=>{if(window.__procBlock&&window.__procBlock()){e.target.value=DEEP.shatter.texTint||'#cfefff';return}const v=String(e.target.value||'');if(/^#[0-9a-fA-F]{3,8}$/.test(v)){DEEP.shatter.texTint=v;save();render()}});
 $('liveShatter').onclick=liveShatter;
 $('liveClear').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;DEEP.live=[];sync();render();flash('Live shatter cleared')};
 
 window.__upgradeDeepSceneData=deepSceneData;
-window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.shatter={material:'glass',gravity:0.18,bounce:0.55,spin:1,pieces:6,...(d.shatter||{})};DEEP.nestEdit=null;NEST_BACK=null; if(typeof nestStatus==='function') nestStatus('Symbol edit: not editing.');};
+window.__upgradeSceneEnter=d=>{DEEP.light={on:false,x:W/2,y:H/2,...(d.light||{})};DEEP.shatter={...shatterBase(),...(d.shatter||{})};DEEP.nestEdit=null;NEST_BACK=null; if(typeof nestStatus==='function') nestStatus('Symbol edit: not editing.');};
 window.__upgradeDeepLoad=deepLoad;
 window.__upgradeDeepReset=deepReset;
 window.__upgradeDeepSync=deepSync;
 window.__upgradeNestedSync=nestedSync;
-window.__upgradeDeepLM=m=>({velblur:!!m.velblur,velblurLimbs:!!m.velblurLimbs});
+window.__upgradeDeepLM=m=>({velblur:!!m.velblur,velblurLimbs:!!m.velblurLimbs,...(m.velblurMask&&typeof m.velblurMask==='object'?{velblurMask:Object.assign({},m.velblurMask)}:{})});
 const _sceneDraw=window.__upgradeSceneDraw;
 window.__upgradeSceneDraw=(c,fi)=>{ if(_sceneDraw)_sceneDraw(c,fi); drawNested(c,fi); };
 window.__upgradeDeepDraw=drawLive;

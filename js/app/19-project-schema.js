@@ -153,6 +153,12 @@
       if (m.bindPose !== undefined && m.bindPose !== null && (!isObj(m.bindPose))) delete m.bindPose;
       if (m.boneLayer) m.boneLayer = true; else delete m.boneLayer;
       if (m.rigTemplate !== undefined) { m.rigTemplate = String(m.rigTemplate == null ? '' : m.rigTemplate).slice(0, 64); if (!m.rigTemplate) delete m.rigTemplate; }
+      if (m.velblurMask !== undefined) {
+        if (isObj(m.velblurMask)) {
+          const vm = {}; ['lArm', 'rArm', 'lLeg', 'rLeg', 'torso'].forEach(function (k) { if (m.velblurMask[k] !== undefined) vm[k] = !!m.velblurMask[k]; });
+          m.velblurMask = vm;
+        } else delete m.velblurMask;
+      }
     });
     if (!isArr(s.frames)) {
       s.frames = [{ h: 1, c: [] }];

@@ -76,31 +76,45 @@ function upgradeCamTargetPos(i){
   if(li>=0){const pose=rigPoseFor(i,li)||LM[li].rig;if(pose&&pose.j&&pose.j.hip)return {x:pose.j.hip.x,y:pose.j.hip.y};}
   return null;
 }
-function upgradeCamSpringAt(i){
+function upgradeCamSpringAt(i,cams){
   const n=Math.max(0,Math.floor(+i||0));
   const k=Math.max(.02,Math.min(1,+(UP.springStiff==null?.18:UP.springStiff)||.18));
   const damp=Math.max(.05,Math.min(.99,+(UP.springDamp==null?.72:UP.springDamp)||.72));
   const t0=upgradeCamTargetPos(0);if(!t0)return null;
-  let x=t0.x,y=t0.y,vx=0,vy=0;
+  const camBaseAt=(f)=>{
+    try{
+      const b=camAt(f,cams||CAM,true)||{};
+      const z=(b.z!=null&&Number.isFinite(+b.z))?+b.z:1;
+      const a=(b.a!=null&&Number.isFinite(+b.a))?+b.a:0;
+      return {z,a};
+    }catch(_){ return {z:1,a:0}; }
+  };
+  const b0=camBaseAt(0);
+  let x=t0.x,y=t0.y,z=b0.z,a=b0.a,vx=0,vy=0,vz=0,va=0;
+  const springTo=(tx,ty,tz,ta)=>{
+    vx=(vx+(tx-x)*k)*damp;vy=(vy+(ty-y)*k)*damp;
+    vz=(vz+(tz-z)*k)*damp;va=(va+(ta-a)*k)*damp;
+    x+=vx;y+=vy;z+=vz;a+=va;
+  };
   for(let f=1;f<=n;f++){
     const tg=upgradeCamTargetPos(f)||{x,y};
-    vx=(vx+(tg.x-x)*k)*damp;vy=(vy+(tg.y-y)*k)*damp;
-    x+=vx;y+=vy;
+    const cb=camBaseAt(f);
+    springTo(tg.x,tg.y,cb.z,cb.a);
   }
   if((+i||0)>n){
     const tg=upgradeCamTargetPos(i)||{x,y};
-    vx=(vx+(tg.x-x)*k)*damp;vy=(vy+(tg.y-y)*k)*damp;
-    x+=vx;y+=vy;
+    const cb=camBaseAt(i);
+    springTo(tg.x,tg.y,cb.z,cb.a);
   }
-  return {x,y};
+  return {x,y,z,a};
 }
 function upgradeCam(i,cams){
   if(!UP.follow&&!UP.shake&&!UP.collide)return null;
   const base=camAt(i,cams,true)||{x:W/2,y:H/2,z:1,a:0},out={x:base.x,y:base.y,z:base.z,a:base.a||0};
   if(UP.follow){
     if(UP.spring){
-      const s=upgradeCamSpringAt(i);
-      if(s){out.x=s.x;out.y=s.y;}
+      const s=upgradeCamSpringAt(i,cams);
+      if(s){out.x=s.x;out.y=s.y;if(s.z!=null&&Number.isFinite(+s.z))out.z=Math.max(.05,Math.min(12,+s.z));if(s.a!=null&&Number.isFinite(+s.a))out.a=+s.a;}
     }else{
       const t=upgradeCamTargetPos(i);
       if(t){out.x=t.x;out.y=t.y;}

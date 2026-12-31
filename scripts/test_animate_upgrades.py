@@ -94,10 +94,14 @@ def main():
             undo();out.vector.undone=JSON.stringify(frames[0].v[child])!==vd;
             redoF();out.vector.redone=JSON.stringify(frames[0].v[child])===vd;
 
+            LM[child].velblurMask={lArm:true,rArm:false,lLeg:true,rLeg:true,torso:true};
+            GF.bloomGlowMask=true;
+            DEEP.shatter.texPattern='grain';DEEP.shatter.texStrength=0.7;DEEP.shatter.texTint='#ffaa33';DEEP.shatter.collide=false;
             const packed=pack();
-            out.packed={dv:packed.scenes[0].dv,syms:packed.scenes[0].up.syms.length,parent:packed.scenes[0].LM[child].parent,mask:packed.scenes[0].LM[child].mask,pin:!!packed.scenes[0].frames[0].rig[rig].pins.lFo,vec:!!packed.scenes[0].frames[0].v[child]};
-            await unpack(packed);
-            out.reopened={dv:+$('dv').value,syms:UP.syms.length,parent:LM[child]&&LM[child].parent,mask:LM[child]&&LM[child].mask,pin:!!(frames[0].rig[rig]&&frames[0].rig[rig].pins.lFo),vec:!!(frames[0].v[child])};
+            const _pkup=packed.scenes[0].up||{};
+            out.packed={dv:packed.scenes[0].dv,syms:packed.scenes[0].up.syms.length,parent:packed.scenes[0].LM[child].parent,mask:packed.scenes[0].LM[child].mask,pin:!!packed.scenes[0].frames[0].rig[rig].pins.lFo,vec:!!packed.scenes[0].frames[0].v[child],blurMask:packed.scenes[0].LM[child].velblurMask,glowMask:!!(_pkup.gap&&_pkup.gap.bloomGlowMask),shatter:_pkup.shatter||null};
+            await unpack(packed);cur.l=child;sync();
+            out.reopened={dv:+$('dv').value,syms:UP.syms.length,parent:LM[child]&&LM[child].parent,mask:LM[child]&&LM[child].mask,pin:!!(frames[0].rig[rig]&&frames[0].rig[rig].pins.lFo),vec:!!(frames[0].v[child]),blurMask:LM[child]&&LM[child].velblurMask,glowMask:!!GF.bloomGlowMask,shatter:Object.assign({},DEEP.shatter),ui:{vbMaskRArm:!!$('vbMaskRArm').checked,bloomGlowMask:!!$('bloomGlowMask').checked,shTexPattern:$('shTexPattern').value,shTexStrength:$('shTexStrength').value,shTexTint:$('shTexTint').value,shCollide:!!$('shCollide').checked}};
             return {ok:true,out};
           } catch(e) { return {ok:false,error:String(e),stack:e.stack,out}; }
         }""")
@@ -126,8 +130,16 @@ def main():
     assert result['vector']['undone'] and result['vector']['redone']
     assert result['packed']['dv'] == 40 and result['packed']['syms'] >= 1
     assert result['packed']['pin'] and result['packed']['vec']
+    assert result['packed']['blurMask'] and result['packed']['blurMask']['rArm'] is False and result['packed']['blurMask']['lArm'] is True
+    assert result['packed']['glowMask'] is True
+    assert result['packed']['shatter']['texPattern'] == 'grain' and abs(result['packed']['shatter']['texStrength'] - 0.7) < 0.001 and result['packed']['shatter']['texTint'] == '#ffaa33' and result['packed']['shatter']['collide'] is False
     assert result['reopened']['dv'] == 40 and result['reopened']['syms'] >= 1
     assert result['reopened']['pin'] and result['reopened']['vec']
+    assert result['reopened']['blurMask'] and result['reopened']['blurMask']['rArm'] is False and result['reopened']['blurMask']['torso'] is True
+    assert result['reopened']['glowMask'] is True
+    assert result['reopened']['shatter']['texPattern'] == 'grain' and abs(result['reopened']['shatter']['texStrength'] - 0.7) < 0.001 and result['reopened']['shatter']['texTint'] == '#ffaa33' and result['reopened']['shatter']['collide'] is False
+    assert result['reopened']['ui']['vbMaskRArm'] is False and result['reopened']['ui']['bloomGlowMask'] is True
+    assert result['reopened']['ui']['shTexPattern'] == 'grain' and abs(float(result['reopened']['ui']['shTexStrength']) - 70) < 0.001 and result['reopened']['ui']['shTexTint'] == '#ffaa33' and result['reopened']['ui']['shCollide'] is False
     assert not errors, errors
     print('ANIMATE UPGRADES PASSED')
 

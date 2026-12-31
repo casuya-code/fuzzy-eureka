@@ -1205,13 +1205,20 @@ How to place text:
 - **Persistence:** project presets round-trip in project JSON (`fxPresets`); shared library persists locally in the browser.
 - **Limits (pass 2):** shared library is local to the browser (move presets with Export/Import), thumbnails are generated sample previews (not per-layer captures), and presets do not include layer timeline animation/symbols.
 
-### 17.6 VFX physics polish (queue 33 pass 1 + pass 2)
+### 17.6 VFX physics polish (queue 33 pass 1 + pass 2 + pass 3)
 - **Camera spring follow (pass 2):** camera Follow has a Spring checkbox plus Stiffness (0.02-1) and Damping (0.05-0.99); deterministic spring integration follows the selected target/socket from frame 0 so the camera lags/settles smoothly. Persists in scene `up`.
 - **Limb-only velocity blur (pass 2):** per-layer `Limbs` checkbox restricts rig velocity blur to arm/leg segments (skips `neck-hip` torso segment). Persists via layer `velblurLimbs`.
 - **Bloom threshold/quality (pass 2):** bloom toggle plus Threshold (0-90%, removes lower-luminance pixels before blur) and Quality (Low/Med/High pass sets). Persists in scene `up.gap`.
 - **Live shatter material/physics (pass 2):** material presets Glass/Wood/Stone, Gravity, Bounce, Spin and Shards count produce different fracture geometry and deterministic 2D motion with floor/side bounce. Persists in scene `up.shatter`.
 - **Pass 1 retained:** Glow stack filter Passes (1-3); 8-frame UI Shatter deterministic gravity/bounce/rotation.
 - **Limits (pass 2):** spring follow affects camera position only (no rotation/zoom spring), limb-only blur is all-limbs (no per-bone mask), bloom is screen-space downsample threshold/quality (no HDR/glow mask), live shatter has no inter-shard collision/material texture editor.
+- **Camera spring zoom/rotation (pass 3, post-57 C21):** `upgradeCamSpringAt` now integrates `z` (zoom) and `a` (angle) toward the sampled keyed camera values in addition to x/y spring follow, using the same Stiffness/Damping from frame 0; `upgradeCam` writes the sprung z/a back (clamped z 0.05-12).
+- **Per-bone limb blur masks (pass 3):** layer `velblurMask` maps limb groups (`lArm`, `rArm`, `lLeg`, `rLeg`, `torso`) to booleans; UI Blur mask checkboxes toggle groups, `drawRigSmear` skips disabled segments, and the mask persists via pack/unpack and schema LM pass-through.
+- **HDR/glow-channel bloom mask (pass 3):** Bloom `Glow mask` checkbox (`GF.bloomGlowMask`) switches the bloom threshold gate from luminance to a boosted max-RGB glow channel so saturated colors (for example pure red) bloom; persists in scene `up.gap.bloomGlowMask` and UI.
+- **Shard-shard collision (pass 3):** `Live Shatter` `Collide` checkbox (default on) routes `drawLive` through `window.__gapShatterCollide`, a deterministic spatial-grid (64px cells) circle-proxy collision integrator applied per simulated step with bounce impulses and floor/side bounds rechecks; `window.__gapShatterStep` single-shard physics remains for collide-off and tests.
+- **Material texture editing (pass 3):** Live Shatter adds `Tex` (None/Veins/Grain/Speckle), `Str` (0-1) and `Tint` controls with per-material defaults; `drawShardTexture` paints procedural tint/vein/grain/speckle clipped to each shard (`source-atop`). Shatter material/physics/texture/collide all persist in scene `up.shatter` and sync UI on load.
+- **Limits (pass 3):** spring uses frame-sampled targets; blur masks are limb-group level (not individual joints); glow mask is a single-channel HDR proxy rather than a floating-point HDR target; shard collision uses screen-space circle proxies (no friction/torque/debris coupling); textures are procedural patterns, not imported maps.
+- **Tests (pass 3):** extended `scripts/test_vfx_physics_pass2.py` (spring z/a lag, blur mask counts + UI, red glow-mask halo vs luminance, deterministic grid collision velocities, texture render diff/UI, pack/unpack UI sync) and `scripts/test_animate_upgrades.py` (mask/glow/shatter texture+collide persistence); `scripts/test_project_schema.js` (velblurMask sanitization), `npm run check`, closure audit + closure manual/AI smoke. Manual `2026-12-30.229`.
 
 ### 17.7 Waveform region/loop (queue 34 pass 2)
 - **Drag-select:** drag waveform to select From/To frame range; click still scrubs; Alt/Shift set In/Out; edge/handle drags preserved.

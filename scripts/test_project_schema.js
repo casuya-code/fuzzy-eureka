@@ -382,4 +382,14 @@ let fxBad = S.validate({ v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0
 assert.strictEqual(fxBad.ok, false);
 assert.ok(fxBad.errors.some(e => /FX presets/.test(e)));
 
+// --- post-57 C21: per-bone velocity blur mask sanitization + pass-through ---
+let maskProj = { v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [Object.assign(scene1(), { LM: [{ n: 'Rig', velblur: true, velblurLimbs: true, velblurMask: { lArm: false, rArm: 1, bogus: true } }, { n: 'Bad', velblurMask: 'oops' }] })] };
+let maskRes = S.prepare(clone(maskProj));
+assert.strictEqual(maskRes.ok, true, maskRes.errors.join('; '));
+maskRes = S.prepare(clone(maskRes.project));
+assert.deepStrictEqual(maskRes.project.scenes[0].LM[0].velblurMask, { lArm: false, rArm: true });
+assert.strictEqual(maskRes.project.scenes[0].LM[1].velblurMask, undefined);
+let maskFin = S.finalize(clone(maskRes.project));
+assert.deepStrictEqual(maskFin.scenes[0].LM[0].velblurMask, { lArm: false, rArm: true });
+
 console.log('PROJECT SCHEMA TESTS PASSED');
