@@ -494,6 +494,7 @@
     if (p.styles !== undefined && !isArr(p.styles)) errors.push('Project saved styles section is damaged (expected a list).');
     if (p.vectorBrushes !== undefined && !isArr(p.vectorBrushes)) errors.push('Project vector brush library section is damaged (expected a list).');
     if (p.rigTemplates !== undefined && !isArr(p.rigTemplates)) errors.push('Project rig template library section is damaged (expected a list).');
+    if (p.fxPresets !== undefined && !isArr(p.fxPresets)) errors.push('Project FX presets section is damaged (expected a list).');
     if (p.assets !== undefined && !isObj(p.assets)) errors.push('Project assets section is damaged (expected an object).');
     return { ok: errors.length === 0, errors: errors, warnings: warnings };
   }

@@ -355,4 +355,31 @@ for (let i = 0; i < 260; i++) manyGuides.push({ axis: i % 2 ? 'v' : 'h', pos: i 
 assert.strictEqual(S.safeGuides(manyGuides).length, 200);
 assert.deepStrictEqual(S.safeGuides('bad'), []);
 
+// --- post-57 C20: FX presets carrying captured animation, symbol params and thumbnails ---
+let fxProj = {
+  v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, scenes: [scene1()],
+  fxPresets: [{
+    name: 'AnimLook',
+    thumb: 'data:image/png;base64,AAAA',
+    data: {
+      blur: 4,
+      anim: { keyframes: [{ f: 0, props: { x: 10, y: 20 } }, { f: 4, props: { x: 100, y: 50 }, ease: 'linear' }], spans: [{ from: 0, to: 4, kind: 'motion', ease: 'linear' }] },
+      symbol: { symId: 'sym_a', symX: 12, symY: 34, symZ: 1.5, symSY: 2, symA: 15, symRate: 2, symOff: 1, symOp: 0.8, symProp: true, symLoop: 'loop', symBlend: 'screen', symBtnState: 'over' }
+    }
+  }]
+};
+res = S.prepare(clone(fxProj));
+assert.strictEqual(res.ok, true, res.errors.join('; '));
+assert.strictEqual(res.project.fxPresets.length, 1);
+assert.strictEqual(res.project.fxPresets[0].thumb, 'data:image/png;base64,AAAA');
+assert.strictEqual(res.project.fxPresets[0].data.anim.keyframes.length, 2);
+assert.strictEqual(res.project.fxPresets[0].data.anim.spans[0].to, 4);
+assert.strictEqual(res.project.fxPresets[0].data.symbol.symId, 'sym_a');
+assert.strictEqual(res.project.fxPresets[0].data.symbol.symRate, 2);
+let fxFin = S.finalize(clone(res.project));
+assert.deepStrictEqual(fxFin.fxPresets, fxProj.fxPresets, 'FX preset animation/symbol/thumb round-trips through schema');
+let fxBad = S.validate({ v: 3, format: 'flipbook', tlv: 1, w: 100, h: 100, si: 0, fxPresets: { oops: true }, scenes: [scene1()] });
+assert.strictEqual(fxBad.ok, false);
+assert.ok(fxBad.errors.some(e => /FX presets/.test(e)));
+
 console.log('PROJECT SCHEMA TESTS PASSED');

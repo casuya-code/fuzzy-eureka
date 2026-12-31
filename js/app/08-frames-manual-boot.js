@@ -170,7 +170,7 @@ if(file){const bt=document.createElement('button');bt.textContent='Save file';bt
 modal.style.display='flex'}
 
 
-const USER_MANUAL_VERSION='2026-12-30.227';
+const USER_MANUAL_VERSION='2026-12-30.228';
 const USER_MANUAL_SECTIONS=[
   {t:'Common tasks (quick answers)',items:[
     ['Move only one object when many objects are on screen','YES. Best method: put that object on its own layer. If it is already drawn with others on the same layer, choose Lasso (A), draw around the object, and release; the app cuts that selection into a new layer and switches to Move. Then select that new layer in Layers list and animate it using Move/Rotate/Scale, Tween active layer, Layer Transform Keyframes, or Motion path -> Apply Path. Other layers stay in place.'],
@@ -412,7 +412,8 @@ const USER_MANUAL_SECTIONS=[
     ['Text input + Font + Size + Outline + Dynamic + Spacing + Path + Text tool','Set content/style, choose Text tool, click canvas to place text. Outline adds a black stroke for readability. Dynamic resolves {frame}/{frameNo}/{total}/{fps}/{scene}/{time}/{timecode}; Spacing adds letter spacing; Path arcs/waves the text. Load font registers/embeds a font file for glyph outlines and SVG text.'],
     ['Layer FX (Blur / Chroma / Sat / Hue / Bright / Contrast / Tint / Invert)','Per-layer visual effects for active layer: blur, chromatic offset, saturation (0-200%), hue rotate (-180 to 180), brightness (0-200%), contrast (0-200%), tint color+amount (0-100%), and Invert toggle. Reset FX restores defaults; Copy/Paste FX transfers FX/depth settings between layers; FX preset applies quick looks (Grayscale/Sepia/Warm/Cool/Faded/High contrast). Saved/loaded with the project.'],
     ['Filter stack (per layer, queue 29 pass 1 + filter animation pass 2 + queue 30 color pass 1 + pass 3)','Layer panel Filter stack adds ordered per-layer filters (top to bottom): Blur, Chroma, Color adjust, Glow, Drop shadow, Bevel, Gradient glow, Tint, Advanced color and Motion blur. Use Add filter, then reorder rows by drag-and-drop or the up/down arrows, toggle on/off, edit params, or remove/clear. Motion blur is an optional stack item with Amount and Angle that smears the layer in stack order; the legacy M.blur / Velocity controls remain separate. When the stack is active it is the source of truth and renders in order (so effect order matters, e.g. shadow before/after blur differs); legacy flat FX controls still work and stay synced. Layers with no explicit stack keep legacy flat FX behavior. Stack is saved/loaded in project JSON and copied/pasted with layer FX. Numeric and color filter params animate: click the diamond next to a param to add/remove an `fx.<stackItemId>.<param>` timeline key at the current frame; with Auto-key on (or on an already-keyed frame) editing a param updates/creates that frame key. Color keys (tint/glow/shadow color, bevel highlight/shadow, gradient glow colors) interpolate linearly in RGB(A) between keys (no HSL hue path); numeric keys interpolate/ease with timeline spans and per-property eases; preview, thumbnails and export share the sampled stack via compose. Legacy flat-FX layers animate through derived stack ids (fx_blur, fx_chroma, fx_adjust, fx_glow, fx_shadow, fx_tint). Named color/animation presets: pick a built-in or saved preset in Color/anim preset to apply its filter-stack combo to the active layer; Save preset stores the active layer stack, Del removes a custom preset, Export presets downloads flipbook-color-presets.json and Import presets merges a presets JSON file. Custom presets live in project JSON (fxColorPresets) and travel with Save/Open project. Frame SVG export maps supported stack items to SVG <filter> defs (blur, motion blur approximation, color adjust, tint, advanced color, drop shadow, glow) and records data-fx-svg; unsupported items (chroma, bevel, gradient glow) force a raster fallback of the layer image with data-fx-raster="1", or on layers without cached canvas keep the supported SVG filter plus data-fx-raster-fallback="partial" and data-fx-svg-unsupported. Limits: booleans (invert) are not keyframed; SVG glow/motion-blur/contrast are approximations and can differ slightly across browsers; named presets capture the filter stack only (not blend/2.5D/timeline); the filter stack still has no dedicated motion-editor curve rows; raster fallback for vector-only layers is partial metadata rather than a full offscreen raster.'],
-    ['Saved FX presets (queue 32 pass 2)','Save FX preset stores the active layer FX/blend/tint/stack/3D/depth as a named preset in the project. Pick a saved preset (or click its thumbnail) to apply it to the active layer; Del removes it. Apply mode chooses All (full look), FX only (color/FX+tint fields; updates matching stack items), Blend only, 3D + depth, or Merge stack (appends preset filters and updates same-type filters without clearing existing ones). Saved presets show generated effect thumbnails rendered through the same filter stack. Export downloads flipbook-fx-presets.json (sanitized/normalized); Import loads a presets JSON file (merges same-name presets, skips invalid entries, clamps values). To shared / Del shared keep a browser-local shared preset library reused across projects, and the Shared FX dropdown applies one with the selected apply mode. Presets and project data round-trip in project JSON; shared library is stored in browser localStorage. Limits: shared library is local to this browser (use Export/Import to move presets), thumbnails are generated sample previews (not per-layer captures), and apply modes cover FX/blend/3D/depth/stack fields (symbol/timeline animation is not part of presets).'],
+    ['Saved FX presets (queue 32 pass 2)','Save FX preset stores the active layer FX/blend/tint/stack/3D/depth as a named preset in the project, optionally with the active layer timeline keys/spans (Anim checkbox), symbol-instance linked parameters (Symbol checkbox) and a captured layer thumbnail. Pick a saved preset (or click its thumbnail) to apply it to the active layer; Del removes it. Apply mode chooses All (full look + captured animation/symbol), FX only (color/FX+tint fields; updates matching stack items), Blend only, 3D + depth, Merge stack (appends preset filters and updates same-type filters without clearing existing ones), or Animation (restores captured timeline track and symbol parameters without changing FX/blend/3D). Saved presets show captured layer thumbnails when available and fall back to generated effect thumbnails rendered through the same filter stack. Export downloads flipbook-fx-presets.json (sanitized/normalized); Import loads a presets JSON file (merges same-name presets, skips invalid entries, clamps values). To shared / Del shared keep a browser-local shared preset library reused across projects, and the Shared FX dropdown applies one with the selected apply mode. Presets and project data round-trip in project JSON; shared library is stored in browser localStorage. Limits: shared library is local to this browser (use Export/Import to move presets), captured thumbnails are a still snapshot of the source layer (not animated), symbol parameters apply only to symbol-instance layers, and timeline capture stores the active layer track only (not other layers or camera tracks).'],
+    ['FX preset animation + symbol capture (queue 32 pass 3)','Saved FX presets optionally capture the active layer timeline animation track (keyframes with transform/3D/filter props and eases plus motion/classic/shape spans) and symbol-instance linked parameters (symId, X/Y, scale/proportion, rotation, rate, offset, opacity, loop, blend, button state). Use the Anim and Symbol checkboxes next to Save. Apply: Animation restores only the captured timeline track and symbol-linked parameters; Apply: All restores the full look plus captured track and symbol state. Captured per-layer thumbnails are stored on the preset (`thumb`) and shown in the saved-preset grid; presets, captured tracks, symbol parameters and thumbnails round-trip in project JSON and pack/unpack, export/import JSON includes them, and the shared library stores them. Limits: one layer track per preset, no camera-timeline capture, captured thumbnails are still snapshots, overwriting a same-name preset refreshes its captured extras, and sanitization caps tracks at 500 keys / 200 spans.'],
     ['VFX physics polish (queue 33 pass 2)','Camera Follow has a Spring option with Stiffness and Damping inputs: spring follow deterministically integrates the follow target from frame 0 so the camera lags/settles smoothly instead of snapping each frame. Velocity blur has a Limbs checkbox that restricts rig velocity blur to arm/leg segments (skips torso/neck). Bloom adds a threshold slider (0-90%, removes darker pixels before bloom) and Low/Med/High quality passes. Live Shatter adds material presets (Glass/Wood/Stone) plus Gravity, Bounce, Spin and Shards count controls; pieces use deterministic 2D physics with floor/side bounce and rotation. Glow stack Passes (1-3) and UI Shatter 8-frame physics from pass 1 remain. Camera spring, bloom settings, live shatter material/physics and limb-only flags round-trip in project JSON/scene data. Limits: spring follow only offsets camera position toward the follow target (no spring rotation/zoom), limb-only blur is an all-limbs toggle rather than per-bone selection, bloom is screen-space downsample threshold/quality (no HDR/glow-channel mask), and live shatter is deterministic 2D piece motion without inter-shard collision or a full material editor.'],
     ['Waveform region/loop (queue 34 pass 2)','Drag on the waveform to select a From/To frame range (click still scrubs; Alt sets In, Shift sets Out, and edge/handle drags still resize a range endpoint). Drag inside an existing From/To region to move the whole region (both endpoints shift together, snapped to frames, clamped to the timeline while keeping duration). Loop range toggles a dedicated loop-region mode (active button and waveform badge/time indicator); Play wraps inside the From/To range and the Range play button jumps to range start and loops it. Turning loop-region mode off restores the previous Loop checkbox state, and clearing the range exits the mode. Custom markers can be added at the current frame (+ Marker), dragged along the marker lane with frame snapping, and edited/renamed/recolored/deleted in the Cue bar; marker edits are undoable and saved in project JSON. Limits: loop-region mode is a Loop+From/To transport shortcut rather than an independent playback engine, and markers are per-scene point markers (no ranges, snapping to beats, or marker keyframes).'],
     ['Dual-mode scrub/audition transport (queue 35 pass 2)','Timeline Mode button toggles Play (normal timeline playback) and Scrub (audio-only audition) modes; in Scrub mode Play/Audition starts or stops a looping audio-only audition. Audition plays all tracks: dialogue, music and FX clips; with a From/To range it auditions that range, otherwise from the current frame to the end of the scene, and loops restart from the auditioned segment start (Loop audition checkbox). Audition range (More timeline controls) starts/stops range-only audition without moving the timeline; it is disabled until a From/To range exists. While auditioning, the waveform range is highlighted amber, the time label shows AUDITION fN-fM [loop], and decorateWave draws an AUDITION RANGE or SCRUB AUDITION badge in the bottom lane. Waveform scrubbing auditions all tracks continuously while dragging (pauses on release) and stops any active audition on pointer down. Limits: audition is audio-only (timeline frames do not advance), FX clips restart per segment, and there is no sample-accurate DAW engine or per-track audition exclusion beyond Solo/Mute.'],
@@ -1245,10 +1246,101 @@ lfxCopy && (lfxCopy.onclick=()=>{ const m=(typeof LM!=='undefined'&&LM&&LM[cur.l
 lfxPaste && (lfxPaste.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m||!__copiedLayerFX) return flash('Copy layer FX first'); Object.assign(m,__copiedLayerFX); const set=(id,val)=>{const el=document.getElementById(id); if(el) el.value=String(val);}; set('layBlur',m.blur); set('layChroma',m.chroma); set('laySat',m.sat); set('layHue',m.hue); set('layBri',m.bri); set('layCon',m.con); set('layTintC',m.tintC||'#ff6600'); set('layTintAmt',m.tintAmt||0); set('layDepth', Math.round((m.depth==null?1:m.depth)*100)); const setV=(id,val,suf='')=>{const el=document.getElementById(id); if(el) el.textContent=String(val)+suf;}; setV('layBlurV',m.blur); setV('layChromaV',m.chroma); setV('layHueV',m.hue); setV('laySatV',m.sat,'%'); setV('layBriV',m.bri,'%'); setV('layConV',m.con,'%'); setV('layTintAmtV', (m.tintAmt||0),'%'); setV('layDepthV', Math.round((m.depth==null?1:m.depth)*100),'%'); const linv=document.getElementById('layInv'); if(linv) linv.checked=!!m.inv; if(__copiedLayerFX.fxStack){ m.fxStack=JSON.parse(JSON.stringify(__copiedLayerFX.fxStack)); if(window.__fxStackAfterEdit) window.__fxStackAfterEdit(m,true); } else { if(window.__fxStackSyncLegacy){ window.__fxStackSyncLegacy(m,'blur'); window.__fxStackSyncLegacy(m,'chroma'); window.__fxStackSyncLegacy(m,'adjust'); window.__fxStackSyncLegacy(m,'tint'); } } if(window.__renderFilterStackUI) window.__renderFilterStackUI(); if(typeof render==='function') render(); if(typeof markAllThumbs==='function') markAllThumbs(); if(typeof save==='function') save(); if(typeof flash==='function') flash('Layer FX/depth pasted'); });
 window.FX_PRESETS = Array.isArray(window.FX_PRESETS) ? window.FX_PRESETS : [];
 const FX_PRESET_LIB_KEY='fb.fxPresetsLib';
-const FX_PRESET_APPLY_MODES=['all','fx','blend','3d','stack'];
+const FX_PRESET_APPLY_MODES=['all','fx','blend','3d','stack','anim'];
 const FX_PRESET_BLEND_MODES=['source-over','multiply','screen','add','overlay','darken','lighten','color-dodge','color-burn','hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity'];
-function fxPresetSnapshot(m){
+const FX_PRESET_SYMBOL_KEYS=['symId','symX','symY','symZ','symSY','symA','symRate','symOff','symOp','symProp','symLoop','symBlend','symBtnState'];
+function fxPresetCloneJSON(v){ try{ return JSON.parse(JSON.stringify(v)); }catch(_){ return null; } }
+function fxPresetSanitizeAnim(raw){
+  if(raw===null) return null;
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return undefined;
+  const out={};
+  if(Array.isArray(raw.keyframes)){
+    out.keyframes=raw.keyframes.slice(0,500).map(k=>{
+      if(!k||typeof k!=='object') return null;
+      const o={f:Math.max(0,Math.round(+k.f||0)),props:(k.props&&typeof k.props==='object')?fxPresetCloneJSON(k.props):{}};
+      if(k.ease!==undefined) o.ease=k.ease;
+      if(k.easeIn!==undefined) o.easeIn=k.easeIn;
+      if(k.easeOut!==undefined) o.easeOut=k.easeOut;
+      if(k.h!==undefined) o.h=k.h;
+      return o;
+    }).filter(Boolean);
+  }
+  if(Array.isArray(raw.spans)){
+    out.spans=raw.spans.slice(0,200).map(sp=>{
+      if(!sp||typeof sp!=='object') return null;
+      const o={from:Math.max(0,Math.round(+sp.from||0)),to:Math.max(0,Math.round(+sp.to||0))};
+      if(sp.kind!=null) o.kind=String(sp.kind);
+      if(sp.ease!==undefined) o.ease=sp.ease;
+      if(sp.easeIn!==undefined) o.easeIn=sp.easeIn;
+      if(sp.easeOut!==undefined) o.easeOut=sp.easeOut;
+      if(sp.path!=null) o.path=fxPresetCloneJSON(sp.path);
+      if(sp.props!=null) o.props=fxPresetCloneJSON(sp.props);
+      return o;
+    }).filter(Boolean);
+  }
+  if(raw.spans===null) out.spans=null;
+  return out;
+}
+function fxPresetSanitizeSymbol(raw){
+  if(raw===null) return null;
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) return undefined;
+  const out={};
+  if(raw.symId!==undefined&&raw.symId!==null) out.symId=String(raw.symId).slice(0,80);
+  ['symX','symY','symA'].forEach(k=>{ if(raw[k]!==undefined&&raw[k]!==null&&typeof raw[k]!=='boolean'&&Number.isFinite(+raw[k])) out[k]=+raw[k]; });
+  ['symZ','symSY','symRate','symOff','symOp'].forEach(k=>{ if(raw[k]!==undefined&&raw[k]!==null&&typeof raw[k]!=='boolean'&&Number.isFinite(+raw[k])) out[k]=Math.max(-2000,Math.min(2000,+raw[k])); });
+  if(raw.symProp!==undefined) out.symProp=!!raw.symProp;
+  if(raw.symLoop!==undefined&&raw.symLoop!==null) out.symLoop=String(raw.symLoop).slice(0,20);
+  if(raw.symBlend!==undefined&&FX_PRESET_BLEND_MODES.indexOf(String(raw.symBlend))>=0) out.symBlend=String(raw.symBlend);
+  if(raw.symBtnState!==undefined&&['up','over','down','hit'].indexOf(String(raw.symBtnState))>=0) out.symBtnState=String(raw.symBtnState);
+  return out;
+}
+function fxPresetCaptureTrack(m){
+  try{
+    if(typeof SC==='undefined'||!SC) return undefined;
+    const sc=SC[typeof si!=='undefined'?si:0]; if(!sc||!sc.layerTimeline) return null;
+    const lm=(typeof LM!=='undefined')?LM:sc.LM;
+    let li=(typeof cur!=='undefined'&&cur)?cur.l:lm.indexOf(m);
+    if(li==null||li<0) li=lm?lm.indexOf(m):-1;
+    if(li<0) return null;
+    let tr=sc.layerTimeline[li]||sc.layerTimeline[String(li)];
+    if(!tr||typeof tr!=='object') return null;
+    const out={};
+    if(Array.isArray(tr.keyframes)) out.keyframes=fxPresetCloneJSON(tr.keyframes)||[];
+    if(Array.isArray(tr.spans)) out.spans=fxPresetCloneJSON(tr.spans)||[];
+    if(tr.spans===null) out.spans=null;
+    if(tr.spansMode!=null) out.spansMode=tr.spansMode;
+    return (out.keyframes&&out.keyframes.length)||(out.spans&&out.spans.length)||out.spans===null?out:null;
+  }catch(_){ return null; }
+}
+function fxPresetSymbolSnapshot(m){
+  if(!m||(m.type!=='symbol'&&!m.symId)) return null;
+  const out={};
+  FX_PRESET_SYMBOL_KEYS.forEach(k=>{ if(m[k]!==undefined) out[k]=m[k]; });
+  return out;
+}
+function fxPresetCaptureLayerThumb(m){
+  try{
+    if(typeof document==='undefined'||typeof compose!=='function') return null;
+    if(typeof SC==='undefined'||!SC||typeof frames==='undefined'||!frames||typeof LM==='undefined'||!LM) return null;
+    const sc=SC[typeof si!=='undefined'?si:0]; if(!sc) return null;
+    let li=(typeof cur!=='undefined'&&cur)?cur.l:LM.indexOf(m);
+    if(li==null||li<0) li=LM.indexOf(m);
+    if(li<0) return null;
+    const fi=(typeof cur!=='undefined'&&cur)?(cur.f|0):0;
+    const fr=frames[fi]; if(!fr) return null;
+    const c=document.createElement('canvas'); c.width=128; c.height=76;
+    const x=c.getContext('2d');
+    x.fillStyle='#22303c'; x.fillRect(0,0,c.width,c.height);
+    x.save(); x.scale(c.width/(W||1),c.height/(H||1));
+    compose(fr,x,{tFloat:fi,layerOnly:li});
+    x.restore();
+    const url=c.toDataURL('image/png');
+    return (url&&url.indexOf('data:image/png;base64,')===0&&url.length<380000)?url:null;
+  }catch(_){ return null; }
+}
+function fxPresetSnapshot(m,opts){
   if(!m) return null;
+  opts=opts||{};
   if(Array.isArray(m.fxStack) && window.__fxStackSyncFlat) window.__fxStackSyncFlat(m);
   return {
     blend:m.blend||'source-over', blur:+m.blur||0, chroma:+m.chroma||0, sat:(m.sat==null?100:+m.sat), hue:(+m.hue||0), bri:(m.bri==null?100:+m.bri), con:(m.con==null?100:+m.con), inv:!!m.inv,
@@ -1257,7 +1349,9 @@ function fxPresetSnapshot(m){
     tintC:(m.tintC||'#ff6600'), tintAmt:(+m.tintAmt||0),
     rotX:(+m.rotX||0), rotY:(+m.rotY||0), rotZ3d:(+m.rotZ3d||0), zPos:(+m.zPos||0), persp3d:(m.persp3d==null?800:+m.persp3d),
     depth:(m.depth==null?1:+m.depth),
-    fxStack:Array.isArray(m.fxStack)?JSON.parse(JSON.stringify(m.fxStack)):null
+    fxStack:Array.isArray(m.fxStack)?JSON.parse(JSON.stringify(m.fxStack)):null,
+    ...(opts&&opts.anim?{anim:fxPresetCaptureTrack(m)}:{}),
+    ...(opts&&opts.symbol?{symbol:fxPresetSymbolSnapshot(m)}:{})
   };
 }
 function fxPresetSanitizeData(raw){
@@ -1275,6 +1369,8 @@ function fxPresetSanitizeData(raw){
   num('depth',0,2);
   if(d.fxStack===null) out.fxStack=null;
   else if(Array.isArray(d.fxStack)) out.fxStack=fxStackNormalizeList(d.fxStack);
+  if(Object.prototype.hasOwnProperty.call(d,'anim')){ const a=fxPresetSanitizeAnim(d.anim); if(a!==undefined) out.anim=a; }
+  if(Object.prototype.hasOwnProperty.call(d,'symbol')){ const sy=fxPresetSanitizeSymbol(d.symbol); if(sy!==undefined) out.symbol=sy; }
   return out;
 }
 function fxPresetSanitize(p,idx){
@@ -1282,7 +1378,9 @@ function fxPresetSanitize(p,idx){
   const rawName=(p.name==null?'':String(p.name)).trim();
   if(!rawName) return null;
   const name=rawName.slice(0,60);
-  return {name:name, data:fxPresetSanitizeData(p.data&&typeof p.data==='object'?p.data:p)};
+  const out={name:name, data:fxPresetSanitizeData(p.data&&typeof p.data==='object'?p.data:p)};
+  if(typeof p.thumb==='string' && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/.test(p.thumb) && p.thumb.length<=380000) out.thumb=p.thumb;
+  return out;
 }
 function fxPresetMergeStack(base,incoming){
   const cur=fxStackNormalizeList(base||[]);
@@ -1312,6 +1410,32 @@ function fxPresetApplyToLayer(m,p,mode){
     if(window.__sync3dUI) window.__sync3dUI(m);
     if(window.__renderFilterStackUI) window.__renderFilterStackUI();
   };
+  const applySymbol=()=>{
+    if(!Object.prototype.hasOwnProperty.call(p,'symbol')) return;
+    const sy=p.symbol;
+    if(!sy||typeof sy!=='object'||Array.isArray(sy)) return;
+    if(!(m.type==='symbol'||m.symId)) return;
+    FX_PRESET_SYMBOL_KEYS.forEach(k=>{ if(sy[k]!==undefined) m[k]=JSON.parse(JSON.stringify(sy[k])); });
+  };
+  const applyAnim=()=>{
+    if(!Object.prototype.hasOwnProperty.call(p,'anim')) return;
+    try{
+      if(typeof SC==='undefined'||!SC) return;
+      const sc=SC[typeof si!=='undefined'?si:0]; if(!sc) return;
+      let li=(typeof cur!=='undefined'&&cur)?cur.l:null;
+      if(typeof LM!=='undefined'&&Array.isArray(LM)&&(li==null||LM[li]!==m)){ const ix=LM.indexOf(m); if(ix>=0) li=ix; }
+      if(li==null||li<0) return;
+      if(!sc.layerTimeline||typeof sc.layerTimeline!=='object') sc.layerTimeline={};
+      if(p.anim&&typeof p.anim==='object'){
+        const tr=fxPresetCloneJSON(p.anim); if(!tr) return;
+        sc.layerTimeline[li]=tr; sc.layerTimeline[String(li)]=tr;
+      } else if(p.anim===null){
+        delete sc.layerTimeline[li]; delete sc.layerTimeline[String(li)];
+      }
+      if(typeof window.__timelineAfterBuild==='function') window.__timelineAfterBuild();
+      else if(typeof window.__motionEditorRefresh==='function') window.__motionEditorRefresh();
+    }catch(_){ }
+  };
   if(mode==='all'){
     copyKeys(ALL);
     if(Array.isArray(p.fxStack)) m.fxStack=JSON.parse(JSON.stringify(p.fxStack));
@@ -1321,6 +1445,7 @@ function fxPresetApplyToLayer(m,p,mode){
       if(window.__fxStackSyncLegacy){ ['blur','chroma','adjust','glow','shadow','tint'].forEach(t=>window.__fxStackSyncLegacy(m,t)); }
       syncControls();
     }
+    applySymbol(); applyAnim();
     return;
   }
   if(mode==='fx'){
@@ -1338,6 +1463,11 @@ function fxPresetApplyToLayer(m,p,mode){
   }
   if(mode==='3d'){
     copyKeys(K3D);
+    syncControls();
+    return;
+  }
+  if(mode==='anim'){
+    applySymbol(); applyAnim();
     syncControls();
     return;
   }
@@ -1396,18 +1526,28 @@ function fxPresetThumbCanvas(p,w,h){
   const cw=w||64, ch=h||38;
   const out=document.createElement('canvas'); out.width=cw; out.height=ch;
   const o=out.getContext('2d');
-  o.fillStyle='rgba(255,255,255,0.06)'; o.fillRect(0,0,cw,ch);
-  try{
-    const data=(p&&p.data&&typeof p.data==='object')?p.data:{};
-    const sc=3;
-    const src=fxPresetMakeSample(cw*sc,ch*sc);
-    let list=null;
-    if(Array.isArray(data.fxStack)) list=fxStackNormalizeList(data.fxStack);
-    else if(window.__layerFxStackGet) list=window.__layerFxStackGet(Object.assign({},data,{fxStack:null}));
-    let rendered=src;
-    if(list && list.length && typeof window.__fxStackApplyToCanvas==='function') rendered=window.__fxStackApplyToCanvas(data,src,list);
-    o.drawImage(rendered,0,0,cw,ch);
-  }catch(_){ }
+  const drawSample=()=>{
+    o.fillStyle='rgba(255,255,255,0.06)'; o.fillRect(0,0,cw,ch);
+    try{
+      const data=(p&&p.data&&typeof p.data==='object')?p.data:{};
+      const sc=3;
+      const src=fxPresetMakeSample(cw*sc,ch*sc);
+      let list=null;
+      if(Array.isArray(data.fxStack)) list=fxStackNormalizeList(data.fxStack);
+      else if(window.__layerFxStackGet) list=window.__layerFxStackGet(Object.assign({},data,{fxStack:null}));
+      let rendered=src;
+      if(list && list.length && typeof window.__fxStackApplyToCanvas==='function') rendered=window.__fxStackApplyToCanvas(data,src,list);
+      o.drawImage(rendered,0,0,cw,ch);
+    }catch(_){ }
+  };
+  drawSample();
+  if(p && typeof p.thumb==='string' && p.thumb.indexOf('data:image/')===0){
+    try{
+      const img=new Image();
+      img.onload=()=>{ try{ o.clearRect(0,0,cw,ch); o.drawImage(img,0,0,cw,ch); }catch(_){ } };
+      img.src=p.thumb;
+    }catch(_){ }
+  }
   return out;
 }
 function renderFxPresetThumbs(){
@@ -1419,7 +1559,7 @@ function renderFxPresetThumbs(){
   arr.forEach((p,i)=>{
     const btn=document.createElement('button'); btn.type='button';
     btn.className='fxPresetThumb'+(i===selIdx?' on':'');
-    btn.dataset.idx=String(i); btn.title=String(p.name||('Preset '+(i+1)));
+    btn.dataset.idx=String(i); btn.dataset.thumbSource=(typeof p.thumb==='string'&&p.thumb.indexOf('data:image/')===0)?'captured':'sample'; btn.title=String(p.name||('Preset '+(i+1)));
     btn.style.cssText='display:flex;flex-direction:column;align-items:center;gap:2px;padding:2px;border:1px solid '+(i===selIdx?'#3e9fe8':'rgba(128,128,128,.35)')+';border-radius:4px;background:transparent;cursor:pointer;flex:0 0 auto';
     const cv=fxPresetThumbCanvas(p,64,38); cv.style.cssText='display:block;border-radius:2px;width:64px;height:38px';
     const lab=document.createElement('span'); lab.textContent=String(p.name||('Preset '+(i+1))).slice(0,10);
@@ -1457,9 +1597,14 @@ if(lfxSavePreset) lfxSavePreset.onclick=()=>{
   const m=(typeof LM!=='undefined'&&LM&&LM[cur.l])?LM[cur.l]:null; if(!m) return flash('Select a layer');
   const name=prompt('Save FX preset name:', (m.n||'Layer')+' FX');
   if(!name) return;
-  const snap=fxPresetSnapshot(m); if(!snap) return;
+  const capAnimEl=document.getElementById('lfxCaptureAnim'), capSymEl=document.getElementById('lfxCaptureSymbol');
+  const capOpts={anim:capAnimEl?!!capAnimEl.checked:false,symbol:capSymEl?!!capSymEl.checked:false};
+  const snap=fxPresetSnapshot(m,capOpts); if(!snap) return;
+  const thumb=fxPresetCaptureLayerThumb(m);
   const arr=window.FX_PRESETS||(window.FX_PRESETS=[]);
-  const ex=arr.find(p=>p.name===name); if(ex) ex.data=snap; else arr.push({name:name.slice(0,60), data:snap});
+  const ex=arr.find(p=>p.name===name);
+  if(ex){ ex.data=snap; if(thumb) ex.thumb=thumb; else delete ex.thumb; }
+  else { const entry={name:name.slice(0,60), data:snap}; if(thumb) entry.thumb=thumb; arr.push(entry); }
   renderFxSavedPresets();
   const sel=document.getElementById('lfxSaved'); if(sel){ const i=arr.findIndex(p=>p.name===name); if(i>=0) sel.value=String(i); }
   renderFxPresetThumbs();
@@ -1560,13 +1705,15 @@ if(lfxLibAdd) lfxLibAdd.onclick=()=>{
   let source=arr[idx]?fxPresetSanitize(arr[idx],idx):null;
   if(!source){
     if(!m) return flash('Select a saved preset or layer');
-    const snap=fxPresetSnapshot(m); if(!snap) return;
-    source=fxPresetSanitize({name:(m.n||'Layer')+' FX',data:snap},0);
+    const capAnimEl=document.getElementById('lfxCaptureAnim'), capSymEl=document.getElementById('lfxCaptureSymbol');
+    const snap=fxPresetSnapshot(m,{anim:capAnimEl?!!capAnimEl.checked:false,symbol:capSymEl?!!capSymEl.checked:false}); if(!snap) return;
+    const thumb=fxPresetCaptureLayerThumb(m);
+    source=fxPresetSanitize({name:(m.n||'Layer')+' FX',data:snap,...(thumb?{thumb:thumb}:{})},0);
   }
   if(!source) return;
   const name=prompt('Shared library preset name:',source.name);
   if(!name) return;
-  const clean=fxPresetSanitize({name:name.slice(0,60),data:source.data},0); if(!clean) return;
+  const clean=fxPresetSanitize({name:name.slice(0,60),data:source.data,...(source.thumb?{thumb:source.thumb}:{})},0); if(!clean) return;
   const lib=fxLibGet(); const ex=lib.findIndex(p=>p.name===clean.name); if(ex>=0) lib[ex]=clean; else lib.push(clean);
   fxLibSet(lib);
   if(typeof flash==='function') flash('Added to shared FX library: '+clean.name);

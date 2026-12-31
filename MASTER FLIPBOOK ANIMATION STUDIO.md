@@ -1179,6 +1179,15 @@ How to place text:
 - **Pass 3:** named color-effect/animation preset library with built-ins and export/import (`flipbook-color-presets.json`), RGB-interpolated keyframed color params, motion-blur stack item and frame-SVG `<filter>` mapping/raster fallback are covered in 21.15n.
 - **Limits (pass 3):** advanced color remains CPU pixel-processed (not GPU-accelerated); SVG filter mapping is approximate for glow/motion blur/contrast and chroma/bevel/gradient glow rely on raster fallback on layers with cached canvases (partial metadata on vector-only layers); blend modes remain canvas-only.
 
+### 17.3d Saved FX presets - animation, symbol parameters and captured thumbnails (queue 32 pass 3, post-57 C20)
+- **Optional capture:** Save FX preset now reads the Anim and Symbol checkboxes. Anim captures the active layer's timeline track from `scene.layerTimeline` (keyframes with transform/3D/fx props + ease fields and motion/classic/shape spans); Symbol captures symbol-instance linked parameters (`symId`, `symX/Y`, `symZ`, `symSY`, `symA`, `symRate`, `symOff`, `symOp`, `symProp`, `symLoop`, `symBlend`, `symBtnState`).
+- **Captured layer thumbnail:** saving also composes the active layer at the current frame into a 128x76 PNG data URL stored on the preset as `thumb`; the saved-preset grid draws that captured image when present and falls back to the generated effect sample otherwise.
+- **Apply mode `anim`:** the Apply dropdown adds Apply: Animation, which restores the captured timeline track (replacing the active layer track) and symbol-linked parameters without touching FX/blend/3D/stack fields. Apply: All also applies the captured track and symbol state after restoring the look.
+- **Persistence:** project pack/unpack, project schema validation, export/import JSON and the browser-local shared library all preserve the captured `anim` track, `symbol` parameter block and `thumb`; schema validation rejects malformed `fxPresets` sections and preserves valid preset payloads.
+- **Limits:** one active layer track per preset, no camera-timeline capture, still thumbnail only, symbol parameters apply only to symbol-instance layers, and sanitization caps tracks at 500 keys / 200 spans.
+- **Tests:** extended `scripts/smoke_fx_presets_pass2.py` (capture checkboxes, timeline/symbol capture, captured thumbnails, anim/all apply, pack/unpack round-trip) and `scripts/test_project_schema.js` (preset anim/symbol/thumb schema round-trip + invalid section error); `scripts/smoke_fx_presets.py`, `scripts/test_fx_svg_export.js`, `npm run check`, closure audit + closure manual/AI smoke.
+- **Manual:** `2026-12-30.228`.
+
 ### 17.4 2.5D layer transforms (queue 31 pass 1 + 2)
 - **Controls:** Layer panel RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px).
 - **Render:** when active, compose projects the rendered layer as a 2.5D quad (perspective) for preview/export.
