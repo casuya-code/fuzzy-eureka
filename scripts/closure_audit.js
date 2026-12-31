@@ -94,9 +94,9 @@ const FEATURES = [
   },
   {
     area: 'Camera keys + 2.5D/3D layer transforms and depth parallax', queues: '31',
-    modules: ['js/app/03-motion-tween.js', 'js/app/12-deep-parity.js'],
-    manual: ['Camera Centre X/Y, Zoom %, Angle', 'Layer 2.5D transforms (queue 31 pass 2)', 'Layer Depth (camera parallax)', 'Layer Transform Keyframes (Set/Remove/Clear All)'],
-    master: ['2.5D', 'camera'], kb: ['2.5d', 'camera'],
+    modules: ['js/app/03-motion-tween.js', 'js/app/12-deep-parity.js', 'js/app/20-render-contract.js', 'js/app/15-timeline-engine.js', 'js/app/02-project-audio-export.js', 'js/app/16-shape-engine.js'],
+    manual: ['Camera keys', 'Layer 2.5D transforms (queue 31 pass 2)', '3D camera plane + depth sorting (queue 31 pass 3)', 'Layer Depth (camera parallax)', 'Layer Transform Keyframes (Set/Remove/Clear All)'],
+    master: ['2.5D', 'data-camera-3d', 'depth sort'], kb: ['2.5d', 'camera', '3D camera', 'sortLayersByZ'],
     node: [], browser: ['smoke_3d_layer.py', 'smoke_3d_keyframes.py', 'smoke_timeline_ops.py']
   },
   {
@@ -324,7 +324,7 @@ function audit() {
   if (!plan.includes('Post-57 residual-limits backlog')) errors.push('Plan is missing the Post-57 residual-limits backlog section');
   if (!plan.includes('Queue 57 pass')) errors.push('Plan changelog is missing the Queue 57 pass row');
   if (!master.includes('### 17.24 Test/manual closure')) errors.push('Master guide is missing section 17.24');
-  if (!master.includes('2026-12-30.226')) errors.push('Master guide does not reference manual version 2026-12-30.226');
+  if (!master.includes('2026-12-30.227')) errors.push('Master guide does not reference manual version 2026-12-30.227');
   if (!kb.includes('Test/manual closure (queue 57)')) errors.push('AI KB is missing the queue 57 entry');
   if (!exists(REPORT_FILE)) warnings.push('Closure report not generated yet: ' + REPORT_FILE);
 

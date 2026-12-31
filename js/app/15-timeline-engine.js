@@ -659,7 +659,7 @@
       var aS = null;
       for (var is = 0; is < keys.length; is++) { var ks = keys[is]; if (!ks) continue; if (+ks.f <= t) aS = ks; }
       if (!aS) aS = keys[0];
-      var baseS = { x: +aS.x, y: +aS.y, z: +aS.z, a: +aS.a || 0 };
+      var baseS = { x: +aS.x, y: +aS.y, z: +aS.z, a: +aS.a || 0, rx: +aS.rx || 0, ry: +aS.ry || 0, persp: (aS.persp != null && Number.isFinite(+aS.persp)) ? +aS.persp : 800 };
       if (aS.tint != null) baseS.tint = aS.tint;
       if (aS.attachedLayer != null) baseS.attachedLayer = aS.attachedLayer;
       return baseS;
@@ -673,7 +673,7 @@
     }
     if (!a) a = keys[0];
     if (!b || a === b) {
-      var base = { x: +a.x, y: +a.y, z: +a.z, a: +a.a || 0 };
+      var base = { x: +a.x, y: +a.y, z: +a.z, a: +a.a || 0, rx: +a.rx || 0, ry: +a.ry || 0, persp: (a.persp != null && Number.isFinite(+a.persp)) ? +a.persp : 800 };
       if (a.tint != null) base.tint = a.tint;
       if (a.attachedLayer != null) base.attachedLayer = a.attachedLayer;
       return base;
@@ -683,11 +683,16 @@
     var m = (a.e != null ? a.e : (defaultEase != null ? defaultEase : 0));
     if (typeof m === 'string' && m !== '' && !isNaN(+m)) m = +m;
     var ee = evalEase(u, m);
+    var _pa = (a.persp != null && Number.isFinite(+a.persp)) ? +a.persp : 800;
+    var _pb = (b.persp != null && Number.isFinite(+b.persp)) ? +b.persp : 800;
     var out = {
       x: (+a.x) + ((+b.x) - (+a.x)) * ee,
       y: (+a.y) + ((+b.y) - (+a.y)) * ee,
       z: (+a.z) + ((+b.z) - (+a.z)) * ee,
-      a: (+a.a || 0) + (((+b.a || 0)) - (+a.a || 0)) * ee
+      a: (+a.a || 0) + (((+b.a || 0)) - (+a.a || 0)) * ee,
+      rx: (+a.rx || 0) + (((+b.rx || 0)) - (+a.rx || 0)) * ee,
+      ry: (+a.ry || 0) + (((+b.ry || 0)) - (+a.ry || 0)) * ee,
+      persp: _pa + (_pb - _pa) * ee
     };
     if (a.tint != null || b.tint != null) out.tint = lerpColor(a.tint, b.tint, ee);
     if (a.attachedLayer != null) out.attachedLayer = a.attachedLayer;

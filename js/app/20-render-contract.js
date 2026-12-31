@@ -155,7 +155,7 @@
       for (var i = 0; i < cams.length; i++) { if (+cams[i].f <= t) held = cams[i]; }
       if (!held) held = cams[0];
       if (!held) return null;
-      var hs = { x: +held.x, y: +held.y, z: +held.z, a: +held.a || 0 };
+      var hs = { x: +held.x, y: +held.y, z: +held.z, a: +held.a || 0, rx: +held.rx || 0, ry: +held.ry || 0, persp: (held.persp != null && Number.isFinite(+held.persp)) ? +held.persp : 800 };
       if (held.tint != null) hs.tint = held.tint;
       if (held.attachedLayer != null) hs.attachedLayer = held.attachedLayer;
       return hs;
@@ -175,7 +175,7 @@
       if (+k.f >= t && !b) b = k;
     }
     if (!a) a = cams[0];
-    if (!b || a === b) return { x: +a.x, y: +a.y, z: +a.z, a: +a.a || 0 };
+    if (!b || a === b) return { x: +a.x, y: +a.y, z: +a.z, a: +a.a || 0, rx: +a.rx || 0, ry: +a.ry || 0, persp: (a.persp != null && Number.isFinite(+a.persp)) ? +a.persp : 800 };
     var tt = clamp01((t - (+a.f)) / (((+b.f) - (+a.f)) || 1));
     var m = (a.e != null ? a.e : cameraEase(opts));
     var ee = 0;
@@ -185,15 +185,86 @@
     else if (m === 2) ee = 1 - (1 - tt) * (1 - tt);
     else if (m === 3) ee = tt < 1 ? 0 : 1;
     else ee = tt;
+    var _pa = (a.persp != null && Number.isFinite(+a.persp)) ? +a.persp : 800;
+    var _pb = (b.persp != null && Number.isFinite(+b.persp)) ? +b.persp : 800;
     return {
       x: (+a.x) + ((+b.x) - (+a.x)) * ee,
       y: (+a.y) + ((+b.y) - (+a.y)) * ee,
       z: (+a.z) + ((+b.z) - (+a.z)) * ee,
-      a: (+a.a || 0) + (((+b.a || 0) - (+a.a || 0)) * ee)
+      a: (+a.a || 0) + (((+b.a || 0) - (+a.a || 0)) * ee),
+      rx: (+a.rx || 0) + (((+b.rx || 0) - (+a.rx || 0)) * ee),
+      ry: (+a.ry || 0) + (((+b.ry || 0) - (+a.ry || 0)) * ee),
+      persp: _pa + ((_pb - _pa) * ee)
     };
   }
 
   function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+  /* True 3D camera helpers (queue 31 pass 3 / post-57 C19). Pure + deterministic. */
+  function cameraNormalize(cam) {
+    if (!cam || typeof cam !== 'object') return null;
+    var p = +cam.persp;
+    if (!Number.isFinite(p) || p < 120) p = 800;
+    return {
+      x: +cam.x || 0, y: +cam.y || 0,
+      z: (+cam.z > 0 ? +cam.z : 1),
+      a: +cam.a || 0,
+      rx: +cam.rx || 0, ry: +cam.ry || 0,
+      persp: p
+    };
+  }
+
+  function cameraIs3D(cam) {
+    if (!cam) return false;
+    return Math.abs(+cam.rx || 0) > 1e-9 || Math.abs(+cam.ry || 0) > 1e-9;
+  }
+
+  /* Project a screen-space plane point (after pan/zoom/angle) through the camera
+     X/Y tilt + perspective plane. Returns {x,y,z,scale}. */
+  function projectCameraPoint(cam, px, py, w, h) {
+    var c = cameraNormalize(cam) || { x: 0, y: 0, z: 1, a: 0, rx: 0, ry: 0, persp: 800 };
+    var dx = (+px || 0) - w / 2, dy = (+py || 0) - h / 2;
+    var rx = (c.rx * Math.PI) / 180, ry = (c.ry * Math.PI) / 180;
+    var cosX = Math.cos(rx), sinX = Math.sin(rx), cosY = Math.cos(ry), sinY = Math.sin(ry);
+    var x1 = dx * cosY;
+    var z1 = -dx * sinY;
+    var y2 = dy * cosX - z1 * sinX;
+    var z2 = dy * sinX + z1 * cosX;
+    var s = c.persp / Math.max(1, c.persp + z2);
+    return { x: w / 2 + x1 * s, y: h / 2 + y2 * s, z: z2, scale: s };
+  }
+
+  /* Planar affine approximation of the projected camera plane for SVG output. */
+  function cameraPlaneAffine(cam, w, h) {
+    var p00 = projectCameraPoint(cam, 0, 0, w, h);
+    var p10 = projectCameraPoint(cam, w, 0, w, h);
+    var p01 = projectCameraPoint(cam, 0, h, w, h);
+    return {
+      a: (p10.x - p00.x) / (w || 1), b: (p10.y - p00.y) / (w || 1),
+      c: (p01.x - p00.x) / (h || 1), d: (p01.y - p00.y) / (h || 1),
+      e: p00.x, f: p00.y
+    };
+  }
+
+  /* Stable depth sort: far (larger zPos) first, near last; ties keep original order. */
+  function sortLayersByZ(layers, zValues) {
+    var n = isArr(layers) ? layers.length : 0;
+    var idx = [];
+    for (var i = 0; i < n; i++) idx.push(i);
+    if (!n) return idx;
+    var zAt = function (i) {
+      if (typeof zValues === 'function') { var v = +zValues(i, layers[i]); return Number.isFinite(v) ? v : 0; }
+      if (isArr(zValues)) { var a = +zValues[i]; return Number.isFinite(a) ? a : 0; }
+      if (zValues && typeof zValues === 'object') { var o = +zValues[i]; return Number.isFinite(o) ? o : 0; }
+      return 0;
+    };
+    idx.sort(function (a, b) {
+      var za = zAt(a), zb = zAt(b);
+      if (Math.abs(za - zb) > 1e-9) return zb - za;
+      return a - b;
+    });
+    return idx;
+  }
 
   /* Layer timeline sample + matrix at the same tFloat used by compose(). */
   function layerSample(sceneLike, layerIndex, tFloat) {
@@ -305,7 +376,7 @@
       tFloat: tFloat,
       frameIndex: smp.index,
       scene: scene && scene.n ? scene.n : null,
-      camera: cam ? { x: +cam.x, y: +cam.y, z: +cam.z, a: +cam.a || 0 } : null,
+      camera: cam ? { x: +cam.x, y: +cam.y, z: +cam.z, a: +cam.a || 0, rx: +cam.rx || 0, ry: +cam.ry || 0, persp: (cam.persp != null && Number.isFinite(+cam.persp)) ? +cam.persp : 800 } : null,
       alpha: !!opts.alpha,
       source: smp.source
     });
@@ -322,6 +393,11 @@
     sceneCameraKeys: sceneCameraKeys,
     layerSample: layerSample,
     layerMatrix: layerMatrix,
+    cameraNormalize: cameraNormalize,
+    cameraIs3D: cameraIs3D,
+    projectCameraPoint: projectCameraPoint,
+    cameraPlaneAffine: cameraPlaneAffine,
+    sortLayersByZ: sortLayersByZ,
     composeFrame: composeFrame,
     renderFrame: renderFrame,
     noteRender: noteRender

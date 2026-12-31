@@ -2375,10 +2375,61 @@ $('cpr').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre(
 let CAM=[];
 function camEaseVal(){const el=$('ce'); if(!el) return 0; if(el.value==='custom'){ const n=(id,d)=>{const e=$(id); const v=e?+e.value:d; return Number.isFinite(v)?v:d;}; return {type:'cubic-bezier',x1:Math.max(0,Math.min(1,n('ceX1',0.42))),y1:n('ceY1',0),x2:Math.max(0,Math.min(1,n('ceX2',0.58))),y2:n('ceY2',1)}; } return +el.value||0;}
 function camAt(i,cams=CAM,skip){const _cam3=(k)=>({rx:+(k&&k.rx)||0,ry:+(k&&k.ry)||0,persp:(k&&k.persp!=null)?+k.persp:800});const _cam3Lerp=()=>{if(!cams||!cams.length)return {rx:0,ry:0,persp:800};let a=null,b=null;for(const k of cams){if(k.f<=i)a=k;if(k.f>=i&&!b)b=k}if(!a)a=cams[0];if(!b||a===b)return _cam3(a);const t=(i-a.f)/(b.f-a.f);const m=(a.e!=null?a.e:camEaseVal());const ee=(typeof m==='object'&&window.AvaTimeline&&window.AvaTimeline.evalEase)?window.AvaTimeline.evalEase(t,m):(m===1?t*t*(3-2*t):m===2?1-(1-t)*(1-t):m===3?(t<1?0:1):t);const A=_cam3(a),B=_cam3(b);return {rx:A.rx+(B.rx-A.rx)*ee,ry:A.ry+(B.ry-A.ry)*ee,persp:A.persp+(B.persp-A.persp)*ee};};const _with3=(r)=>{if(!r||typeof r!=='object')return r;if(r.rx!=null&&r.ry!=null&&r.persp!=null)return r;const ex=_cam3Lerp();if(r.rx==null)r.rx=ex.rx;if(r.ry==null)r.ry=ex.ry;if(r.persp==null)r.persp=ex.persp;return r;};if(window.AvaRender&&window.AvaRender.cameraAt){const r=window.AvaRender.cameraAt(null,i,{cameras:cams,skipUpgrade:!!skip}); if(r) return _with3(Object.assign({},r));}if(!skip&&window.__upgradeCam){const u=window.__upgradeCam(i,cams);if(u)return _with3(Object.assign({},u))}if(typeof INTERP_MODE!=='undefined' && INTERP_MODE==='stepped'){if(!cams||!cams.length)return null;let a=null;for(const k of cams){if(+k.f<=i)a=k}if(!a)a=cams[0];return {x:+a.x,y:+a.y,z:+a.z,a:+a.a||0,tint:a.tint,attachedLayer:a.attachedLayer,..._cam3(a)};}if(window.AvaTimeline&&window.AvaTimeline.sampleCameraKeys){const s=window.AvaTimeline.sampleCameraKeys(cams,i,camEaseVal());if(s){const base=Object.assign({},s);const a=cams.find(k=>+k.f<=i)||cams[0]||{};if(base.rx==null)base.rx=+(a.rx||0);if(base.ry==null)base.ry=+(a.ry||0);if(base.persp==null)base.persp=(a.persp!=null?+a.persp:800);return base}}if(!cams||!cams.length)return null;let a=null,b=null;for(const k of cams){if(k.f<=i)a=k;if(k.f>=i&&!b)b=k}if(!a)a=cams[0];if(!b||a===b)return {x:a.x,y:a.y,z:a.z,a:a.a||0,..._cam3(a)};const t=(i-a.f)/(b.f-a.f);const m=(a.e!=null?a.e:camEaseVal());const ee=(typeof m==='object'&&window.AvaTimeline&&window.AvaTimeline.evalEase)?window.AvaTimeline.evalEase(t,m):(m===1?t*t*(3-2*t):m===2?1-(1-t)*(1-t):m===3?(t<1?0:1):t);const A=_cam3(a),B=_cam3(b);return{x:a.x+(b.x-a.x)*ee,y:a.y+(b.y-a.y)*ee,z:a.z+(b.z-a.z)*ee,a:(a.a||0)+(((b.a||0)-(a.a||0))*ee),rx:A.rx+(B.rx-A.rx)*ee,ry:A.ry+(B.ry-A.ry)*ee,persp:A.persp+(B.persp-A.persp)*ee};}
-function camDraw(t,fr,bgc,cam,caps,i,flashes){const _rf=window._renderFrame; window._renderFrame=(typeof i==='number'&&isFinite(i))?Math.floor(i):(typeof cur!=='undefined'?cur.f:0); t.save();if(cam){t.translate(W/2,H/2);t.rotate(((cam.a||0)*Math.PI)/180);t.scale(cam.z,cam.z);t.translate(-cam.x,-cam.y)} if(bgc&&bgc!=='transparent'){t.fillStyle=bgc;t.fillRect(-W,-H,W*3,H*3);} else if(bgc!=='transparent'){ /* no bg */ } compose(fr,t,{tFloat:typeof i==='number'?i:undefined, export:true, cam:cam||null});if(window.__upgradeDraw)t.draw&&window.__upgradeDraw(t,i);t.restore();if(caps)capDraw(t,caps,i);drawFlash(t,i,flashes); renderAvaFx(t); window._renderFrame=_rf;}
-function camUI(){const c=camAt(cur.f)||{x:W/2,y:H/2,z:1};$('cmx').value=Math.round(c.x);$('cmy').value=Math.round(c.y);$('cmz').value=Math.round(c.z*100);$('cma').value=Math.round(c.a||0)}
+function camDraw(t,fr,bgc,cam,caps,i,flashes){
+  const _rf=window._renderFrame;
+  window._renderFrame=(typeof i==='number'&&isFinite(i))?Math.floor(i):(typeof cur!=='undefined'?cur.f:0);
+  const _tf=(typeof i==='number'&&isFinite(i))?i:((typeof cur!=='undefined'&&cur)?cur.f:0);
+  const _R=window.AvaRender;
+  if(cam && _R && _R.cameraIs3D && _R.cameraIs3D(cam) && typeof document!=='undefined'){
+    // True 3D camera plane: render the 2D cammed stage to an offscreen buffer, then
+    // project it through camera RotX/RotY + perspective with a textured grid.
+    const tmp=document.createElement('canvas'); tmp.width=W; tmp.height=H;
+    const t2=tmp.getContext('2d');
+    t2.save(); t2.translate(W/2,H/2); t2.rotate(((cam.a||0)*Math.PI)/180); t2.scale(cam.z||1,cam.z||1); t2.translate(-cam.x,-cam.y);
+    if(bgc&&bgc!=='transparent'){ t2.fillStyle=bgc; t2.fillRect(-W,-H,W*3,H*3); }
+    compose(fr,t2,{tFloat:typeof i==='number'?i:undefined, export:true, cam:cam||null});
+    if(window.__upgradeDraw&&t2.draw) window.__upgradeDraw(t2,i);
+    t2.restore();
+    t.save();
+    if(bgc&&bgc!=='transparent'){ t.fillStyle=bgc; t.fillRect(0,0,W,H); }
+    const N=8, cw=tmp.width/N, ch=tmp.height/N;
+    const proj=(x,y)=>_R.projectCameraPoint(cam,x,y,W,H);
+    const tri=window.drawTexturedTriangle||drawTexturedTriangle;
+    let drew=false;
+    if(typeof tri==='function'){
+      try{
+        for(let gy=0;gy<N;gy++) for(let gx=0;gx<N;gx++){
+          const x0=gx*cw,y0=gy*ch,x1=x0+cw,y1=y0+ch;
+          const p00=proj(x0,y0),p10=proj(x1,y0),p11=proj(x1,y1),p01=proj(x0,y1);
+          tri(t,tmp,x0,y0,x1,y0,x0,y1,p00.x,p00.y,p10.x,p10.y,p01.x,p01.y);
+          tri(t,tmp,x1,y0,x1,y1,x0,y1,p10.x,p10.y,p11.x,p11.y,p01.x,p01.y);
+        }
+        drew=true;
+      }catch(_){ drew=false; }
+    }
+    if(!drew){ try{ t.drawImage(tmp,0,0); }catch(_){} }
+    t.restore();
+    if(caps)capDraw(t,caps,i); drawFlash(t,i,flashes); renderAvaFx(t);
+    window._renderFrame=_rf;
+    return;
+  }
+  t.save();if(cam){t.translate(W/2,H/2);t.rotate(((cam.a||0)*Math.PI)/180);t.scale(cam.z,cam.z);t.translate(-cam.x,-cam.y)} if(bgc&&bgc!=='transparent'){t.fillStyle=bgc;t.fillRect(-W,-H,W*3,H*3);} else if(bgc!=='transparent'){ /* no bg */ } compose(fr,t,{tFloat:typeof i==='number'?i:undefined, export:true, cam:cam||null});if(window.__upgradeDraw)t.draw&&window.__upgradeDraw(t,i);t.restore();if(caps)capDraw(t,caps,i);drawFlash(t,i,flashes); renderAvaFx(t); window._renderFrame=_rf;
+}
+function camUI(){const c=camAt(cur.f)||{x:W/2,y:H/2,z:1,rx:0,ry:0,persp:800};$('cmx').value=Math.round(c.x);$('cmy').value=Math.round(c.y);$('cmz').value=Math.round(c.z*100);$('cma').value=Math.round(c.a||0);if($('cmrx'))$('cmrx').value=Math.round(+c.rx||0);if($('cmry'))$('cmry').value=Math.round(+c.ry||0);if($('cmpersp'))$('cmpersp').value=Math.round(c.persp==null?800:+c.persp)}
 const nv=(id,d)=>{const v=parseFloat($(id).value);return isNaN(v)?d:v};
-$('cks').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return;const _ce=camEaseVal();const k={f:cur.f,x:nv('cmx',W/2),y:nv('cmy',H/2),z:Math.min(8,Math.max(.2,nv('cmz',100)/100)),a:nv('cma',0),e:_ce};const apply=()=>{CAM=CAM.filter(q=>q.f!=k.f);CAM.push(k);CAM.sort((a,b)=>a.f-b.f)};if(window.__timelineEdit)window.__timelineEdit('Set camera key',apply);else apply();sync()};
+$('cks').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return;const _ce=camEaseVal();const k={f:cur.f,x:nv('cmx',W/2),y:nv('cmy',H/2),z:Math.min(8,Math.max(.2,nv('cmz',100)/100)),a:nv('cma',0),rx:nv('cmrx',0),ry:nv('cmry',0),persp:Math.min(4000,Math.max(120,nv('cmpersp',800))),e:_ce};const apply=()=>{CAM=CAM.filter(q=>q.f!=k.f);CAM.push(k);CAM.sort((a,b)=>a.f-b.f)};if(window.__timelineEdit)window.__timelineEdit('Set camera key',apply);else apply();sync()};
+if(typeof document!=='undefined'){
+  ['cmx','cmy','cmz','cma','cmrx','cmry','cmpersp'].forEach(id=>{
+    const el=document.getElementById(id); if(!el||el.dataset.camAk==='1')return; el.dataset.camAk='1';
+    el.addEventListener('input',()=>{
+      if(window.__procBlock&&window.__procBlock())return;
+      if(typeof cur==='undefined'||!cur)return;
+      const hasKey=Array.isArray(CAM)&&CAM.some(q=>q&&+q.f===+cur.f);
+      const auto=!!(window.__autoKeyOn&&window.__autoKeyOn());
+      if(auto||hasKey){ const btn=document.getElementById('cks'); if(btn&&btn.onclick) btn.onclick(); }
+    });
+  });
+}
 $('ckr').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return;const apply=()=>{CAM=CAM.filter(q=>q.f!=cur.f)};if(window.__timelineEdit)window.__timelineEdit('Remove camera key',apply);else apply();sync()};
 $('ckc').onclick=()=>{if(window.__procBlock&&window.__procBlock())return;if(pre())return;const apply=()=>{CAM=[]};if(window.__timelineEdit)window.__timelineEdit('Clear camera keys',apply);else apply();sync()};
 

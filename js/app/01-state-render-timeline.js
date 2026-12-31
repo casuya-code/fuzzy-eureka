@@ -993,7 +993,11 @@ function compose(fr,c,opts={}){
     if(mm.group==null) return false;
     return _soloVisible(mm.group, depth+1);
   };
-  L.forEach((m,i)=>{
+  const _zAt=(i)=>{ const mm=L[i]; if(!mm) return 0; let z=(mm.zPos!=null&&Number.isFinite(+mm.zPos))?+mm.zPos:0; if(_tlScene&&_tlEngine&&mm.type!=='rig'){ try{ const sp=_tlEngine.sampleLayer(_tlScene,i,_tf); if(sp&&sp.props&&sp.props.zPos!=null&&Number.isFinite(+sp.props.zPos)) z=+sp.props.zPos; }catch(_){} } return z; };
+  const _zVals=L.map((mm,i)=>_zAt(i));
+  const _order=(_zVals.some(z=>Math.abs(z)>1e-9)&&window.AvaRender&&window.AvaRender.sortLayersByZ)?window.AvaRender.sortLayersByZ(L,_zVals):L.map((_,i)=>i);
+  _order.forEach((i)=>{
+    const m=L[i];
     if(_onlyLayer!=null && i!==_onlyLayer) return;
     if(!m.v||m.type==='folder')return;
     if(_groupHidden(i,0)) return;
@@ -1721,7 +1725,19 @@ function buildLY(){
   try{ [...__layerSel].forEach(i=>{ if(!LM[i]) __layerSel.delete(i); }); }catch(_){ }
   const active=document.activeElement;
   const keepName = active && active.tagName==='INPUT' && active.dataset && active.dataset.layerName!=null ? {i:+active.dataset.layerName, start:active.selectionStart, end:active.selectionEnd} : null;
-  L.innerHTML='';[...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l?' cur':'');
+  L.innerHTML='';
+  // Virtual Camera layer row (queue 31 pass 3 / post-57 C19): selects keyed camera controls.
+  {
+    const cd=document.createElement('div'); cd.className='ly camLayer'+(window.__camLayerSel?' cur':''); cd.id='camLayerRow';
+    cd.title='Camera layer (select to edit/key camera pan, zoom, angle, 3D RotX/RotY/Persp)';
+    const ci=document.createElement('span'); ci.textContent='C'; ci.style.cssText='font-size:10px;padding:0 3px;color:var(--accent,#7df9ff)';
+    const cn=document.createElement('span'); cn.textContent='Camera'; cn.style.cssText='flex:1;font-size:12px;text-align:left;font-weight:600';
+    const cm=document.createElement('span'); cm.textContent='CAM'; cm.style.cssText='font-size:9px;color:var(--mu)';
+    cd.append(ci,cn,cm);
+    cd.onclick=()=>{ if(window.__procBlock&&window.__procBlock())return; window.__camLayerSel=true; buildLY(); if(typeof camUI==='function')camUI(); if(typeof window.__updateCamStatus==='function')window.__updateCamStatus(); };
+    L.append(cd);
+  }
+  [...LM.keys()].reverse().forEach(i=>{const m=LM[i],d=document.createElement('div');d.className='ly'+(i==cur.l&&!window.__camLayerSel?' cur':'');
   { let _g=m.group,_dep=0,_hide=false,_c=0; while(_g!=null&&LM[_g]&&LM[_g].type==='folder'&&_c++<8){_dep++;if(LM[_g].open===false)_hide=true;_g=LM[_g].group;} if(_dep){d.style.marginLeft=(14*_dep)+'px';if(_hide)d.style.display='none';} }
   const e=document.createElement('button');e.textContent=m.v?'\u25cf':'\u25cb';e.title='Show or hide';e.onclick=ev=>{ev.stopPropagation();if(window.__procBlock&&window.__procBlock())return;m.v=!m.v;buildLY();render();frames.forEach((_,k)=>thumb(k))};
   const n=document.createElement('input');n.type='text';n.value=m.n;n.placeholder='Layer name';n.dataset.layerName=String(i);
@@ -1790,7 +1806,7 @@ function buildLY(){
     if(ev.shiftKey && window.__layerSelAnchor!=null){ const a=Math.min(LM.length-1,Math.max(0,+window.__layerSelAnchor)); const lo=Math.min(a,i), hi=Math.max(a,i); __layerSel.clear(); for(let k=lo;k<=hi;k++) __layerSel.add(k); }
     else if(ev.ctrlKey || ev.metaKey){ if(__layerSel.has(i)) __layerSel.delete(i); else __layerSel.add(i); window.__layerSelAnchor=i; }
     else { __layerSel.clear(); __layerSel.add(i); window.__layerSelAnchor=i; }
-    cur.l=i; buildLY(); syncRigUI();
+    window.__camLayerSel=false; cur.l=i; buildLY(); syncRigUI();
   };d.append(e,lk,n,meta,hb,so,gd,mkb,linkM,o);L.append(d)});
   syncRigUI();
   const lb=$('lblend'); if(lb && LM[cur.l]) lb.value=LM[cur.l].blend||'source-over';

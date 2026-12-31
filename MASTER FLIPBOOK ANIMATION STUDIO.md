@@ -874,13 +874,16 @@ The camera lets you create cinematic movement (pan, zoom, rotate view) without r
 - **Centre X / Centre Y:** camera center position.
 - **Zoom %:** zoom level.
 - **Angle deg:** camera rotation.
+- **RotX / RotY (pass 3):** 3D camera plane tilt (degrees) around the screen centre.
+- **Persp (pass 3):** perspective distance in px (default 800, min 120).
+- **Camera layer row (pass 3):** the Layers list starts with a Camera row; click it to select the keyed camera and highlight it.
 
 ### 11.2 Set camera key
 - **What it does:** creates/updates a camera key at current frame.
 - **How to use:**
   1. Go to a frame.
-  2. Adjust Centre X/Y, Zoom %, Angle.
-  3. Click **Set key**.
+  2. Adjust Centre X/Y, Zoom %, Angle, RotX/RotY and Persp.
+  3. Click **Set key**. With Auto-key on (or when the frame already has a camera key), editing any camera field also updates/creates that frame's key.
 
 ### 11.3 Remove key / Clear
 - **Remove key:** removes camera key at current frame.
@@ -1180,8 +1183,9 @@ How to place text:
 - **Controls:** Layer panel RotX/RotY/RotZ3D (degrees), Z-pos (px), Persp (perspective px).
 - **Render:** when active, compose projects the rendered layer as a 2.5D quad (perspective) for preview/export.
 - **Keyframing (pass 2):** `rotX`, `rotY`, `rotZ3d`, `zPos`, `persp3d` are timeline-animatable props stored beside transform props on layer keys. Each 3D control has a diamond key button (add/remove key at the current frame); with Auto-key on or on an already-keyed frame, editing the control writes/updates that frame key. Keys store a complete 3D set, interpolate with spans/eases, and are editable from the Motion editor Property list/graph. Compose samples animated 3D values for preview, thumbnails, and export.
-- **Camera:** camAt interpolates/carries `rx/ry/persp` keyframe fields when present.
-- **Limits (pass 2):** no true 3D camera-plane tilt rendering in camDraw (camera rx/ry/persp are interpolated/stored only), no keyed camera-layer UI, no z-depth sorting, 3D active layers are projected as bitmaps.
+- **Camera (pass 3):** camAt/sampleCameraKeys interpolate/carry `rx/ry/persp`; camera plane tilt is rendered in camDraw and the render contract, with a virtual Camera layer row selecting the keyed camera UI.
+- **Depth sorting (pass 3):** compose orders visible layers by sampled Z-pos descending (larger/farther first, smaller/nearer last; stable ties keep layer order); SVG export uses the same order.
+- **Limits (pass 3):** 3D active layers are projected as bitmaps; camera plane projection is a flat screen-space perspective plane (no multi-plane layers/frustum extrusion); SVG camera 3D uses an affine approximation.
 
 ### 17.5 Saved FX presets (queue 32 pass 1 + pass 2)
 - **Save FX preset / Saved FX / Del FX preset:** save active layer FX+blend+tint+filter stack+2.5D+depth as named project preset, apply to active layer, or delete.
@@ -1713,6 +1717,13 @@ Shape hints (v2):
 - **Tests:** `node scripts/test_fx_svg_export.js` (6/6: color parse/lerp/RGB midpoint, color param metadata, motion blur normalization, SVG filter primitive mapping, unsupported raster fallback metadata, named preset sanitize/export/import/apply); `python scripts/smoke_fx_pass3.py` (23/23: drag-drop reorder, mblur stack item render + legacy separation, built-in apply/save/export/import presets, color diamond keys + RGB interpolation + rendered frames, SVG filter export, raster + partial fallback metadata, pack/unpack color keys, mblur and preset library); existing `smoke_filter_stack.py` 18/18, `smoke_filter_anim.py` 10/10, `smoke_color_blend.py` 39/39, `smoke_fx_presets.py` 12/12, `smoke_fx_presets_pass2.py` 26/26 stay green.
 - **Limits:** RGB(A) linear interpolation only (no HSL hue-path interpolation); booleans (invert) are not keyframed; SVG glow/motion blur/contrast are approximations; chroma/bevel/gradient glow raster fallback requires a cached layer canvas (vector-only layers keep supported SVG filters + partial warning metadata); named presets capture only the filter stack (no blend/2.5D/timeline animation); advanced color remains CPU pixel-processed.
 - **Manual:** `2026-12-30.226`.
+
+### 21.15o True 3D camera plane + depth sorting (queue 31 pass 3, post-57 C19)
+- **Where:** `js/app/20-render-contract.js` (`cameraNormalize`, `cameraIs3D`, `projectCameraPoint`, `cameraPlaneAffine`, `sortLayersByZ`; `cameraAt` and render contract report carry `rx/ry/persp`); `js/app/15-timeline-engine.js` (`sampleCameraKeys` interpolates/returns `rx/ry/persp`); `js/app/02-project-audio-export.js` (`camDraw` true 3D camera plane via offscreen 8x8 textured-grid projection, `camUI` + camera key capture of RotX/RotY/Persp, camera field Auto-key updates); `js/app/01-state-render-timeline.js` (compose z-depth sorting with stable ties, virtual Camera layer row `#camLayerRow` selection); `js/app/16-shape-engine.js` (SVG layer z-sort, camera affine 3D transform + `data-camera-3d`, animated-camera key includes rx/ry/persp); `index.html`/`Flipbook Studio.html` (`#cmrx`, `#cmry`, `#cmpersp` camera fields).
+- **Behavior:** Click the Camera row at the top of Layers to select the keyed camera (highlighted), then edit Camera X/Y/Zoom/Angle/RotX/RotY/Persp. Set key stores all fields (`x,y,z,a,rx,ry,persp`); touching any camera input with Auto-key on (or on a frame that already has a key) updates/creates the key. During playback and render-contract exports (PNG, PNG sequence, spritesheet, HTML playback, video), the 2D cammed stage is rendered to an offscreen buffer and projected through the camera perspective plane with a textured triangle grid; caps/flashes/VFX draw after the restored camera. Layers depth-sort by sampled Z-pos far-to-near with stable ties in compose and SVG. SVG exports get a planar affine camera matrix plus `data-camera-3d` metadata.
+- **Tests:** extended `scripts/test_render_contract.js` (3D camera interpolation/defaults, identity/non-identity projection, plane affine, stable z-order sort); extended `scripts/smoke_3d_layer.py` (camera layer row selection, 3D controls, Set key stores rx/ry/persp, projected render differs, SVG metadata/matrix, zPos depth-sort pixels); `scripts/smoke_3d_keyframes.py` remains green; `scripts/smoke_render_contract.py` 31/31; `npm run check`; closure Node run + closure manual/AI smoke.
+- **Limits:** cursor/frustum clipping and multi-plane 3D layers are not implemented; camera plane projection is a flat screen-space perspective plane; 3D active vector/rig layers rasterize for projection; SVG camera 3D is an affine approximation and SVG paths are not perspective-warped individually.
+- **Manual:** `2026-12-30.227`.
 
 ### 21.15 Vector path editing (basic)
 In Vector tool:

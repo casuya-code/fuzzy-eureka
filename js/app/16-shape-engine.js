@@ -3903,8 +3903,20 @@
     const _onlyLayers = (opts.onlyLayers && opts.onlyLayers.length) ? new Set(Array.from(opts.onlyLayers).map(Number)) : null;
     if (!alpha && !opts.skipBackground && bgCol && bgCol !== 'transparent') out.push('<rect width="' + Wc + '" height="' + Hc + '" fill="' + SH.escapeXml(bgCol) + '"/>');
     const layers = [];
-    for (let i = 0; i < lm.length; i++) {
-      if (opts.skipLayers) break;
+    if (!opts.skipLayers) {
+      const _zAtS = (i) => {
+        const mm = lm[i];
+        let z = (mm && mm.zPos != null && Number.isFinite(+mm.zPos)) ? +mm.zPos : 0;
+        try {
+          const sp = (R && R.layerSample) ? R.layerSample(scene, i, tf) : ((window.AvaTimeline && window.AvaTimeline.sampleLayer) ? window.AvaTimeline.sampleLayer(tl, i, tf) : null);
+          if (sp && sp.props && sp.props.zPos != null && Number.isFinite(+sp.props.zPos)) z = +sp.props.zPos;
+        } catch (_) {}
+        return z;
+      };
+      const _zValsS = lm.map((_, i) => _zAtS(i));
+      const _orderS = (_zValsS.some(z => Math.abs(z) > 1e-9) && R && R.sortLayersByZ) ? R.sortLayersByZ(lm, _zValsS) : lm.map((_, i) => i);
+      for (let _oi = 0; _oi < _orderS.length; _oi++) {
+      const i = _orderS[_oi];
       const m = lm[i];
       if (!m || !m.v || m.type === 'folder' || m.maskRole || m.guide) continue;
       if (_excludeLayers && _excludeLayers.has(i)) continue;
@@ -4018,6 +4030,7 @@
       if (m.blend && m.blend !== 'source-over') ex.push('style="mix-blend-mode:' + SH.escapeXml(m.blend === 'lighter' ? 'plus-lighter' : m.blend) + '"');
       if (_fxAttr) ex.push(_fxAttr.trim());
       layers.push('<g data-layer="' + SH.escapeXml(m.n || ('Layer ' + (i + 1))) + '"' + (ex.length ? ' ' + ex.join(' ') : '') + '>' + inner + '</g>');
+      }
     }
     // Text objects (editable text objects rendered as SVG text; dynamic/spacing/path aware + embedded font CSS)
     if (!opts.skipText && Array.isArray(fr.txt) && fr.txt.length) {
@@ -4037,9 +4050,16 @@
         if (css) defs.push('<style>' + css + '</style>');
       }
     }
-    const camActive = cam && (Math.abs((+cam.z || 1) - 1) > 1e-6 || Math.abs((+cam.x || 0) - Wc / 2) > 1e-6 || Math.abs((+cam.y || 0) - Hc / 2) > 1e-6 || Math.abs(+cam.a || 0) > 1e-6);
-    const camT = camActive ? ' transform="translate(' + SH.fmt(Wc / 2) + ' ' + SH.fmt(Hc / 2) + ') rotate(' + SH.fmt(cam.a || 0) + ') scale(' + SH.fmt(cam.z || 1) + ') translate(' + SH.fmt(-cam.x) + ' ' + SH.fmt(-cam.y) + ')"' : '';
-    out.push('<g id="camera"' + camT + '>' + layers.join('') + '</g>');
+    const _cam3d = !!(cam && R && R.cameraIs3D && R.cameraIs3D(cam));
+    const camActive = cam && (_cam3d || Math.abs((+cam.z || 1) - 1) > 1e-6 || Math.abs((+cam.x || 0) - Wc / 2) > 1e-6 || Math.abs((+cam.y || 0) - Hc / 2) > 1e-6 || Math.abs(+cam.a || 0) > 1e-6);
+    let _cam3dMat = '';
+    if (_cam3d && R && R.cameraPlaneAffine) {
+      const _af = R.cameraPlaneAffine(cam, Wc, Hc);
+      _cam3dMat = 'matrix(' + SH.fmt(_af.a) + ' ' + SH.fmt(_af.b) + ' ' + SH.fmt(_af.c) + ' ' + SH.fmt(_af.d) + ' ' + SH.fmt(_af.e) + ' ' + SH.fmt(_af.f) + ') ';
+    }
+    const camT = camActive ? ' transform="' + _cam3dMat + 'translate(' + SH.fmt(Wc / 2) + ' ' + SH.fmt(Hc / 2) + ') rotate(' + SH.fmt(cam.a || 0) + ') scale(' + SH.fmt(cam.z || 1) + ') translate(' + SH.fmt(-cam.x) + ' ' + SH.fmt(-cam.y) + ')"' : '';
+    const cam3dAttr = _cam3d ? ' data-camera-3d="' + SH.fmt(+cam.rx || 0) + ',' + SH.fmt(+cam.ry || 0) + ',' + SH.fmt(cam.persp == null ? 800 : +cam.persp) + '"' : '';
+    out.push('<g id="camera"' + cam3dAttr + camT + '>' + layers.join('') + '</g>');
 
     /* Captions and flash frames are post-camera overlays; embed as one transparent PNG when active. */
     const caps = Array.isArray(scene.caps) ? scene.caps : ((typeof CAPS !== 'undefined') ? CAPS : []);
@@ -4149,7 +4169,7 @@
     function camAtFrame(fi) {
       try { return (R && R.cameraAt) ? R.cameraAt(scene, fi, { cameras: camOpts }) : ((typeof camAt === 'function') ? camAt(fi, camOpts) : null); } catch (_) { return null; }
     }
-    function camKey(c) { return c ? [Math.round((+c.x || 0) * 1000) / 1000, Math.round((+c.y || 0) * 1000) / 1000, Math.round((+c.z || 1) * 1000) / 1000, Math.round((+c.a || 0) * 1000) / 1000].join(',') : 'none'; }
+    function camKey(c) { return c ? [Math.round((+c.x || 0) * 1000) / 1000, Math.round((+c.y || 0) * 1000) / 1000, Math.round((+c.z || 1) * 1000) / 1000, Math.round((+c.a || 0) * 1000) / 1000, Math.round((+c.rx || 0) * 1000) / 1000, Math.round((+c.ry || 0) * 1000) / 1000, Math.round((c.persp == null ? 800 : +c.persp) * 1000) / 1000].join(',') : 'none'; }
     let camConstant = true;
     const c0 = camAtFrame(frameIdx[0]);
     for (let k = 1; k < frameIdx.length; k++) {

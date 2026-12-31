@@ -75,6 +75,26 @@ assert.strictEqual(camFallback.x, 20);
 // cameraTimeline wins over legacy cam when both exist
 assert.strictEqual(R.cameraAt({ cameraTimeline: camScene.cameraTimeline, cam: [{ f: 0, x: 999, y: 0, z: 1, a: 0 }] }, 0).x, 0);
 
+// --- true 3D camera sampling + projection (queue 31 pass 3 / C19) ---
+const cam3Scene = { cameraTimeline: [
+  { f: 0, x: 0, y: 0, z: 1, a: 0, rx: 0, ry: 0, persp: 800 },
+  { f: 2, x: 100, y: 50, z: 2, a: 90, rx: 30, ry: -20, persp: 400 }
+] };
+let c3 = R.cameraAt(cam3Scene, 1);
+assert.ok(Math.abs(c3.rx - 15) < 1e-9 && Math.abs(c3.ry + 10) < 1e-9 && Math.abs(c3.persp - 600) < 1e-9, '3D camera props interpolate');
+const c3legacy = R.cameraAt({ cameraTimeline: [{ f: 0, x: 0, y: 0, z: 1, a: 0 }] }, 0.5);
+assert.strictEqual(c3legacy.rx, 0); assert.strictEqual(c3legacy.ry, 0); assert.strictEqual(c3legacy.persp, 800);
+assert.strictEqual(R.cameraIs3D({ rx: 0, ry: 0 }), false);
+assert.strictEqual(R.cameraIs3D({ rx: 12, ry: 0 }), true);
+const pc = R.projectCameraPoint({ rx: 0, ry: 0, persp: 800 }, 480, 270, 960, 540);
+assert.ok(Math.abs(pc.x - 480) < 1e-9 && Math.abs(pc.y - 270) < 1e-9, 'identity projection center');
+const p3 = R.projectCameraPoint({ rx: 30, ry: 20, persp: 500 }, 960, 0, 960, 540);
+assert.ok(Math.abs(p3.x - 960) > 1 || Math.abs(p3.y) > 1, '3D tilt moves plane corner');
+const af = R.cameraPlaneAffine({ rx: 30, ry: 20, persp: 500 }, 960, 540);
+assert.ok(Number.isFinite(af.a) && Number.isFinite(af.d) && Number.isFinite(af.e));
+assert.deepStrictEqual(R.sortLayersByZ([{}, {}, {}, {}], [0, -10, 50, -10]), [2, 0, 1, 3], 'far first, stable ties');
+assert.deepStrictEqual(R.sortLayersByZ([{}, {}], [5, 5]), [0, 1]);
+
 // --- layer timeline sampling/matrix at the same tFloat ---
 const tlScene = {
   layerTimeline: {

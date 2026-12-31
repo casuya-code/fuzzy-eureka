@@ -63,6 +63,68 @@ async def main():
         }""")
         ok('camAt interpolates rx/ry/persp', abs(cam['rx']-15)<0.01 and abs(cam['ry']+5)<0.01 and abs(cam['persp']-650)<0.01 and abs(cam['x']-150)<0.01)
 
+        # C19: virtual camera layer row + 3D camera controls / keying / projection / SVG metadata
+        camui = await page.evaluate("""() => {
+          const row = document.getElementById('camLayerRow');
+          if (!row) return {has:false};
+          row.click();
+          const c = document.getElementById('camLayerRow');
+          return {has:true, cur:c && c.classList.contains('cur'),
+            rx:!!document.getElementById('cmrx'), ry:!!document.getElementById('cmry'), persp:!!document.getElementById('cmpersp')};
+        }""")
+        ok('camera layer row exists and selects', camui['has'] and camui['cur'] and camui['rx'] and camui['ry'] and camui['persp'])
+
+        camkey = await page.evaluate("""() => {
+          cur.f = 0; CAM = []; sync();
+          const set = (id,v) => { const e=document.getElementById(id); e.value=String(v); e.dispatchEvent(new Event('input',{bubbles:true})); };
+          set('cmx', W/2); set('cmy', H/2); set('cmz', 100); set('cma', 0); set('cmrx', 10); set('cmry', 20); set('cmpersp', 600);
+          document.getElementById('cks').click();
+          const k0 = CAM.find(k => +k.f === 0);
+          return k0 ? {rx:k0.rx, ry:k0.ry, persp:k0.persp} : null;
+        }""")
+        ok('Set key stores camera rx/ry/persp', camkey and camkey['rx']==10 and camkey['ry']==20 and camkey['persp']==600)
+
+        proj = await page.evaluate("""() => {
+          const sc = SC[si]; sc.LM[cur.l].v = 1; sc.LM[cur.l].o = 1;
+          const a = document.createElement('canvas'); a.width = W; a.height = H;
+          const b = document.createElement('canvas'); b.width = W; b.height = H;
+          const optsA = {bg:'#ffffff', cam:{x:W/2,y:H/2,z:1,a:0,rx:0,ry:0,persp:600}, caps:false, flashes:false};
+          const optsB = {bg:'#ffffff', cam:{x:W/2,y:H/2,z:1,a:0,rx:0,ry:35,persp:600}, caps:false, flashes:false};
+          AvaRender.renderFrame(a.getContext('2d'), sc, frames, 0, optsA);
+          AvaRender.renderFrame(b.getContext('2d'), sc, frames, 0, optsB);
+          const da = a.getContext('2d').getImageData(0,0,W,H).data, db = b.getContext('2d').getImageData(0,0,W,H).data;
+          let diff = 0; for (let i=0;i<da.length;i+=4) if (da[i]!==db[i]||da[i+1]!==db[i+1]||da[i+2]!==db[i+2]) diff++;
+          const svg = __exportFrameSVG(0);
+          return {diff, has3d: svg.indexOf('data-camera-3d') >= 0, mat: svg.indexOf('matrix(') >= 0};
+        }""")
+        ok('3D camera plane projects render', proj['diff'] > 50)
+        ok('SVG camera exports 3D metadata + affine transform', proj['has3d'] and proj['mat'])
+
+        zsort = await page.evaluate("""() => {
+          // Two opaque overlapping layers: far (zPos 100) draws first, near (zPos 0) on top.
+          while (LM.length < 2) {
+            LM.push({n:'Extra',v:1,o:1,blend:'source-over',type:'raster'});
+            frames.forEach(fr => { const c=document.createElement('canvas'); c.width=W;c.height=H; fr.c.push(c); });
+          }
+          for (const i of [0,1]) {
+            const m=LM[i]; m.v=1; m.o=1; m.blend='source-over'; m.fxStack=undefined; m.blur=0; m.chroma=0; m.glow=0; m.shadow=0;
+            m.rotX=0;m.rotY=0;m.rotZ3d=0;m.persp3d=800; m.mask=undefined; m.maskRole=false; m.group=undefined;
+          }
+          SC[si].layerTimeline = {};
+          frames.forEach(fr => {
+            for (const [i,col] of [[0,'#ff0000'],[1,'#0000ff']]) {
+              const c=fr.c[i].getContext('2d'); c.clearRect(0,0,W,H); c.fillStyle=col; c.fillRect(320,200,160,120);
+            }
+          });
+          SC[si].bg='#ffffff'; bg='#ffffff';
+          LM[0].zPos=100; LM[1].zPos=0; render();
+          const farFirst = Array.from(cx.getImageData(400,260,1,1).data);
+          LM[0].zPos=0; LM[1].zPos=100; render();
+          const nearFirst = Array.from(cx.getImageData(400,260,1,1).data);
+          return {farFirst, nearFirst};
+        }""")
+        ok('zPos depth sort draws far layer first', zsort['farFirst'][2] > 200 and zsort['farFirst'][0] < 50 and zsort['nearFirst'][0] > 200 and zsort['nearFirst'][2] < 50)
+
         ignore=('favicon','ERR_FILE_NOT_FOUND')
         bad=[e for e in errs if not any(x in e for x in ignore)]
         ok('no page errors', len(bad)==0)
